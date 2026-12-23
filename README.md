@@ -47,6 +47,9 @@ harbor.example.com {
 
 If Caddy itself runs in Docker, put both on one network and use `reverse_proxy harbor-isles:8787`.
 
+One visitor (by network address) can keep 5 games at most; a sixth replaces their oldest unused one, or is
+refused if all are in use. A lobby nobody starts is dropped after an hour. The game has no password.
+
 Without Docker: `npm ci && npm run build && npm start`.
 
 ## Session options

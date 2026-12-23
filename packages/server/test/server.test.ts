@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
-import { makeServer } from '../src/http.ts';
+import { makeServer, visitorOf } from '../src/http.ts';
 import { Rooms, type Snapshot } from '../src/rooms.ts';
 import { legalActions, total } from '../../engine/src/index.ts';
 
@@ -39,10 +39,30 @@ test('a game over HTTP: join by code, private hands, turns enforced', async () =
     const ann = await snapshot(host.code, tokens[0]);
     assert.equal(ann.view!.turn.phase, 'preRoll');
     assert.equal(total(ann.view!.players[1]!.resources), 0, 'other hand is hidden');
-    assert.ok(ann.view!.players[1]!.handCount! > 0);
+    const ben = await snapshot(host.code, tokens[1]);
+    assert.equal(ann.view!.players[1]!.handCount, total(ben.view!.players[1]!.resources));
     assert.equal((await post(`/api/rooms/${host.code}/action`, { token: 'nope', action: {} })).error, 'notSeated');
   } finally {
     server.closeAllConnections();
     server.close();
   }
+});
+
+test('one visitor keeps at most five games', () => {
+  const rooms = new Rooms();
+  const made = Array.from({ length: 5 }, () => rooms.create('Ann', '203.0.113.7'));
+  const stop = made.slice(1).map((r) => rooms.watch(r.code, r.token, () => {}));
+  const sixth = rooms.create('Ann', '203.0.113.7'); // replaces the one nobody is connected to
+  assert.throws(() => rooms.snapshot(made[0]!.code, made[0]!.token), /noRoom/);
+  stop.push(rooms.watch(sixth.code, sixth.token, () => {}));
+  assert.throws(() => rooms.create('Ann', '203.0.113.7'), /tooManyGames/);
+  rooms.create('Ben', '203.0.113.8');
+  stop.forEach((s) => s());
+});
+
+test('the forwarded address counts only when it comes from a proxy', () => {
+  assert.equal(visitorOf('::ffff:172.18.0.1', '198.51.100.4'), '198.51.100.4');
+  assert.equal(visitorOf('127.0.0.1', '1.1.1.1, 198.51.100.4'), '198.51.100.4');
+  assert.equal(visitorOf('203.0.113.9', '198.51.100.4'), '203.0.113.9');
+  assert.equal(visitorOf('192.168.1.20', undefined), '192.168.1.20');
 });

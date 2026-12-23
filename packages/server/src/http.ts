@@ -18,6 +18,18 @@ async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
   throw new RoomError('badRequest');
 }
 
+const PRIVATE = /^(::1$|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|f[cd][0-9a-f]{2}:)/i;
+
+/**
+ * The visitor's address. A reverse proxy such as Caddy connects from a private address and adds
+ * the real one at the end of X-Forwarded-For. The header is ignored from anyone else.
+ */
+export function visitorOf(remote: string | undefined, forwarded: string | string[] | undefined): string {
+  const address = (remote ?? '').replace(/^::ffff:/, '');
+  const last = String(forwarded ?? '').split(',').pop()!.trim();
+  return last && PRIVATE.test(address) ? last : address;
+}
+
 function json(res: ServerResponse, status: number, value: unknown) {
   res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
   res.end(JSON.stringify(value));
@@ -47,7 +59,7 @@ export function makeServer(rooms: Rooms, page: () => string) {
       }
       if (req.method !== 'POST') return json(res, 405, { error: 'notAllowed' });
       const data = await body(req);
-      if (!code) return json(res, 200, rooms.create(data.name));
+      if (!code) return json(res, 200, rooms.create(data.name, visitorOf(req.socket.remoteAddress, req.headers['x-forwarded-for'])));
       if (verb === 'join') return json(res, 200, rooms.join(code, data.name));
       if (verb === 'start') { rooms.start(code, data.token); return json(res, 200, { ok: true }); }
       if (verb === 'action') return json(res, 200, { error: rooms.act(code, data.token, data.action) });
