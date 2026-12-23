@@ -39,6 +39,7 @@ export class RemoteSession implements Session {
   }
 
   get names() { return this.latest.names; }
+  get code() { return this.ticket.code; }
   seat() { return this.latest.seat; }
   controls(player: number) { return player === this.latest.seat; }
   view() { return this.latest.view!; }
