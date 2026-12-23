@@ -4,6 +4,7 @@ import { getSprite, shade, type SpriteName } from './art.ts';
 import { boatShadow, boatShapes, type Shape } from './boat.ts';
 import { Camera, type Point } from './camera.ts';
 import { HOVER, houseFaces, houseDepth, lift, seen, tint } from './house.ts';
+import { hasPixels } from './canvas-size.ts';
 import { settlementShadow, settlementShapes } from './settlement.ts';
 import { illustrated } from '../visuals.ts';
 import { RESOURCE_EMOJI, resourceImage } from './icons.ts';
@@ -234,7 +235,8 @@ export class Renderer {
     const s = this.state;
     const c = this.ctx;
     c.clearRect(0, 0, this.width, this.height);
-    if (!s || !this.width) return;
+    // A canvas with no pixels (hidden, or no height) can't be copied: drawImage would throw below.
+    if (!s || !this.width || !hasPixels(this.canvas)) return;
     let busy = false;
     const progress = (start: number, duration: number) => {
       // With animations off, everything is already where it ends up.
@@ -537,6 +539,7 @@ export class Renderer {
 
   /** Draw on a spare layer, then lay that over the board so that the board shows through. */
   private veil(alpha: number, paint: (layer: CanvasRenderingContext2D) => void) {
+    if (!hasPixels(this.canvas)) return;
     const c = this.ctx;
     this.layer = copy(this.layer, this.canvas, false);
     const l = this.layer.getContext('2d')!;
@@ -605,7 +608,7 @@ export class Renderer {
     const tick = (now: number) => {
       this.ticking = 0;
       // A renderer that was replaced, or a game that is off screen, stops; drawing starts it again.
-      if (!this.canvas.isConnected || !this.canvas.clientWidth || !this.moving() || still()) return;
+      if (!this.canvas.isConnected || !this.canvas.clientWidth || !hasPixels(this.canvas) || !this.moving() || still()) return;
       this.ticking = requestAnimationFrame(tick);
       // Both copies count the same steps of time, so what floats is always at the same height in both.
       const step = Math.floor(now / BOB_STEP);
