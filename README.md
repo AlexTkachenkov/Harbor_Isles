@@ -22,6 +22,19 @@ The simple look stays as it is.
 | 11 | Buttons | Low dotted buttons are in |
 | 12 | Cards, panels and pop-ups | Not started |
 
+### Mockup viewing angle
+
+The A/B pages in `mockups/` (made with `.claude/skills/stereo-ab`) use a lower viewpoint than the kit's default.
+This was picked for the harbor boats on 2026-12-23; use it for new mockups.
+
+| Setting in the page | Kit default, used before | Picked |
+|---|---|---|
+| `const TILT` (how much the ground is foreshortened) | `0.72`, about 36° above the board | `0.5`, about 27° above the board |
+| `depth.perUnit` (how far things pop out in stereo) | `0.024` | `0.015` |
+
+The degrees are `atan(TILT)`. The game's own camera (`src/render/camera.ts`) is separate and unchanged: it looks
+down from much higher, about 56°. Boat options so far: `mockups/boats-b.html`.
+
 ## Layout
 
 | Path | What it holds |
