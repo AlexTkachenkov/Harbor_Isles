@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stereo A/B</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; padding: 14px; font: 15px/1.4 system-ui, sans-serif; background: #fff; color: #23313c; }
+  @media (prefers-color-scheme: dark) { body { background: #10171c; color: #e9eef0; } }
+  main { max-width: 900px; margin: 0 auto; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  h2 { font-size: 15px; margin: 18px 0 8px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-top: 8px; }
+  .pair { display: flex; justify-content: center; gap: 10px; direction: ltr; }
+  .pair canvas { display: block; border-radius: 10px; touch-action: manipulation; }
+</style>
+<main>
+  <h1 id="title" dir="auto"></h1>
+  <div id="note" dir="auto"></div>
+  <div class="bar">
+    <button id="play" type="button"></button>
+    <label><input type="checkbox" id="cross"> Cross-eyed view</label>
+    <label>Size <input type="range" id="size" min="140" max="420" value="300"></label>
+  </div>
+  <div id="variants"></div>
+</main>
+
+<!-- ============ KIT: the stereo pair, the camera and the shapes. Usually left as it is. ============ -->
+<script>
+'use strict';
+const TILT = 0.72;                    // how much the ground is foreshortened
+const VIEW = [0, 1, TILT];            // towards the viewer, for hiding far faces and sorting
+const LIGHT = [-0.6, 0.55, 0.58];     // towards the light
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const centroid = (pts) => [0, 1, 2].map((i) => pts.reduce((sum, p) => sum + p[i], 0) / pts.length);
+/** A '#rrggbb' colour made darker (by < 1) or lighter (by > 1). */
+const shade = (hex, by) => 'rgb(' + [1, 3, 5].map((i) => Math.min(255, Math.round(parseInt(hex.slice(i, i + 2), 16) * by))).join(',') + ')';
+/** Corner i (0 to 5) of a pointy-topped tile of radius 1 centred on (x, y). */
+const hexCorner = (x, y, i) => [x + Math.cos(Math.PI / 6 + i * Math.PI / 3), y + Math.sin(Math.PI / 6 + i * Math.PI / 3)];
+
+/**
+ * Build the page. Options:
+ *   variants: [{ id: 'A', name, draw(scene), tap?(x, y) }]  one stereo pair each, stacked
+ *   units:      how many ground units fit across one copy
+ *   aspect:     height of a copy as a share of its width
+ *   middle:     where ground point (0, 0) sits, as shares of width and height
+ *   background: what fills each copy first ('#fff' to hide whatever is behind)
+ *   depth:      { perUnit, floor, above }: sideways shift per unit of height as a share of the width;
+ *               height above `floor` counts only `above` as much, so tall tops do not fly off
+ */
+function stereoAB(options) {
+  const { title = 'Stereo A/B', note = '', variants, units = 5.5, aspect = 0.9, middle = [0.5, 0.54], background = '#8fc3d6' } = options;
+  const { perUnit = 0.024, floor = Infinity, above = 1 } = options.depth || {};
+  const deep = (z) => (z <= floor ? z : floor + (z - floor) * above);
+  const el = (id) => document.getElementById(id);
+  const play = el('play'), cross = el('cross'), size = el('size');
+  el('title').textContent = title;
+  el('note').textContent = note;
+  document.title = title;
+
+  const layer = document.createElement('canvas');   // see-through groups are painted here first
+  const sheet = document.createElement('canvas');   // flat UI faces are painted here first
+
+  function paint(canvas, variant, way, w, time) {
+    const h = Math.round(w * aspect), ratio = window.devicePixelRatio || 1;
+    if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) {
+      canvas.width = Math.round(w * ratio);
+      canvas.height = Math.round(h * ratio);
+      canvas.style.width = w + 'px';
+      canvas.style.height = h + 'px';
+    }
+    const main = canvas.getContext('2d');
+    main.setTransform(ratio, 0, 0, ratio, 0, 0);
+    main.fillStyle = background;
+    main.fillRect(0, 0, w, h);
+
+    const S = w / units, cx = w * middle[0], cy = h * middle[1], K = w * perUnit * way;
+    /** Ground (x to the right, y towards the viewer) and height z, to canvas pixels for this eye. */
+    const P = ([x, y, z = 0]) => [cx + x * S + deep(z) * K, cy + y * S * TILT - z * S];
+    const path = (c, pts) => {
+      c.beginPath();
+      pts.forEach((p, i) => (i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])));
+      c.closePath();
+    };
+
+    const groups = [], faces = [];
+    let group = null;
+    const start = (alpha) => { const g = { alpha, faces: [] }; groups.push(g); return g; };
+
+    const scene = {
+      t: time, width: w, height: h,
+      /** Flat shape at any height, painted at once: use it for the ground and things lying on it. */
+      polygon(points, fill, stroke, lineWidth = 1.5) {
+        path(main, points.map(P));
+        if (fill) { main.fillStyle = fill; main.fill(); }
+        if (stroke) { main.strokeStyle = stroke; main.lineWidth = lineWidth; main.stroke(); }
+      },
+      tile(x, y, fill, edge = '#efe3bd') {
+        this.polygon([0, 1, 2, 3, 4, 5].map((i) => hexCorner(x, y, i)), fill, edge);
+      },
+      /** Soft round shadow on the ground. */
+      shadow(x, y, radius, alpha = 0.22) {
+        const [px, py] = P([x, y, 0]);
+        main.fillStyle = `rgba(0,0,0,${alpha})`;
+        main.beginPath();
+        main.ellipse(px, py, radius * S, radius * S * TILT, 0, 0, Math.PI * 2);
+        main.fill();
+      },
+      /** Soft long shadow on the ground, for trails and walls. */
+      streak(a, b, wide, alpha = 0.14) {
+        const p = P([a[0], a[1], 0]), q = P([b[0], b[1], 0]);
+        main.lineCap = 'round';
+        main.strokeStyle = `rgba(0,0,0,${alpha})`;
+        main.lineWidth = wide * S;
+        main.beginPath(); main.moveTo(p[0], p[1]); main.lineTo(q[0], q[1]); main.stroke();
+      },
+      /**
+       * A solid. `points` are [x, y, z]; each face is a list of point numbers going round it, or
+       * { ids, colour }. Faces turned away are dropped and the rest are lit and sorted by depth.
+       */
+      solid(points, sides, colour, { edge = 'rgba(0,0,0,.4)', inside = centroid(points) } = {}) {
+        group = group || start(1);
+        for (const side of sides) {
+          const pts = (side.ids || side).map((i) => points[i]);
+          const u = sub(pts[1], pts[0]), v = sub(pts[pts.length - 1], pts[0]);
+          let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+          const mid = centroid(pts);
+          if (dot(n, sub(mid, inside)) < 0) n = n.map((q) => -q);
+          if (dot(n, VIEW) <= 0) continue;
+          const lit = 0.66 + 0.48 * Math.max(0, dot(n, LIGHT) / (Math.hypot(...n) || 1));
+          group.faces.push({ pts, fill: shade(side.colour || colour, lit), edge, near: dot(mid, VIEW) });
+        }
+      },
+      /** An upright slab: a footprint of [x, y] corners, from height z0 to z1. */
+      prism(footprint, z0, z1, colour, opts) {
+        const n = footprint.length;
+        const points = [...footprint.map(([x, y]) => [x, y, z0]), ...footprint.map(([x, y]) => [x, y, z1])];
+        const sides = footprint.map((_, i) => [i, (i + 1) % n, ((i + 1) % n) + n, i + n]);
+        sides.push(footprint.map((_, i) => i + n));
+        this.solid(points, sides, colour, opts);
+      },
+      /** A gabled house standing at height z, turned a little. */
+      house(x, y, { z = 0, colour = '#d2452f', roof = '#9a3423', turn = 0.6, long = 0.19, wide = 0.14, wall = 0.19, ridge = 0.36 } = {}) {
+        const at = (u, v, up) => [x + u * Math.cos(turn) - v * Math.sin(turn), y + u * Math.sin(turn) + v * Math.cos(turn), z + up];
+        const points = [
+          at(-long, -wide, 0), at(long, -wide, 0), at(long, wide, 0), at(-long, wide, 0),
+          at(-long, -wide, wall), at(long, -wide, wall), at(long, wide, wall), at(-long, wide, wall),
+          at(-long, 0, ridge), at(long, 0, ridge),
+        ];
+        const sides = [[0, 1, 5, 4], [3, 2, 6, 7], [1, 2, 6, 9, 5], [0, 3, 7, 8, 4],
+          { ids: [4, 5, 9, 8], colour: roof }, { ids: [7, 6, 9, 8], colour: roof }];
+        this.solid(points, sides, colour, { inside: [x, y, z + wall * 0.8] });
+      },
+      /** Everything solid drawn inside `draw` is see-through as one object, with no seams. */
+      see(alpha, draw) {
+        group = start(alpha);
+        draw();
+        group = null;
+      },
+      /**
+       * A button or panel that pops out of the screen. x, y, wide, tall are shares of the copy's
+       * width. `paint(ctx, w, h)` draws it flat; `rise(u, v)` is its shape, 0 on the screen to 1
+       * fully out; `z` is how far a fully raised point stands, in the same units as heights.
+       */
+      ui(x, y, wide, tall, { paint: flat, rise, z = 0.2 }) {
+        faces.push({ x: x * w, y: y * w, w: Math.round(wide * w), h: Math.round(tall * w), flat, rise, shift: deep(z) * K });
+      },
+    };
+    variant.draw(scene);
+
+    for (const g of groups) {
+      let c = main;
+      if (g.alpha < 1) {
+        layer.width = canvas.width;
+        layer.height = canvas.height;
+        c = layer.getContext('2d');
+        c.setTransform(ratio, 0, 0, ratio, 0, 0);
+      }
+      for (const f of g.faces.sort((a, b) => a.near - b.near)) {
+        path(c, f.pts.map(P));
+        c.fillStyle = f.fill; c.fill();
+        c.strokeStyle = f.edge; c.lineWidth = 0.7; c.stroke();
+      }
+      if (c !== main) {
+        main.globalAlpha = g.alpha;
+        main.drawImage(layer, 0, 0, w, h);
+        main.globalAlpha = 1;
+      }
+    }
+    for (const face of faces) warp(main, face, ratio);
+
+    // The dot to fuse: look through the screen until the two dots become three.
+    main.fillStyle = '#23313c';
+    main.beginPath(); main.arc(w / 2, 9, 3.5, 0, Math.PI * 2); main.fill();
+  }
+
+  /** Paint a flat face, then move each point sideways by its height. Rows stay rows. */
+  function warp(main, { x, y, w, h, flat, rise, shift }, ratio) {
+    const fine = Math.max(2, ratio), pad = Math.ceil(Math.abs(shift)) + 1;
+    sheet.width = Math.round((w + pad * 2) * fine);
+    sheet.height = Math.round(h * fine);
+    const c = sheet.getContext('2d', { willReadFrequently: true });
+    c.setTransform(fine, 0, 0, fine, pad * fine, 0);
+    flat(c, w, h);
+    const W = sheet.width, H = sheet.height;
+    const from = c.getImageData(0, 0, W, H).data, out = c.createImageData(W, H), to = out.data;
+    const height = (at, v) => (at < 0 || at > w ? 0 : rise(at / w, v));
+    for (let row = 0; row < H; row++) {
+      const v = (row + 0.5) / H;
+      for (let col = 0; col < W; col++) {
+        const here = (col + 0.5) / fine - pad;
+        let at = here;                       // which flat point lands here
+        for (let i = 0; i < 30; i++) {
+          const next = here - shift * height(at, v), moved = Math.abs(next - at);
+          at = next;
+          if (moved < 0.01) break;
+        }
+        const s = (at + pad) * fine - 0.5, a = Math.floor(s), part = s - a;
+        const left = a >= 0 && a < W ? (row * W + a) * 4 : -1, right = a + 1 >= 0 && a + 1 < W ? (row * W + a + 1) * 4 : -1;
+        const la = left < 0 ? 0 : from[left + 3] * (1 - part), ra = right < 0 ? 0 : from[right + 3] * part;
+        if (!(la + ra)) continue;
+        const o = (row * W + col) * 4;
+        for (let k = 0; k < 3; k++) to[o + k] = ((la ? from[left + k] * la : 0) + (ra ? from[right + k] * ra : 0)) / (la + ra);
+        to[o + 3] = la + ra;
+      }
+    }
+    c.putImageData(out, 0, 0);
+    main.drawImage(sheet, x - pad, y, sheet.width / fine, sheet.height / fine);
+  }
+
+  const rows = variants.map((variant) => {
+    const box = document.createElement('section');
+    const head = document.createElement('h2');
+    head.textContent = `${variant.id}. ${variant.name}`;
+    head.setAttribute('dir', 'auto');
+    const pair = document.createElement('div');
+    pair.className = 'pair';
+    const eyes = [0, 1].map((i) => {
+      const canvas = document.createElement('canvas');
+      canvas.setAttribute('role', 'img');
+      canvas.setAttribute('aria-label', `${variant.id}, ${i ? 'right' : 'left'} copy`);
+      canvas.addEventListener('click', (e) => {
+        if (!variant.tap) return;
+        const r = canvas.getBoundingClientRect(), S = r.width / units;
+        variant.tap((e.clientX - r.left - r.width * middle[0]) / S, (e.clientY - r.top - r.height * middle[1]) / (S * TILT));
+        draw();
+      });
+      pair.append(canvas);
+      return canvas;
+    });
+    box.append(head, pair);
+    el('variants').append(box);
+    return { variant, pair, eyes };
+  });
+
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let running = !still, time = 0, last = 0;
+  const label = () => { play.textContent = running ? 'Stop motion' : 'Play motion'; };
+  function draw() {
+    for (const { variant, pair, eyes } of rows) {
+      const w = Math.floor(Math.min(Number(size.value), (pair.clientWidth - 10) / 2));
+      if (w <= 0) continue;
+      eyes.forEach((canvas, i) => paint(canvas, variant, (i ? -0.5 : 0.5) * (cross.checked ? -1 : 1), w, time));
+    }
+  }
+  function tick(now) {
+    if (running) {
+      if (last) time += Math.min(now - last, 100) / 1000;
+      draw();
+    }
+    last = now;
+    requestAnimationFrame(tick);
+  }
+  play.addEventListener('click', () => { running = !running; label(); });
+  cross.addEventListener('change', draw);
+  size.addEventListener('input', draw);
+  new ResizeObserver(() => requestAnimationFrame(draw)).observe(el('variants'));
+  label();
+  draw();
+  requestAnimationFrame(tick);
+}
+</script>
+
+<!-- ============ THE COMPARISON: rewrite this part for each new A/B. ============ -->
+<script>
+'use strict';
+// Worked example: two looks for a floating trail, on the same board, with the same wave.
+const R3 = Math.sqrt(3), RED = '#d2452f';
+const TILES = [[0, 0, '#d9b24c'], [-R3, 0, '#3f7a4a'], [R3, 0, '#8fb35a'], [-R3 / 2, -1.5, '#8fb35a'],
+  [R3 / 2, -1.5, '#9a9a9a'], [-R3 / 2, 1.5, '#b9623f'], [R3 / 2, 1.5, '#3f7a4a']];
+const HOUSES = [[0, -1], [-R3 / 2, 0.5], [R3 / 2, 0.5]];
+const edge = (tile, i) => [hexCorner(TILES[tile][0], TILES[tile][1], i), hexCorner(TILES[tile][0], TILES[tile][1], (i + 1) % 6)];
+const PLACED = [edge(0, 3), edge(0, 0), edge(0, 2)];
+const OPEN = [edge(0, 4), edge(0, 1), edge(0, 5)];
+
+/** One wave that rolls across the whole board, so neighbouring pieces move together. */
+const wave = (x, y, t) => 0.22 + 0.091 * Math.sin(t * Math.PI * 0.96 - (x + 0.35 * y) * 1.0);
+
+/** A brick on an edge: from s0 to s1 along it, o0 to o1 across it, riding the wave. */
+function brick(scene, [a, b], s0, s1, o0, o1, tall) {
+  const d = [b[0] - a[0], b[1] - a[1]], n = [-d[1], d[0]];
+  const at = (s, o) => [a[0] + d[0] * s + n[0] * o, a[1] + d[1] * s + n[1] * o];
+  const [x, y] = at((s0 + s1) / 2, (o0 + o1) / 2);
+  const z = wave(x, y, scene.t);
+  scene.prism([at(s0, o0), at(s1, o0), at(s1, o1), at(s0, o1)], z, z + tall, RED, { edge: 'rgba(60,10,0,.8)' });
+}
+
+/** Flat paving, two bricks wide, joints staggered. */
+function paving(scene, e) {
+  for (let i = 0; i < 4; i++) brick(scene, e, 0.13 + i * 0.185, 0.295 + i * 0.185, -0.115, -0.008, 0.07);
+  for (const [s0, s1] of [[0.13, 0.205], [0.225, 0.39], [0.41, 0.575], [0.595, 0.76], [0.78, 0.855]]) brick(scene, e, s0, s1, 0.008, 0.115, 0.07);
+}
+
+/** Separate bricks in one row, each bobbing on its own. */
+function bricks(scene, e) {
+  for (let i = 0; i < 4; i++) brick(scene, e, 0.14 + i * 0.19, 0.29 + i * 0.19, -0.07, 0.07, 0.09);
+}
+
+const road = (draw) => (scene) => {
+  for (const [x, y, colour] of TILES) scene.tile(x, y, colour);
+  const inset = ([a, b]) => [0.16, 0.84].map((s) => [a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * s]);
+  for (const e of [...PLACED, ...OPEN]) scene.streak(...inset(e), 0.1);
+  for (const [x, y] of HOUSES) scene.house(x, y);
+  scene.see(0.65, () => PLACED.forEach((e) => draw(scene, e)));
+  scene.see(0.38, () => OPEN.forEach((e) => draw(scene, e)));
+};
+
+stereoAB({
+  title: 'Floating trail: A or B',
+  depth: { floor: 0.22, above: 0.3 },
+  note: 'Solid ones are built, faint ones are open places. Answer with a letter.',
+  variants: [
+    { id: 'A', name: 'Flat brick paving', draw: road(paving) },
+    { id: 'B', name: 'Separate bricks', draw: road(bricks) },
+  ],
+});
+</script>
+</html>
