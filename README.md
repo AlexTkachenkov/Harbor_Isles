@@ -34,7 +34,8 @@ docker compose up -d --build
 Open `http://<machine>:8787`. Players only need a browser. "Create online game" gives a 6-character code;
 others open the same address and enter it. "Same screen" plays on one device.
 
-To update: `git pull && docker compose up -d --build`.
+To update: `git pull && docker compose up -d --build`. If you are root and git reports "dubious ownership",
+pull as the folder's owner instead: `sudo -u <owner> git pull`, then run the compose command.
 
 Behind Caddy, with your own host name (this puts it wherever that name is reachable from):
 
