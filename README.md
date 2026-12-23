@@ -64,4 +64,14 @@ The game screen talks to a `Session` (`packages/web/src/session/session.ts`):
 
 - `local.ts`: on one device, pass-and-play or against the AI. Works.
 - `remote.ts` + `packages/server`: self-hosted online play. Works.
-- Firebase: not written yet; it needs a Firebase project first.
+- `online/firebase.ts`: online play through Firebase, used on GitHub Pages (whenever no game server serves the
+  page). Works.
+
+### Firebase
+
+The host's browser is the referee, so the host's page must stay open, and a host who knows how could peek at
+other hands (the self-hosted server does not allow that). The project needs Anonymous sign-in and a Realtime
+Database whose rules are `database.rules.json` (console: Realtime Database > Rules, paste, Publish).
+`src/online/config.ts` holds the web config, which is public by design.
+
+`npm run test:firebase` checks the rules against local emulators (needs Java 17 or newer).

@@ -3,13 +3,14 @@ import { logoSvg } from './render/logo.ts';
 import { Renderer } from './render/renderer.ts';
 import { LocalSession, type Saved } from './session/local.ts';
 import { DIFFICULTIES, type Difficulty } from '../../ai/src/index.ts';
-import { call, RemoteSession, serverAvailable, watch, type Snapshot, type Ticket } from './session/remote.ts';
+import type { OnlineBackend, OnlineRoom, RoomEvents } from './online/backend.ts';
+import { serverBackend } from './online/server.ts';
+import { serverAvailable } from './session/remote.ts';
 import { PLAYER_COLORS } from './theme.ts';
 import type { Session } from './session/session.ts';
 import { GameUI } from './ui.ts';
 
 const KEY = 'harbor-isles.game.v1';
-const TICKET = 'harbor-isles.ticket';
 const $ = (id: string) => document.getElementById(id)!;
 const hot = (window as unknown as { claude?: { hot?: { data?: unknown; snapshot?: (f: () => unknown) => void; ready?: (f: (d: unknown) => void) => void } } }).claude?.hot;
 
@@ -93,19 +94,25 @@ function menu() {
     play(LocalSession.create(names, solo ? { hide: false, difficulty } : { hide: ($('hide') as HTMLInputElement).checked }, save));
   };
   if (resumable) $('resume').onclick = () => play(new LocalSession(resumable, save));
-  if (online) addOnlineControls();
+  if (online) addOnlineControls(online);
 }
 
-/* ---------- online play (only when served by a game server) ---------- */
+/* ---------- online play: a game server if one serves this page, otherwise Firebase ---------- */
 
-let online = false;
-let stopWatching: (() => void) | null = null;
+let online: OnlineBackend | null = null;
+let onlineRoom: OnlineRoom | null = null;
 
 function leave() {
-  if (!stopWatching) return;
-  stopWatching();
-  stopWatching = null;
-  try { sessionStorage.removeItem(TICKET); } catch { /* nothing kept */ }
+  onlineRoom?.leave();
+  onlineRoom = null;
+}
+
+async function findBackend(): Promise<OnlineBackend | null> {
+  if (await serverAvailable()) return serverBackend;
+  if (!location.protocol.startsWith('http')) return null;
+  // Firebase is a separate file, loaded only here. Pages that are a single file skip it.
+  const file = './online.js';
+  try { return ((await import(file)) as { backend: OnlineBackend }).backend; } catch { return null; }
 }
 
 function errorText(code: string) {
@@ -113,7 +120,25 @@ function errorText(code: string) {
   return text.startsWith('error.') ? t('error.generic') : text;
 }
 
-function addOnlineControls() {
+const roomEvents: RoomEvents = {
+  lobby: (lobby) => {
+    $('menu').innerHTML = `<div class="sheet"><h1>${lobby.code}</h1><p>${t('online.share')}</p>
+      <div class="lobby">${lobby.names.map((n, i) => `<div style="--c:${PLAYER_COLORS[i]}">${n.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)}</div>`).join('')}</div>
+      ${lobby.seat === 0 ? `<button class="primary" id="go" ${lobby.names.length < 2 ? 'disabled' : ''}>${t('online.start')}</button>` : `<p>${t('online.wait')}</p>`}
+      <small id="onlineError"></small><button id="back">${t('online.leave')}</button></div>`;
+    $('back').onclick = menu;
+    if (lobby.seat === 0) $('go').onclick = () => void onlineRoom?.start().catch((e: Error) => ($('onlineError').textContent = errorText(e.message)));
+  },
+  session: (session) => begin(session, false),
+  gone: () => {
+    onlineRoom = null;
+    menu();
+    const note = document.getElementById('onlineError');
+    if (note) note.textContent = t('online.closed');
+  },
+};
+
+function addOnlineControls(backend: OnlineBackend) {
   const box = document.createElement('div');
   box.className = 'online';
   box.innerHTML = `
@@ -124,36 +149,22 @@ function addOnlineControls() {
     <small id="onlineError"></small><h3>${t('online.local')}</h3>`;
   document.querySelector('#menu .sheet p')!.after(box);
   const value = (id: string) => ($(id) as HTMLInputElement).value.trim();
-  const go = async (path: string) => {
+  const go = async (enter: () => Promise<OnlineRoom>) => {
+    const buttons = [$('create'), $('join')] as HTMLButtonElement[];
+    buttons.forEach((b) => (b.disabled = true));
+    $('onlineError').textContent = '';
     try {
-      const reply = await call<Ticket & { error?: string }>(path, { name: value('myName') });
-      if (reply.error) $('onlineError').textContent = errorText(reply.error);
-      else enter({ code: reply.code, token: reply.token });
-    } catch { $('onlineError').textContent = errorText('offline'); }
-  };
-  $('create').onclick = () => void go('/api/rooms');
-  $('join').onclick = () => void go(`/api/rooms/${value('code').replace(/[^A-Za-z0-9]/g, '') || '-'}/join`);
-}
-
-/** Show the lobby until the game starts, then the board. */
-function enter(ticket: Ticket) {
-  leave();
-  try { sessionStorage.setItem(TICKET, JSON.stringify(ticket)); } catch { /* a refresh will lose the seat */ }
-  let session: RemoteSession | null = null;
-  const onSnapshot = (snapshot: Snapshot) => {
-    if (session) return session.receive(snapshot);
-    if (snapshot.view) {
-      session = new RemoteSession(ticket, snapshot);
-      return begin(session, false);
+      const entered = await enter();
+      leave();
+      onlineRoom = entered;
+    } catch (e) {
+      const note = document.getElementById('onlineError');
+      if (note) note.textContent = errorText((e as Error).message);
     }
-    $('menu').innerHTML = `<div class="sheet"><h1>${snapshot.code}</h1><p>${t('online.share')}</p>
-      <div class="lobby">${snapshot.names.map((n, i) => `<div style="--c:${PLAYER_COLORS[i]}">${n.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)}</div>`).join('')}</div>
-      ${snapshot.seat === 0 ? `<button class="primary" id="go" ${snapshot.names.length < 2 ? 'disabled' : ''}>${t('online.start')}</button>` : `<p>${t('online.wait')}</p>`}
-      <button id="back">${t('online.leave')}</button></div>`;
-    $('back').onclick = menu;
-    if (snapshot.seat === 0) $('go').onclick = () => void call(`/api/rooms/${ticket.code}/start`, { token: ticket.token });
+    buttons.forEach((b) => (b.disabled = false));
   };
-  stopWatching = watch(ticket, onSnapshot, menu);
+  $('create').onclick = () => void go(() => backend.create(value('myName'), roomEvents));
+  $('join').onclick = () => void go(() => backend.join(value('code').replace(/[^A-Za-z0-9]/g, ''), value('myName'), roomEvents));
 }
 
 document.addEventListener('click', (e) => {
@@ -169,13 +180,11 @@ function start(data: unknown) {
   const kept = data as Saved | null | undefined;
   if (kept?.state) play(new LocalSession(kept, save));
   else menu();
-  void serverAvailable().then((yes) => {
-    online = yes;
-    if (!yes) return;
-    let ticket: Ticket | null = null;
-    try { ticket = JSON.parse(sessionStorage.getItem(TICKET) ?? 'null') as Ticket | null; } catch { /* none */ }
-    if (ticket) enter(ticket);
-    else if (!ui) menu();
+  void findBackend().then(async (backend) => {
+    online = backend;
+    if (!backend) return;
+    onlineRoom = await backend.resume(roomEvents);
+    if (!onlineRoom && !ui) menu();
   });
 }
 hot?.snapshot?.(() => (ui ? current : null));
