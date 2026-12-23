@@ -7,6 +7,7 @@ A browser settlement-and-trade board game for 2 to 4 players. Own name, art and 
 | Path | What it holds |
 |---|---|
 | `packages/engine` | The rules. Pure TypeScript, no screen, no network. |
+| `packages/ai` | Computer opponents. They see only what a player sees; new difficulty ranks plug into `BOTS`. |
 | `packages/server` | Self-hosted referee for online play: join by code, hidden hands stay on the server. |
 | `packages/web` | The browser game. `src/effects.ts` maps every rule event to its animation and log line; `src/render/art.ts` holds the art; `src/i18n` the texts. |
 | `docs/RULES.md` | The rules the engine follows. |
@@ -51,6 +52,6 @@ Without Docker: `npm ci && npm run build && npm start`.
 
 The game screen talks to a `Session` (`packages/web/src/session/session.ts`):
 
-- `local.ts`: everyone on one screen. Works.
+- `local.ts`: on one device, pass-and-play or against the AI. Works.
 - `remote.ts` + `packages/server`: self-hosted online play. Works.
 - Firebase: not written yet; it needs a Firebase project first.
