@@ -19,7 +19,7 @@ export interface Wave {
 
 export const WAVE: Wave = {
   direction: Math.atan(0.35),
-  amplitude: 0.091,
+  amplitude: 0.064,
   wavelength: (2 * Math.PI) / Math.hypot(1, 0.35),
   speed: (0.96 * Math.PI) / Math.hypot(1, 0.35),
 };
