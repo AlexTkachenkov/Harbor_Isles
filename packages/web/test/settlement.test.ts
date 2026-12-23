@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { settlementShadow, settlementShapes } from '../src/render/settlement.ts';
 
-test('a settlement is three small buildings standing on the ground', () => {
-  assert.equal(settlementShadow().length, 3);
+test('a settlement is a house with a wing, standing on the ground', () => {
+  assert.equal(settlementShadow().length, 2);
   const points = settlementShapes('#d1495b').flatMap((shape) => shape.points);
   assert.ok(points.every((p) => p.every(Number.isFinite)));
   // It stays near its corner, and nothing stands out less than the ground it is on.
