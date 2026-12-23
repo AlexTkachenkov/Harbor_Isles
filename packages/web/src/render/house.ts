@@ -1,19 +1,20 @@
 /**
  * The floating house that marks a place for a settlement in the stereo pair's illustrated look: a
- * small gabled house in three dimensions that hovers and bobs. Shape and depth only, so it can be
+ * small gabled house in three dimensions that hovers and bobs.
+ * It is drawn in parallel projection (Camera.stand), so every one is seen from the same angle. Shape and depth only, so it can be
  * tested alone; renderer.ts draws it. Sizes are in board units, where a tile's side is 1.
  */
 
 type Vec = [x: number, y: number, height: number];
 
 /** Half its length and half its width, the wall and ridge heights, and how far it is turned. */
-const HALF_LONG = 0.19, HALF_WIDE = 0.14, WALL = 0.19, RIDGE = 0.36, TURN = 0.6;
+const HALF_LONG = 0.19, HALF_WIDE = 0.14, WALL = 0.19, RIDGE = 0.27, TURN = 0.6;
 /** Towards the viewer and towards the light, for hiding far faces and shading the rest. */
 const VIEW: Vec = [0, 1, 0.83];
 const LIGHT: Vec = [-0.6, 0.55, 0.58];
 
 /** How high it floats at this time in milliseconds: up and down once in two seconds. */
-export const lift = (time: number) => 0.14 + 0.05 * Math.sin((time / 1000) * Math.PI);
+export const lift = (time: number) => 0.2 + 0.11 * Math.sin((time / 1000) * Math.PI);
 
 /**
  * How far out of the board a point at this height stands in stereo. Less than its true height, and
