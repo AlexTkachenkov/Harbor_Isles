@@ -10,7 +10,7 @@ The simple look stays as it is.
 | # | Asset | Where it stands |
 |---|---|---|
 | 1 | Settlements and cities | Not started |
-| 2 | Trails (roads) | Floating brick roads are in |
+| 2 | Trails (roads) | Brick roads are in: on the ground once built, floating while you choose one |
 | 3 | Raider | Not started |
 | 4 | Trees and mountains | Not started |
 | 5 | Other props | Not started |
@@ -29,7 +29,7 @@ The simple look stays as it is.
 | `packages/engine` | The rules. Pure TypeScript, no screen, no network. |
 | `packages/ai` | Computer opponents. They see only what a player sees; new difficulty ranks plug into `BOTS`. |
 | `packages/server` | Self-hosted referee for online play: join by code, hidden hands stay on the server. |
-| `packages/web` | The browser game. `src/effects.ts` maps every rule event to its animation and log line; `src/render/art.ts` holds the board art, `art/icons` the resource icons; `src/i18n` the texts. `src/visuals.ts` is the switch between the simple and the illustrated look, and `src/render/paving.ts` holds the floating roads and their wave settings. |
+| `packages/web` | The browser game. `src/effects.ts` maps every rule event to its animation and log line; `src/render/art.ts` holds the board art, `art/icons` the resource icons; `src/i18n` the texts. `src/visuals.ts` is the switch between the simple and the illustrated look, and `src/render/paving.ts` holds the brick roads and the settings of the wave they float on while being chosen. |
 | `docs/RULES.md` | The rules the engine follows. |
 
 ## Develop

@@ -49,10 +49,7 @@ export class Renderer {
   private layer: HTMLCanvasElement | null = null;
   private ticking = 0;
   private step = 0;
-  /* Set by each full drawing, for the floating roads: how high new ones still are, the glow on the
-     longest road, and the pieces that stand over the roads. */
-  private falling = new Map<number, number>();
-  private shine: { edges: number[]; strength: number } | null = null;
+  /* Set by each full drawing where roads float: the pieces that stand over them. */
   private over: (() => void)[] = [];
   /** `eye`: 0 draws the flat board, +0.5 or -0.5 one copy of a stereo pair (see camera.ts). */
   constructor(readonly canvas: HTMLCanvasElement, private eye = 0) {
@@ -314,16 +311,17 @@ export class Renderer {
       for (let i = 0; i < pips; i++) c.fillRect(p.x + (i - (pips - 1) / 2) * p.scale * 0.065 - p.scale * 0.018, p.y + p.scale * 0.14, p.scale * 0.036, p.scale * 0.036);
     }
 
-    // Floating roads are drawn with what moves, further down.
+    // In the stereo pair's illustrated look, built roads are bricks lying on the ground.
     const paved = this.paved();
-    this.falling.clear();
-    this.shine = null;
+    const laid: Road[] = [];
     this.over = [];
     s.trails.forEach((owner, id) => {
       if (owner === null) return;
       const start = this.drops.get(`edge${id}`);
       const k = start === undefined ? 1 : progress(start, 450);
-      if (paved) this.falling.set(id, (1 - ease(k)) * 1.2);
+      // A new one comes down from the height it was chosen at.
+      const up = (1 - ease(k)) * FLOAT;
+      if (paved) laid.push({ id, color: PLAYER_COLORS[owner]!, floor: () => up, shine: 0 });
       else this.trail(id, PLAYER_COLORS[owner]!, (1 - ease(k)) * 1.2, Math.min(1, k * 3));
     });
     if (this.glow) {
@@ -332,8 +330,15 @@ export class Renderer {
       c.shadowColor = '#fff';
       c.shadowBlur = 18 * Math.sin(k * Math.PI);
       if (k >= 1) this.glow = null;
-      else if (paved) this.shine = { edges: this.glow.edges, strength: Math.sin(k * Math.PI) };
+      else if (paved) {
+        for (const road of laid) if (this.glow.edges.includes(road.id)) road.shine = Math.sin(k * Math.PI) * 0.6;
+      }
       else for (const id of this.glow.edges) this.trail(id, this.glow.color, 0.06 * Math.sin(k * Math.PI));
+      c.restore();
+    }
+    if (laid.length) {
+      c.save();
+      this.pave(c, laid, DEPTH.tile + 0.02, (color) => tint(color, 0.3));
       c.restore();
     }
 
@@ -410,13 +415,12 @@ export class Renderer {
     }
   }
 
-  /** The illustrated look of a stereo copy, where roads float. */
+  /** The illustrated look of a stereo copy, where roads are paved, and float while one is chosen. */
   private paved() { return !!this.eye && illustrated(); }
 
   private moving() {
     if (this.floating().length) return true;
-    return this.paved() && !!this.state
-      && (this.state.trails.some((owner) => owner !== null) || this.highlights.edges.length > 0 || this.ghost?.kind === 'edge');
+    return this.paved() && (this.highlights.edges.length > 0 || this.ghost?.kind === 'edge');
   }
 
   /** Where something that floats at this height appears, standing out of the board only a little. */
@@ -424,18 +428,18 @@ export class Renderer {
     return this.camera.project(x, y, height * TALL, z + houseDepth(height, floor) - height * TALL * 0.5);
   }
 
-  /** The floating roads: those built, solid enough to see, and fainter ones where one can go. */
+  /** The floating roads, while one is being chosen: where one can go, and fainter than the pick. */
   private roads() {
     const { board, trails } = this.state!;
-    const chosen = this.ghost?.kind === 'edge' ? this.ghost.id : -1;
-    const built: Road[] = [];
-    trails.forEach((owner, id) => { if (owner !== null) built.push({ id, color: PLAYER_COLORS[owner]! }); });
-    if (chosen >= 0 && trails[chosen] === null) built.push({ id: chosen, color: this.ghostColor });
-    const open = this.highlights.edges.filter((id) => id !== chosen).map((id) => ({ id, color: this.ghostColor }));
+    const time = still() ? 0 : this.step * BOB_STEP;
+    const float = (id: number): Road => ({ id, color: this.ghostColor, floor: (x, y) => waveHeight(x, y, time), shine: 0 });
+    const chosen = this.ghost?.kind === 'edge' && trails[this.ghost.id] === null ? this.ghost.id : -1;
+    const picked = chosen < 0 ? [] : [float(chosen)];
+    const open = this.highlights.edges.filter((id) => id !== chosen).map(float);
     const c = this.ctx;
     c.lineCap = 'round';
     c.strokeStyle = 'rgba(0,0,0,.14)';
-    for (const { id } of [...built, ...open]) {
+    for (const { id } of [...picked, ...open]) {
       const e = board.edges[id]!;
       const a = board.vertices[e.a]!, b = board.vertices[e.b]!;
       const on = (k: number) => this.camera.project(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, 0, DEPTH.trail);
@@ -446,25 +450,24 @@ export class Renderer {
       c.lineTo(q.x, q.y);
       c.stroke();
     }
-    this.veil(0.65, (l) => this.pave(l, built, (color) => tint(color, 0.3)));
-    this.veil(0.38, (l) => this.pave(l, open, () => '#fff'));
+    this.veil(0.65, (l) => this.pave(l, picked, DEPTH.trail, (color) => tint(color, 0.3)));
+    this.veil(0.38, (l) => this.pave(l, open, DEPTH.trail, () => '#fff'));
   }
 
-  private pave(l: CanvasRenderingContext2D, roads: Road[], edge: (color: string) => string) {
+  /** Draw the bricks of some roads, at the stereo depth of what they rest on or float over. */
+  private pave(l: CanvasRenderingContext2D, roads: Road[], z: number, edge: (color: string) => string) {
     const { board } = this.state!;
-    const time = still() ? 0 : this.step * BOB_STEP;
-    const bricks = roads.flatMap(({ id, color }) => {
+    const bricks = roads.flatMap(({ id, color, floor, shine }) => {
       const e = board.edges[id]!;
-      const shine = this.shine?.edges.includes(id) ? this.shine.strength * 0.6 : 0;
       return paving(board.vertices[e.a]!, board.vertices[e.b]!).map((brick) => ({
-        brick, color, shine, floor: waveHeight(...brick.centre, time) + (this.falling.get(id) ?? 0),
+        brick, color, shine, floor: floor(...brick.centre),
       }));
     });
     bricks.sort((a, b) => a.brick.centre[1] - b.brick.centre[1]);
     l.lineJoin = 'round';
     for (const { brick, color, shine, floor } of bricks) {
-      const low = brick.corners.map(([x, y]) => this.aloft(x, y, floor, DEPTH.trail));
-      const high = brick.corners.map(([x, y]) => this.aloft(x, y, floor + THICK, DEPTH.trail));
+      const low = brick.corners.map(([x, y]) => this.aloft(x, y, floor, z, floor));
+      const high = brick.corners.map(([x, y]) => this.aloft(x, y, floor + THICK, z, floor));
       l.strokeStyle = edge(color);
       l.lineWidth = Math.max(0.5, low[0]!.scale * 0.013);
       const face = (points: Point[], light: number) => {
@@ -568,7 +571,13 @@ export class Renderer {
   }
 }
 
-interface Road { id: number; color: string }
+interface Road {
+  id: number;
+  color: string;
+  /** The height of the underside of its brick at a place on the map. */
+  floor: (x: number, y: number) => number;
+  shine: number;
+}
 
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const circle = (x: number, y: number, radius: number): [number, number][] =>

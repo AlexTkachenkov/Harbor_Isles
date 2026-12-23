@@ -11,7 +11,7 @@ export interface Sprite {
   height: number;
 }
 
-const PX = 128;
+const PX = 256;
 const cache = new Map<string, Sprite>();
 
 type Ctx = CanvasRenderingContext2D;
