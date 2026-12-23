@@ -1,0 +1,10 @@
+services:
+  harbor-isles:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "8787:8787"
+    volumes:
+      - harbor-data:/app/data
+volumes:
+  harbor-data:

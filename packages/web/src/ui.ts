@@ -176,7 +176,7 @@ export class GameUI {
     const seat = this.session.seat();
     const covered = this.covered(s);
     if (s.turn.phase !== 'main') this.mode = null;
-    if (s.turn.player !== seat) this.dialog = this.dialog === 'log' ? 'log' : null;
+    if (s.turn.player !== seat && s.turn.phase !== 'discard') this.dialog = this.dialog === 'log' ? 'log' : null;
     this.renderPlayers(s);
     this.renderPanel(s, seat, covered);
     this.renderModal(s, seat, covered);
@@ -200,8 +200,11 @@ export class GameUI {
 
   private renderPanel(s: GameState, seat: number, covered: boolean) {
     const me = s.players[seat]!;
-    const name = esc(this.session.names[s.turn.phase === 'discard' ? seat : s.turn.player]!);
-    const prompt = this.ghost ? t('prompt.confirm')
+    const actor = s.turn.phase === 'discard' ? Number(Object.keys(s.discards)[0]) : s.turn.player;
+    const name = esc(this.session.names[s.turn.phase === 'discard' && s.discards[seat] ? seat : actor]!);
+    const waiting = s.winner === null && (s.turn.phase === 'discard' ? !s.discards[seat] : s.turn.player !== seat);
+    const prompt = waiting ? t('prompt.waiting', { name })
+      : this.ghost ? t('prompt.confirm')
       : this.mode ? t('prompt.pick')
       : t(`prompt.${s.turn.phase}`, { name: s.winner === null ? name : esc(this.session.names[s.winner]!), n: s.turn.phase === 'discard' ? s.discards[seat] ?? 0 : s.freeTrails });
     const dice = s.turn.dice ? `<span class="dice">${s.turn.dice.map((v) => '⚀⚁⚂⚃⚄⚅'[v - 1]).join('')}</span>` : '';
@@ -263,12 +266,12 @@ export class GameUI {
     } else if (covered) {
       body = `<h2>${t('pass.title', { name: names[seat]! })}</h2>
         <button class="primary" data-act="ready" style="background:${PLAYER_COLORS[seat]}">${t('pass.ready', { name: names[seat]! })}</button>`;
-    } else if (s.turn.phase === 'discard') {
+    } else if (s.turn.phase === 'discard' && s.discards[seat]) {
       const n = s.discards[seat] ?? 0;
       body = `<h2>${t('discard.title', { name: names[seat]!, n })}</h2>
         ${this.stepper('give', '', (r) => me.resources[r], n)}
         <button class="primary" data-act="discard" ${total(this.give) === n ? '' : 'disabled'}>${t('discard.confirm', { n })}</button>`;
-    } else if (s.turn.phase === 'steal') {
+    } else if (s.turn.phase === 'steal' && s.turn.player === seat) {
       body = `<h2>${t('steal.title')}</h2>${s.victims.map((v) =>
         `<button data-act="steal" data-arg="${v}" style="border-color:${PLAYER_COLORS[v]}">${names[v]} (✋${handCount(s, v)})</button>`).join('')}`;
     } else if (this.dialog === 'cards') {
@@ -285,6 +288,8 @@ export class GameUI {
         <div class="row">${close}<button class="primary" data-act="windfall" ${total(this.want) === n ? '' : 'disabled'}>${t('action.ok')}</button></div>`;
     } else if (this.dialog === 'log') {
       body = `<div class="log-full">${this.log.slice().reverse().map((l) => `<div>${esc(l)}</div>`).join('')}</div>${close}`;
+    } else if (s.trade && s.turn.player !== seat && (!s.trade.responses[seat] || this.counterFor !== null)) {
+      body = this.tradeBody(s, seat, names); // an offer is waiting for this seat's answer
     } else if (this.dialog === 'trade' && s.turn.phase === 'main') {
       body = this.tradeBody(s, seat, names);
     } else sheet = false;
@@ -302,7 +307,8 @@ export class GameUI {
       <button data-act="close">${t('action.close')}</button></div>`;
     const amounts = (r: Partial<Resources>) => RESOURCES.filter((k) => r[k]).map((k) => `${r[k]}${RESOURCE_ICONS[k].icon}`).join(' ');
 
-    if (this.tab === 'bank') {
+    const mine = s.turn.player === seat;
+    if (mine && this.tab === 'bank') {
       const legal = this.session.legal().filter((a) => a.type === 'bankTrade');
       return `${tabs}<h3>${t('trade.give')}</h3><div class="row">${RESOURCES.map((r) => {
         const ratio = tradeRatio(s, seat, r);
@@ -323,7 +329,7 @@ export class GameUI {
         <button class="primary" data-act="offer" ${total(this.give) && total(this.want) ? '' : 'disabled'}>${t('trade.offer')}</button>`;
     }
     const rows = s.players.map((_, i) => {
-      if (i === s.turn.player) return '';
+      if (i === s.turn.player || (s.turn.player !== seat && i !== seat)) return '';
       const answer = offer.responses[i];
       const status = !answer ? t('trade.waiting') : answer === 'accept' ? t('trade.accepted') : answer === 'decline' ? t('trade.declined')
         : t('trade.countered', { give: amounts(answer.give), get: amounts(answer.want) });
@@ -331,9 +337,14 @@ export class GameUI {
         <button data-act="respond" data-arg="${i}:accept">${t('trade.accept')}</button>
         <button data-act="respond" data-arg="${i}:decline">${t('trade.decline')}</button>
         <button data-act="counter" data-arg="${i}">${t('trade.counter')}</button>` : '';
-      const confirm = answer && answer !== 'decline' ? `<button class="primary" data-act="confirm" data-arg="${i}">${t('trade.confirm')}</button>` : '';
+      const able = this.session.legal().some((a) => a.type === 'confirmTrade' && a.partner === i);
+      const confirm = answer && answer !== 'decline' ? `<button class="primary" data-act="confirm" data-arg="${i}" ${able ? '' : 'disabled'}>${t('trade.confirm')}</button>` : '';
       return `<div class="answer" style="--c:${PLAYER_COLORS[i]}"><div><b>${names[i]}</b> ${status}</div><div class="row">${reply}${confirm}</div></div>`;
     }).join('');
+    if (!mine) {
+      // Seen from the responder's side: the turn player's "want" is what they would give.
+      return `<h2>${names[s.turn.player]}</h2><p>${t('trade.give')} ${amounts(offer.want)} · ${t('trade.get')} ${amounts(offer.give)}</p>${rows}`;
+    }
     return `${tabs}<p>${t('trade.give')} ${amounts(offer.give)} · ${t('trade.get')} ${amounts(offer.want)}</p>${rows}
       <button data-act="cancelTrade">${t('trade.withdraw')}</button>`;
   }

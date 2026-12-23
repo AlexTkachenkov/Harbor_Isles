@@ -373,3 +373,11 @@ test('apply never changes the state it was given', () => {
   assert.deepEqual(s, copy);
   assert.ok(RESOURCES.length === 5);
 });
+
+test('malformed actions from the network are refused', () => {
+  const s = blank();
+  s.turn.phase = 'moveRaider';
+  fails(s, { type: 'moveRaider', player: 0, hex: 'length' as never }, 'badAction');
+  s.turn.phase = 'main';
+  fails(s, { type: 'offerTrade', player: 0, give: null as never, want: { ore: 1 } }, 'badTrade');
+});
