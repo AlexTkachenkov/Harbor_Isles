@@ -15,7 +15,7 @@
         "seats": {
           ".read": "auth != null",
           "$seat": {
-            ".write": "auth != null && ((!data.exists() && newData.child('uid').val() === auth.uid && newData.parent().parent().child('meta/started').val() === false && ($seat !== '0' || newData.parent().parent().child('meta/host').val() === auth.uid) && data.parent().child('0/uid').val() !== auth.uid && data.parent().child('1/uid').val() !== auth.uid && data.parent().child('2/uid').val() !== auth.uid && data.parent().child('3/uid').val() !== auth.uid) || (data.child('uid').val() === auth.uid && !newData.exists()))",
+            ".write": "auth != null && ((!data.exists() && newData.child('uid').val() === auth.uid && newData.parent().parent().child('meta/started').val() === false && ($seat !== '0' || newData.parent().parent().child('meta/host').val() === auth.uid) && ($seat === '0' || newData.parent().child('0/uid').val() !== auth.uid) && ($seat === '1' || newData.parent().child('1/uid').val() !== auth.uid) && ($seat === '2' || newData.parent().child('2/uid').val() !== auth.uid) && ($seat === '3' || newData.parent().child('3/uid').val() !== auth.uid)) || (data.child('uid').val() === auth.uid && !newData.exists()))",
             ".validate": "$seat.matches(/^[0-3]$/) && newData.hasChildren(['uid', 'name'])",
             "uid": { ".validate": "newData.isString()" },
             "name": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 14" },

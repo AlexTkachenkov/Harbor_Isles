@@ -25,6 +25,7 @@ import type { Session } from '../session/session.ts';
 import { signInAsGuest } from './auth.ts';
 import { keepTicket, keptTicket, type OnlineBackend, type OnlineRoom, type RoomEvents } from './backend.ts';
 import { firebaseConfig } from './config.ts';
+import { readSnapshot, type Snapshot } from './snapshot.ts';
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -41,7 +42,6 @@ const REPLY_WAIT = 12_000;
 
 interface Ticket { code: string; firebase: true }
 interface Member { seat: number; uid: string; name: string }
-interface Snapshot { seq: number; seat: number; names: string[]; view: GameState; events: GameEvent[] }
 interface Secret { seq: number; state: GameState; players: { uid: string; name: string }[] }
 
 const randoms = (n: number) => crypto.getRandomValues(new Uint32Array(n));
@@ -233,7 +233,8 @@ class Guest implements OnlineRoom {
       onValue(room(this.code, `views/${this.uid}`), (snapshot) => {
         const text = snapshot.val() as string | null;
         if (!text) return;
-        const view = JSON.parse(text) as Snapshot;
+        const view = readSnapshot(text);
+        if (!view) return;
         if (this.session) return this.session.receive(view);
         this.session = new FirebaseSession(this.code, view, (action) => this.send(action));
         this.events.session(this.session);
