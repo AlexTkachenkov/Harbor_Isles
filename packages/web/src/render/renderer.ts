@@ -2,10 +2,10 @@ import { RESOURCES, type GameState, type HarborType } from '../../../engine/src/
 import { PLAYER_COLORS, RESOURCE_COLORS, TERRAIN_COLORS } from '../theme.ts';
 import { getSprite, shade, type SpriteName } from './art.ts';
 import { boatShadow, boatShapes, type Shape } from './boat.ts';
-import { Camera, type Point } from './camera.ts';
+import { Camera, EYE, type Point } from './camera.ts';
 import { HOVER, houseFaces, houseDepth, lift, seen, tint } from './house.ts';
 import { settlementShadow, settlementShapes } from './settlement.ts';
-import { sheepShapes } from './sheep.ts';
+import { sheepFaces, sheepShadow } from './sheep.ts';
 import { illustrated } from '../visuals.ts';
 import { RESOURCE_EMOJI, resourceImage } from './icons.ts';
 import { animations } from '../motion.ts';
@@ -365,7 +365,7 @@ export class Renderer {
           // 3D sheep in the illustrated look: four to a pasture, each its own size and way round.
           if (i === 2 || i === 3) return;
           const size = 0.7 + 0.08 * ((h.id + i) % 4), turn = SHEEP_TURNS[(h.id * 3 + i) % SHEEP_TURNS.length]!;
-          standing.push({ y, draw: () => this.shapes(x, y, sheepShapes(size, turn), DEPTH.tile) });
+          standing.push({ y, draw: () => this.sheep(x, y, size, turn) });
           return;
         }
         standing.push({ y, draw: () => this.sprite(PROPS[h.terrain]!, x, y) });
@@ -447,6 +447,32 @@ export class Renderer {
       c.closePath();
       if (fill) { c.fillStyle = fill; c.fill(); }
       if (stroke) { c.strokeStyle = stroke; c.lineWidth = Math.max(0.5, width * scale); c.stroke(); }
+    }
+  }
+
+  /**
+   * A 3D sheep standing at a spot of the map. Every point goes through the camera, so it is seen from where
+   * the camera is: nearer ones from another side and height than far ones, as the tiles are.
+   */
+  private sheep(x: number, y: number, size: number, turn: number) {
+    const c = this.ctx;
+    const at = (dx: number, dy: number, up: number) => this.camera.project(x + dx, y + dy, up, DEPTH.tile);
+    c.lineJoin = 'round';
+    c.beginPath();
+    sheepShadow(size, turn).forEach(([dx, dy], i) => { const p = at(dx, dy, 0); i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y); });
+    c.closePath();
+    c.fillStyle = 'rgba(0,0,0,.2)';
+    c.fill();
+    const { scale } = at(0, 0, 0);
+    c.strokeStyle = 'rgba(0,0,0,.4)';
+    c.lineWidth = Math.max(0.5, 0.005 * scale);
+    for (const face of sheepFaces(size, turn, 0.03, [EYE[0] - x, EYE[1] - y, EYE[2]])) {
+      c.beginPath();
+      face.points.forEach(([dx, dy, up], i) => { const p = at(dx, dy, up); i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y); });
+      c.closePath();
+      c.fillStyle = face.fill;
+      c.fill();
+      c.stroke();
     }
   }
 
