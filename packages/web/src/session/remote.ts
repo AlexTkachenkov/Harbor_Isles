@@ -19,13 +19,46 @@ export async function serverAvailable(): Promise<boolean> {
   } catch { return false; }
 }
 
+/**
+ * Follows a room's live updates (server-sent events read through fetch, because EventSource cannot
+ * send the token in a header and the token must not be in the URL). A dropped connection is
+ * retried; a refusal from the server (the room or seat no longer exists) ends it.
+ */
 export function watch(ticket: Ticket, onSnapshot: (s: Snapshot) => void, onGone: () => void): () => void {
-  const source = new EventSource(`/api/rooms/${ticket.code}/events?token=${encodeURIComponent(ticket.token)}`);
-  source.onmessage = (m) => onSnapshot(JSON.parse(m.data) as Snapshot);
+  const abort = new AbortController();
   let gone: ReturnType<typeof setTimeout> | undefined;
-  // Wait a moment: a page that is reloading also errors, and must keep its seat.
-  source.onerror = () => { if (source.readyState === EventSource.CLOSED) gone = setTimeout(onGone, 1000); };
-  return () => { clearTimeout(gone); source.close(); };
+  const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+  async function run() {
+    while (!abort.signal.aborted) {
+      try {
+        const res = await fetch(`/api/rooms/${ticket.code}/events`, {
+          headers: { authorization: `Bearer ${ticket.token}` }, signal: abort.signal,
+        });
+        if (!res.ok || !res.body) {
+          // Wait a moment: a page that is reloading also fails, and must keep its seat.
+          gone = setTimeout(onGone, 1000);
+          return;
+        }
+        const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+        let buffer = '';
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += value;
+          let end: number;
+          while ((end = buffer.indexOf('\n\n')) >= 0) {
+            const data = buffer.slice(0, end).split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trimStart()).join('\n');
+            buffer = buffer.slice(end + 2);
+            if (data) onSnapshot(JSON.parse(data) as Snapshot);
+          }
+        }
+      } catch { /* dropped connection (or stopped): retry below */ }
+      if (!abort.signal.aborted) await pause(1000);
+    }
+  }
+  void run();
+  return () => { clearTimeout(gone); abort.abort(); };
 }
 
 export class RemoteSession implements Session {

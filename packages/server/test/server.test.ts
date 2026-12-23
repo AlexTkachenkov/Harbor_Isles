@@ -12,7 +12,7 @@ test('a game over HTTP: join by code, private hands, turns enforced', async () =
     (await fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) })).json() as Promise<any>;
   const snapshot = async (code: string, token: string): Promise<Snapshot> => {
     const abort = new AbortController();
-    const res = await fetch(`${base}/api/rooms/${code}/events?token=${token}`, { signal: abort.signal });
+    const res = await fetch(`${base}/api/rooms/${code}/events`, { headers: { authorization: `Bearer ${token}` }, signal: abort.signal });
     const { value } = await res.body!.getReader().read();
     abort.abort();
     return JSON.parse(new TextDecoder().decode(value).slice(6));
@@ -41,6 +41,9 @@ test('a game over HTTP: join by code, private hands, turns enforced', async () =
     assert.equal(total(ann.view!.players[1]!.resources), 0, 'other hand is hidden');
     const ben = await snapshot(host.code, tokens[1]);
     assert.equal(ann.view!.players[1]!.handCount, total(ben.view!.players[1]!.resources));
+    // A token in the URL is no longer a credential.
+    assert.equal((await fetch(`${base}/api/rooms/${host.code}/events?token=${host.token}`)).status, 400);
+    assert.equal((await fetch(`${base}/api/rooms/${host.code}/events`, { headers: { authorization: 'Bearer nope' } })).status, 400);
     assert.equal((await post(`/api/rooms/${host.code}/action`, { token: 'nope', action: {} })).error, 'notSeated');
   } finally {
     server.closeAllConnections();
