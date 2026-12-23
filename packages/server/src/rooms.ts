@@ -2,19 +2,22 @@
  * Game rooms for self-hosting. The server is the referee: it holds the full state and each
  * seat only ever receives its own redacted view.
  */
-import { randomBytes, randomInt } from 'node:crypto';
+import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { apply, createGame, eventsFor, viewFor, type Action, type GameEvent, type GameState } from '../../engine/src/index.ts';
 
 interface Member { name: string; token: string }
-export interface Room { code: string; members: Member[]; state: GameState | null; touched: number }
+export interface Room { code: string; members: Member[]; state: GameState | null; touched: number; owner: string }
 /** What one seat is sent. */
 export interface Snapshot { code: string; seat: number; names: string[]; view: GameState | null; events: GameEvent[] }
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const MAX_ROOMS = 200;
+const MAX_PER_VISITOR = 5;
 const IDLE_LIMIT = 24 * 60 * 60 * 1000;
+/** A lobby nobody started is dropped much sooner. */
+const LOBBY_LIMIT = 60 * 60 * 1000;
 
 export class RoomError extends Error {}
 
@@ -57,14 +60,36 @@ export class Rooms {
     return seat;
   }
 
-  create(name: unknown) {
-    for (const [code, room] of this.rooms) if (Date.now() - room.touched > IDLE_LIMIT) this.rooms.delete(code);
+  private watched(code: string) { return (this.listeners.get(code)?.size ?? 0) > 0; }
+
+  private expire() {
+    for (const [code, room] of this.rooms)
+      if (!this.watched(code) && Date.now() - room.touched > (room.state ? IDLE_LIMIT : LOBBY_LIMIT)) this.rooms.delete(code);
+  }
+
+  /**
+   * One visitor may keep only a few games. At the limit their oldest game that nobody is
+   * connected to makes way; if all are in use, the new one is refused.
+   */
+  private makeSpaceFor(owner: string) {
+    const own = [...this.rooms.values()].filter((r) => r.owner === owner);
+    if (own.length < MAX_PER_VISITOR) return;
+    const unused = own.filter((r) => !this.watched(r.code)).sort((a, b) => a.touched - b.touched)[0];
+    if (!unused) throw new RoomError('tooManyGames');
+    this.rooms.delete(unused.code);
+  }
+
+  /** visitor: whatever identifies the person asking, normally their network address. */
+  create(name: unknown, visitor = 'local') {
+    this.expire();
+    const host = this.member(name);
+    const owner = createHash('sha256').update(visitor).digest('hex').slice(0, 16);
+    this.makeSpaceFor(owner);
     if (this.rooms.size >= MAX_ROOMS) throw new RoomError('serverFull');
     let code: string;
     do code = Array.from({ length: 6 }, () => ALPHABET[randomInt(ALPHABET.length)]).join('');
     while (this.rooms.has(code));
-    const host = this.member(name);
-    this.rooms.set(code, { code, members: [host], state: null, touched: Date.now() });
+    this.rooms.set(code, { code, members: [host], state: null, touched: Date.now(), owner });
     this.persist();
     return { code, token: host.token };
   }

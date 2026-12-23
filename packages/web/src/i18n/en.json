@@ -59,6 +59,7 @@
   "error.alreadyStarted": "That game has already started",
   "error.needName": "Enter your name",
   "error.needPlayers": "At least 2 players are needed",
+  "error.tooManyGames": "You already have too many games open",
   "error.serverFull": "The server is full, try later",
   "error.offline": "Can't reach the server",
   "prompt.pick": "Pick a highlighted spot",
