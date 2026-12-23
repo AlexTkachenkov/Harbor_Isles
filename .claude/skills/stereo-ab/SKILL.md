@@ -8,9 +8,31 @@ description: Make an A/B comparison of 3D model, button or animation ideas for t
 The user looks at ideas in free-view stereo, compares them side by side and picks one by its letter. Your job
 is to make that comparison page. The game itself changes only after a pick, and only when they ask.
 
+## The work folder: keep git clean
+
+The user pushes and pulls this repository while A/B tests are going on, so a comparison must leave **no trace
+in git**. All of its files, final or temporary, live in `mockups/` at the repository root. Git ignores that
+folder, so nothing in it can show up in `git status`, block a pull, or end up in a commit.
+
+- Before the first file of a session, check that it is ignored:
+  `git check-ignore -q mockups/x.html || echo 'mockups/' >> .git/info/exclude`. That file is local to the
+  machine and never committed, so even a checkout whose `.gitignore` lacks the line stays clean.
+- Put everything temporary inside it too: scripts, generated pages, builds, and any clone (`mockups/.work/`).
+  Never write a file anywhere else in the checkout, and never edit a tracked file (`packages/`, `README.md`, ...).
+- Never run `git commit`, `push`, `pull`, `stash`, `checkout`, `reset` or `clean` in the user's checkout for a
+  comparison. Do not add `mockups/` files to a commit even if asked to commit something else.
+- The one exception is when the user asks you to save, commit or push a draft. Do it in a separate worktree
+  (`git worktree add -b <branch> <folder-outside-the-checkout> origin/main`), copy only that page to
+  `docs/drafts/`, commit only that file, push the new branch, then remove the worktree. Their branch and
+  uncommitted files stay exactly as they were. Never push to `main` or to their current branch.
+- When the user has picked, or says they are finished, delete `mockups/.work/` and stop any server you started.
+- Last step of every comparison: run `git status --short`. A/B work must add nothing to it. If something
+  appears, move it into `mockups/` or remove it, and tell the user what it was.
+
 ## Steps
 
-1. Copy `template.html` (next to this file) to `mockups/<short-name>.html` at the repository root.
+1. Copy `template.html` (next to this file) to `mockups/<short-name>.html` at the repository root. Never
+   overwrite an earlier draft the user may still want: give a new name (`tiles-all`, `sheep-b`, ...).
 2. Rewrite only the last `<script>`, "THE COMPARISON". One variant per idea, ids `A`, `B`, `C`.
 3. Check it: `node .claude/skills/stereo-ab/check.mjs mockups/<short-name>.html`. If you can also open the
    page in a browser, look at it. If you can't, say that nobody has seen it yet.
@@ -19,9 +41,40 @@ is to make that comparison page. The game itself changes only after a pick, and 
    (`python3 -m http.server 8765 -d mockups`) and stop the server when they are done.
 5. Say in a line what differs between the variants and ask which letter.
 
-Do not commit `mockups/` or touch `packages/` for a comparison: options are shown, not published.
+Options are shown, not published: see the work folder rules above.
+
+## Small format first, the large map only on request
+
+An A/B comparison is always the small page above: a few tiles, one pair per option. Show the current in-game
+piece (for settlements, the floating houses) in every option for reference.
+
+**Large map (optional).** When the user asks to try drafts "on the map", "like the game", or to place pieces and
+zoom, make one playable page per draft with the game's own board renderer. It has four colours, roads, erase,
+zoom and drag, and a switch for the floating reference houses. You may offer it after a pick is narrowed down.
+
+1. Clone the latest `main` into `mockups/.work/<name>/` (git ignores it). Never build in the user's own tree: no
+   `npm ci`, `node_modules` or `dist` next to their files.
+2. Copy `map/sandbox.ts` (next to this file) to `packages/web/src/sandbox/`, and `map/build.mjs` to the clone's root.
+3. Change the house shapes in `faces()`, and `MODEL`, `K` (size) and the names in `build.mjs`. The files hold the
+   2026-12-23 drafts B and C as a worked example.
+4. `npm ci && node build.mjs && npx tsc -p .` (Node 22.18 or newer; a `node:24-alpine` container works).
+5. Copy the pages to `mockups/`, then delete `mockups/.work/`. Look at a screenshot and try a click before sending them.
+
+Built pieces stand still, flush with the tiles: their base is at stereo depth `DEPTH.tile` (0.1) in `renderer.ts`.
 
 ## How a comparison should be built
+
+- **Angle.** The template uses `TILT` 0.5, the game's angle, and squashes heights by `ZS` (the cosine of the
+  same tilt), so a prop's height is drawn as the camera would. Do not draw heights at full scale: everything
+  looks about half as tall again as it will in the game.
+- **Draw order.** Solids are sorted by the middle of each face. A big face under other things (a tile slab, a
+  hill) sorts by its own middle and can paint over props standing behind that middle. Put such a base in its
+  own earlier group, `scene.see(1, () => ...)`, and draw the props after it.
+- **Fine details.** Eyes, noses and other small pieces on a face of a bigger block get covered the same way.
+  Draw them inside a later `scene.see(1, ...)` so they land on top.
+- **Parts touch, they do not overlap.** Overlapping blocks show as intersecting mesh. Build from blocks that
+  meet face to face, and move a part by changing its own size, not by sinking it into another.
+- **Face the viewer.** A model turned a little away from the viewer hides its face. Check which side shows.
 
 - **One change at a time.** Same scene, scale, colours and motion in every variant, so only the thing being
   chosen differs.
