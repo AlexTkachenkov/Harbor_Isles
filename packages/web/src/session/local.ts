@@ -3,7 +3,7 @@ import { BOTS, type Difficulty } from '../../../ai/src/index.ts';
 import type { Session } from './session.ts';
 
 /** difficulty set = solo game: seat 0 is the person, the rest are AI. */
-export interface Saved { names: string[]; hide: boolean; state: GameState; difficulty?: Difficulty }
+export interface Saved { names: string[]; hide: boolean; state: GameState; difficulty?: Difficulty; color?: number }
 
 /** The engine runs in this browser: everyone on one screen, or one person against the AI. */
 export class LocalSession implements Session {
@@ -18,13 +18,15 @@ export class LocalSession implements Session {
     save(saved);
   }
 
-  static create(names: string[], options: { hide: boolean; difficulty?: Difficulty }, save: (saved: Saved) => void): LocalSession {
+  static create(names: string[], options: { hide: boolean; difficulty?: Difficulty; color?: number }, save: (saved: Saved) => void): LocalSession {
     const seed = crypto.getRandomValues(new Uint32Array(4)).join('-');
     return new LocalSession({ names, ...options, state: createGame({ players: names.length, seed }) }, save);
   }
 
   get names() { return this.saved.names; }
   get hide() { return this.saved.hide; }
+  /** Which colour the person picked (solo games). */
+  get color() { return this.saved.color ?? 0; }
   private get solo() { return this.saved.difficulty !== undefined; }
 
   seat() {
