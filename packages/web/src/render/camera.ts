@@ -87,9 +87,12 @@ export class Camera {
     return (v * DISTANCE) / (COS + v * SIN);
   }
 
-  /** Sideways move in one copy. It grows more slowly than the zoom, so depth stays comfortable. */
+  /**
+   * Sideways move in one copy. It leaves the zoom out, so zooming enlarges the picture in both
+   * copies while the distance between them, which is what the eyes read as depth, stays put.
+   */
   private aside(y: number, depthScale: number, z: number): number {
-    return this.eye * this.f * Math.sqrt(this.zoom) * depthScale * (z + (y - this.middle) * SLOPE);
+    return this.eye * this.f * depthScale * (z + (y - this.middle) * SLOPE);
   }
 
   /**
