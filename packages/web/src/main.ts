@@ -10,12 +10,15 @@ import { serverAvailable } from './session/remote.ts';
 import { COLOR_CHOICES, setFirstColor } from './theme.ts';
 import type { Session } from './session/session.ts';
 import { GameUI } from './ui.ts';
-import { toggleVisuals, visuals } from './visuals.ts';
+import { cursor, setCursor, startCursor } from './cursor.ts';
+import { animations, setAnimations } from './motion.ts';
+import { setVisuals, visuals } from './visuals.ts';
 
 const KEY = 'harbor-isles.game.v1';
 const $ = (id: string) => document.getElementById(id)!;
 const hot = (window as unknown as { claude?: { hot?: { data?: unknown; snapshot?: (f: () => unknown) => void; ready?: (f: (d: unknown) => void) => void } } }).claude?.hot;
 
+startCursor('flat');
 let ui: GameUI | null = null;
 let current: Saved | null = null;
 let local: LocalSession | null = null;
@@ -83,6 +86,19 @@ function play(session: LocalSession) {
   session.wake();
 }
 
+/**
+ * What the main menu has picked. The choices, buttons and wording are the same as the stereo menu's
+ * (stereo/menu.ts); only the layout differs.
+ */
+const picks = {
+  players: 4,
+  level: DIFFICULTIES[0] as Difficulty,
+  hide: true,
+  names: [1, 2, 3, 4].map((n) => t('setup.name', { n })),
+};
+/** The settings take the place of the game's setup until "Back". */
+let settings = false;
+
 function menu() {
   ui = null;
   local?.stop();
@@ -91,62 +107,80 @@ function menu() {
   $('modal').hidden = true;
   $('game').hidden = true;
   $('menu').hidden = false;
+  settings = false;
+  drawMenu();
+}
+
+function drawMenu() {
   const saved = current ?? load();
   const resumable = saved && saved.state.winner === null ? saved : null;
-  $('menu').innerHTML = `
-    <div class="sheet">
-      <h1 class="logo">${logoSvg(t('app.title'))}</h1>
-      <p>${t('app.tagline')}</p>
-      <button id="visuals"></button>
-      <div class="row modes">
-        <button id="modeAi">${t('setup.mode.ai')}</button><button id="modeShared">${t('setup.mode.shared')}</button>
-      </div>
-      <label>${t('setup.players')}
-        <select id="count">${[2, 3, 4].map((n) => `<option ${n === 4 ? 'selected' : ''}>${n}</option>`).join('')}</select>
-      </label>
-      <div id="names">${[0, 1, 2, 3].map((i) =>
-        `<input id="name${i}" maxlength="14" style="--c:${COLOR_CHOICES[i]}" value="${t('setup.name', { n: i + 1 })}">`).join('')}</div>
-      <div id="colorRow" class="colors" role="group" aria-label="${t('setup.color')}">${COLOR_CHOICES.map((c, i) =>
-        `<button id="color${i}" style="--c:${c}" aria-label="${t(`color.${i}`)}"></button>`).join('')}</div>
-      <label id="hideRow" class="check"><input type="checkbox" id="hide" checked> ${t('setup.hide')}</label>
-      <label id="levelRow">${t('setup.difficulty')}
-        <select id="level">${DIFFICULTIES.map((d) => `<option value="${d}">${t(`setup.${d}`)}</option>`).join('')}</select>
-      </label>
-      <small id="levelNote">${t('setup.sameAi')}</small>
-      <button class="primary" id="start">${t('setup.start')}</button>
-      ${resumable ? `<button id="resume">${t('setup.resume')}</button>` : ''}
-    </div>`;
-  const showLook = () => ($('visuals').textContent = t(`visuals.${visuals()}`));
-  $('visuals').onclick = () => { toggleVisuals(); showLook(); };
-  showLook();
-  const count = $('count') as HTMLSelectElement;
-  const refresh = () => {
-    [0, 1, 2, 3].forEach((i) => ($(`name${i}`).hidden = i >= (solo ? 1 : Number(count.value))));
-    $('hideRow').hidden = solo;
-    $('colorRow').hidden = !solo;
-    $('name0').style.setProperty('--c', COLOR_CHOICES[solo ? myColor : 0]!);
-    COLOR_CHOICES.forEach((_, i) => {
-      $(`color${i}`).classList.toggle('on', i === myColor);
-      $(`color${i}`).setAttribute('aria-pressed', String(i === myColor));
-    });
-    $('levelRow').hidden = $('levelNote').hidden = !solo;
-    $('modeAi').classList.toggle('on', solo);
-    $('modeShared').classList.toggle('on', !solo);
-  };
-  count.onchange = refresh;
-  COLOR_CHOICES.forEach((_, i) => ($(`color${i}`).onclick = () => { myColor = i; refresh(); }));
-  $('modeAi').onclick = () => { solo = true; refresh(); };
-  $('modeShared').onclick = () => { solo = false; refresh(); };
-  refresh();
-  $('start').onclick = () => {
-    const names = Array.from({ length: Number(count.value) }, (_, i) =>
-      solo && i ? t('setup.botName', { n: i }) : ($(`name${i}`) as HTMLInputElement).value.trim() || t('setup.name', { n: i + 1 }));
-    const difficulty = ($('level') as HTMLSelectElement).value as Difficulty;
-    play(LocalSession.create(names, solo ? { hide: false, difficulty, color: myColor } : { hide: ($('hide') as HTMLInputElement).checked }, save));
-  };
-  if (resumable) $('resume').onclick = () => play(new LocalSession(resumable, save));
-  if (online) addOnlineControls(online);
+  // Pressing a button draws the menu again, so keep what was typed in the online boxes.
+  const typed = { myName: (document.getElementById('myName') as HTMLInputElement | null)?.value, code: (document.getElementById('code') as HTMLInputElement | null)?.value };
+  const choice = (id: string, text: string, on: boolean | null = null, extra = '') =>
+    `<button data-id="${id}" class="${on ? 'on' : ''} ${extra}"${on === null ? '' : ` aria-pressed="${on}"`}>${text}</button>`;
+  const caption = (text: string) => `<h3>${text}</h3>`;
+  const options = `
+    ${caption(t('settings.graphics'))}
+    <div class="row">${(['simple', 'illustrated'] as const).map((v) => choice(`look-${v}`, t(`settings.${v}`), visuals() === v)).join('')}</div>
+    ${caption(t('settings.animations'))}
+    <div class="row">${choice('motion-on', t('settings.on'), animations())}${choice('motion-off', t('settings.off'), !animations())}</div>
+    ${caption(t('settings.pointer'))}
+    <div class="row">${(['dot', 'mouse'] as const).map((c) => choice(`pointer-${c}`, t(`settings.${c}`), cursor() === c)).join('')}</div>
+    ${choice('back', t('settings.back'))}`;
+  const setup = `
+    <p>${t('app.tagline')}</p>
+    <div id="onlineSlot"></div>
+    <div class="row modes">${choice('modeAi', t('setup.mode.ai'), solo)}${choice('modeShared', t('setup.mode.shared'), !solo)}</div>
+    <div class="row"><h3>${t('setup.players')}</h3>${[2, 3, 4].map((n) => choice(`players${n}`, String(n), picks.players === n)).join('')}</div>
+    <div id="names">${[0, 1, 2, 3].map((i) =>
+      `<input data-id="name${i}" maxlength="14" aria-label="${t('stereo.name', { n: i + 1 })}" style="--c:${COLOR_CHOICES[solo ? myColor : i]}" value="${picks.names[i]!.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)}" ${i >= (solo ? 1 : picks.players) ? 'hidden' : ''}>`).join('')}</div>
+    ${solo
+      ? `<div class="colors" role="group" aria-label="${t('setup.color')}">${COLOR_CHOICES.map((c, i) =>
+           `<button data-id="color${i}" class="${i === myColor ? 'on' : ''}" aria-pressed="${i === myColor}" style="--c:${c}" aria-label="${t(`color.${i}`)}"></button>`).join('')}</div>
+         <div class="row">${DIFFICULTIES.map((d) => choice(`level-${d}`, t(`setup.${d}`), picks.level === d)).join('')}</div>`
+      : `<div class="row">${choice('hide', t(picks.hide ? 'stereo.hideOn' : 'stereo.hideOff'), picks.hide)}</div>`}
+    <div class="row">${choice('start', t('setup.start'), null, 'primary')}${resumable ? choice('resume', t('stereo.resume')) : ''}</div>
+    ${choice('settings', t('settings.title'))}`;
+  $('menu').innerHTML = `<div class="sheet"><h1 class="logo">${logoSvg(t('app.title'))}</h1>${settings ? options : setup}</div>`;
+  if (!settings && online) {
+    addOnlineControls(online);
+    if (typed.myName !== undefined) ($('myName') as HTMLInputElement).value = typed.myName;
+    if (typed.code) ($('code') as HTMLInputElement).value = typed.code;
+  }
 }
+
+function pressMenu(id: string) {
+  const saved = current ?? load();
+  if (id === 'start') {
+    const names = Array.from({ length: picks.players }, (_, i) =>
+      solo && i ? t('setup.botName', { n: i }) : picks.names[i]?.trim() || t('setup.name', { n: i + 1 }));
+    return play(LocalSession.create(names, solo ? { hide: false, difficulty: picks.level, color: myColor } : { hide: picks.hide }, save));
+  }
+  if (id === 'resume') return saved && play(new LocalSession(saved, save));
+  if (id === 'settings' || id === 'back') settings = id === 'settings';
+  else if (id.startsWith('look-')) setVisuals(id === 'look-simple' ? 'simple' : 'illustrated');
+  else if (id.startsWith('motion-')) setAnimations(id === 'motion-on');
+  else if (id.startsWith('pointer-')) setCursor(id === 'pointer-mouse' ? 'mouse' : 'dot');
+  else if (id === 'modeAi') solo = true;
+  else if (id === 'modeShared') solo = false;
+  else if (id === 'hide') picks.hide = !picks.hide;
+  else if (id.startsWith('players')) picks.players = Number(id.slice(7));
+  else if (id.startsWith('color')) myColor = Number(id.slice(5));
+  else {
+    const level = DIFFICULTIES.find((d) => `level-${d}` === id);
+    if (level) picks.level = level;
+  }
+  drawMenu();
+}
+
+$('menu').addEventListener('click', (e) => {
+  const el = (e.target as HTMLElement).closest<HTMLElement>('[data-id]');
+  if (el instanceof HTMLButtonElement) pressMenu(el.dataset.id!);
+});
+$('menu').addEventListener('input', (e) => {
+  const el = e.target as HTMLInputElement;
+  if (el.dataset.id?.startsWith('name')) picks.names[Number(el.dataset.id.slice(4))] = el.value;
+});
 
 /* ---------- online play: a game server if one serves this page, otherwise Firebase ---------- */
 
@@ -218,7 +252,7 @@ function addOnlineControls(backend: OnlineBackend) {
       value="${linkedCode()}">
     <button id="enter" class="primary"></button>
     <small id="onlineError"></small><h3>${t('online.local')}</h3>`;
-  $('visuals').after(box);
+  $('onlineSlot').replaceWith(box);
   const value = (id: string) => ($(id) as HTMLInputElement).value.trim();
   const button = $('enter') as HTMLButtonElement;
   // One button: an empty code box makes a new game, a filled one joins it.
