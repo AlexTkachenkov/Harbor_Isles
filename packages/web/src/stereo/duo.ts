@@ -15,6 +15,7 @@ import {
   type HostLink, type Link, type MirrorLink, type Screen, type Settings,
 } from './duo-protocol.ts';
 import type { StereoGame } from './game.ts';
+import { qrSvg } from './qr.ts';
 
 export interface DuoHost {
   menu: HTMLElement;
@@ -262,8 +263,9 @@ export function createDuo(host: DuoHost) {
   function showCode(code: string) {
     const address = `${location.origin}${location.pathname}#${code}`;
     show(`<h2>${t('duo.title')}</h2>
-      <h1 class="code">${code}</h1>
       <p class="note">${t('duo.share')}</p>
+      ${qrSvg(address, t('duo.qr'))}
+      <h1 class="code">${code}</h1>
       <p class="note"><a class="link" href="${esc(address)}" target="_blank" rel="noopener">${esc(address)}</a></p>
       <button class="primary" data-copy>${t('online.copy')}</button>
       <p class="note">${t('duo.waiting')}</p>

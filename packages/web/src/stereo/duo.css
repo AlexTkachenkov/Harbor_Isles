@@ -14,6 +14,7 @@
 
 #duo { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; background: var(--bg); overflow: auto; }
 #duo .sheet { margin: 0; max-height: calc(100dvh - 16px); }
+#duo .qr { flex: none; align-self: center; width: min(240px, 100%); height: auto; aspect-ratio: 1; border-radius: 8px; }
 #duo h1 { font: 700 40px Georgia, serif; text-align: center; letter-spacing: 3px; -webkit-user-select: all; user-select: all; }
 #duo input { min-height: 40px; min-width: 0; text-align: center; text-transform: uppercase; background: var(--panel); border: 1.5px solid var(--line); border-radius: 8px; padding: 7px 10px; -webkit-user-select: text; user-select: text; }
 #duo a { color: var(--accent); }
