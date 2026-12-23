@@ -169,5 +169,12 @@
   "error.noPieces": "No pieces or spots left for that",
   "error.cannotPlayCard": "You can't play that card now",
   "error.wrongDiscardCount": "Pick exactly the right number",
-  "error.generic": "You can't do that now"
+  "error.generic": "You can't do that now",
+  "stereo.buttons": "Buttons",
+  "stereo.spots": "Spots",
+  "stereo.design.current": "Current",
+  "stereo.design.rounded": "Rounded",
+  "stereo.design.trapezoid": "Trapezoid",
+  "stereo.design.dish": "Dish",
+  "stereo.design.floating": "Floating"
 }

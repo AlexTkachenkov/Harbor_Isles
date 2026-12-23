@@ -49,3 +49,10 @@
 /* Banners, dice and flying tokens pass over the board, nearer than anything on it. */
 #game.stereo #fx { --z: 12; }
 #game.stereo .pointer { z-index: 6; }
+/* The shapes to compare: a picture of the button over the button itself, which only takes presses. */
+#game.stereo #actions button.dressed { position: relative; background: transparent; border-color: transparent; color: transparent; box-shadow: none; outline: 0; }
+#game.stereo #actions button.dressed:focus-visible { outline: 2px solid var(--accent); }
+#game.stereo .face { position: absolute; max-width: none; pointer-events: none; }
+#game.stereo .stereo-bar { row-gap: 4px; }
+#game.stereo .designs { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px; }
+#game.stereo .stereo-bar .designs button { min-height: 28px; padding: 2px 7px; font-size: 12px; }
