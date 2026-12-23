@@ -29,7 +29,7 @@ test('the pointer finds the same spot of the board in the other copy', () => {
   assert.ok(Math.abs(right.apart(b.y, 0.2) - (a.x - b.x)) < 1e-9);
 });
 
-test('zoom enlarges the board about its middle, stops at its edges and keeps depth mild', () => {
+test('zoom enlarges the board about its middle, stops at its edges and leaves depth alone', () => {
   const flat = fitted(0);
   const before = flat.project(1, 2);
   flat.look(2, 0, 0);
@@ -43,10 +43,14 @@ test('zoom enlarges the board about its middle, stops at its edges and keeps dep
 
   const left = fitted(0.5), right = fitted(-0.5);
   const apart = () => left.project(1, 0, 0, 0.3).x - right.project(1, 0, 0, 0.3).x;
-  const plain = apart();
+  const plain = apart(), size = left.project(1, 0).scale;
+  left.look(3, 0, 0);
+  right.look(3, 0, 0);
+  assert.ok(left.project(1, 0).scale > 2.5 * size);
+  assert.ok(Math.abs(apart() - plain) < 1e-9, 'three times the size, the same depth');
+  // Dragged, the screen plane follows the middle of the window.
   left.look(3, 40, 30);
   right.look(3, 40, 30);
-  assert.ok(apart() > plain && apart() < plain * 2, 'three times the size, less than twice the depth');
   const a = left.project(1, 2, 0, 0.2), b = right.project(1, 2, 0, 0.2);
   assert.ok(Math.abs(left.apart(a.y, 0.2) - (b.x - a.x)) < 1e-9);
 });

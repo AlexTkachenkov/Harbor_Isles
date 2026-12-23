@@ -97,8 +97,7 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
   const seen = { zoom: 1, x: 0, y: 0 };
   function look(zoom: number, x: number, y: number) {
     seen.zoom = Math.min(ZOOM.max, Math.max(1, zoom));
-    // A zoomed board gets a taller window.
-    game.classList.toggle('zoomed', seen.zoom > 1);
+    // Only what is inside the two windows changes: they keep their size and place.
     for (const renderer of renderers) ({ x: seen.x, y: seen.y } = renderer.look(seen.zoom, x, y));
     for (const button of game.querySelectorAll<HTMLButtonElement>('[data-zoom]')) {
       button.disabled = button.dataset.zoom === '1' ? seen.zoom >= ZOOM.max : seen.zoom <= 1;
@@ -113,6 +112,10 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
     look(zoom, px - (px - seen.x) * k, py - (py - seen.y) * k);
     api.onLook?.();
   }
+
+  /** A trackpad pinch arrives as small wheel steps with Ctrl held, so those count for more. */
+  const wheelZoom = (e: WheelEvent) =>
+    Math.exp(e.ctrlKey ? -Math.max(-25, Math.min(25, e.deltaY)) * 0.01 : -e.deltaY * 0.0015);
 
   /** A tap picks a spot, a drag moves the zoomed board, two fingers or the wheel zoom it. */
   function listen(canvas: HTMLCanvasElement, side: number) {
@@ -166,7 +169,7 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
     canvas.addEventListener('pointercancel', (e) => lift(e, false));
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
-      zoomBy(Math.exp(-e.deltaY * 0.0015), ...fromMiddle(at(e)));
+      zoomBy(wheelZoom(e), ...fromMiddle(at(e)));
     }, { passive: false });
   }
 
@@ -252,8 +255,17 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
   for (const button of game.querySelectorAll<HTMLButtonElement>('[data-zoom]')) {
     button.onclick = () => zoomBy(ZOOM.step ** Number(button.dataset.zoom));
   }
+  // The browser's own zoom would enlarge the two views and pull them apart, so on the game screen
+  // its usual gestures and keys zoom the board instead.
+  window.addEventListener('wheel', (e) => {
+    if (game.hidden || !e.ctrlKey || e.defaultPrevented) return;
+    e.preventDefault();
+    zoomBy(wheelZoom(e));
+  }, { passive: false });
   document.addEventListener('keydown', (e) => {
-    if (game.hidden || e.ctrlKey || e.metaKey || e.altKey || e.target instanceof HTMLInputElement) return;
+    if (game.hidden || e.altKey || e.target instanceof HTMLInputElement) return;
+    if (!['+', '=', '-', '0'].includes(e.key)) return;
+    e.preventDefault();
     if (e.key === '+' || e.key === '=') zoomBy(ZOOM.step);
     else if (e.key === '-') zoomBy(1 / ZOOM.step);
     else if (e.key === '0') {
