@@ -155,10 +155,19 @@ function errorText(code: string) {
   return text.startsWith('error.') ? t('error.generic') : text;
 }
 
+/** The address that opens this page with the game's code already filled in. */
+const joinLink = (code: string) => `${location.origin}${location.pathname}#${code}`;
+/** The code in the address, when this page was opened from a join link. */
+const linkedCode = () => location.hash.slice(1).replace(/[^A-Za-z0-9]/g, '');
+/** A used link is dropped from the address, so a later menu doesn't offer an old game. */
+const forgetLink = () => {
+  if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+};
+
 const roomEvents: RoomEvents = {
   lobby: (lobby) => {
     $('menu').innerHTML = `<div class="sheet">
-      <div class="code-row"><h1 class="code">${lobby.code}</h1><button id="copy">📋 ${t('online.copy')}</button></div>
+      <div class="code-row"><h1 class="code">${lobby.code}</h1><button id="copy">🔗 ${t('online.copy')}</button></div>
       <p>${t('online.share')}</p>
       <div class="lobby">${lobby.names.map((n, i) => `<div style="--c:${PLAYER_COLORS[i]}">${n.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)}</div>`).join('')}</div>
       ${lobby.seat === 0 ? `<button class="primary" id="go" ${lobby.names.length < 2 ? 'disabled' : ''}>${t('online.start')}</button>` : `<p>${t('online.wait')}</p>`}
@@ -166,8 +175,12 @@ const roomEvents: RoomEvents = {
     $('back').onclick = menu;
     $('copy').onclick = async () => {
       const button = $('copy');
-      const copied = await copyText(lobby.code);
+      const link = joinLink(lobby.code);
+      const copied = await copyText(link);
       button.textContent = copied ? `✓ ${t('online.copied')}` : t('online.copyFailed');
+      // No clipboard: show the link so it can be selected by hand.
+      const note = document.getElementById('onlineError');
+      if (!copied && note) { note.className = 'link'; note.textContent = link; }
     };
     if (lobby.seat === 0) $('go').onclick = () => void onlineRoom?.start().catch((e: Error) => ($('onlineError').textContent = errorText(e.message)));
   },
@@ -186,7 +199,7 @@ function addOnlineControls(backend: OnlineBackend) {
   box.innerHTML = `
     <input id="myName" maxlength="14" placeholder="${t('online.name')}">
     <input id="code" maxlength="6" placeholder="${t('online.code')}" autocapitalize="characters" autocomplete="off"
-      value="${location.hash.slice(1).replace(/[^A-Za-z0-9]/g, '')}">
+      value="${linkedCode()}">
     <button id="enter" class="primary"></button>
     <small id="onlineError"></small><h3>${t('online.local')}</h3>`;
   document.querySelector('#menu .sheet p')!.after(box);
@@ -196,6 +209,7 @@ function addOnlineControls(backend: OnlineBackend) {
   const label = () => (button.textContent = t(value('code') ? 'online.join' : 'online.create'));
   $('code').oninput = label;
   label();
+  if (linkedCode()) $('myName').focus();
   button.onclick = async () => {
     const code = value('code');
     button.disabled = true;
@@ -206,6 +220,7 @@ function addOnlineControls(backend: OnlineBackend) {
         : await backend.create(value('myName'), roomEvents);
       leave();
       onlineRoom = entered;
+      forgetLink();
     } catch (e) {
       const note = document.getElementById('onlineError');
       if (note) note.textContent = errorText((e as Error).message);
@@ -222,6 +237,9 @@ $('canvas').addEventListener('pointerdown', (e) => {
   const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
   ui?.tap(e.clientX - box.left, e.clientY - box.top);
 });
+
+// A join link pasted into an open tab only changes the address, so redraw the menu for it.
+window.addEventListener('hashchange', () => { if (!ui && !onlineRoom) menu(); });
 
 function start(data: unknown) {
   const kept = data as Saved | null | undefined;
