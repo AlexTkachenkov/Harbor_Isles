@@ -23,7 +23,8 @@ export function dress(button: HTMLButtonElement, design: Design, shift: number) 
     accent: style.getPropertyValue('--accent').trim(), on: button.classList.contains('on'),
     font: `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`, size: parseFloat(style.fontSize),
   };
-  const ratio = Math.min(window.devicePixelRatio || 1, 2);
+  // Drawn finer than the screen, or moving points by fractions of a pixel smears the lettering.
+  const ratio = Math.max(2, Math.min(window.devicePixelRatio || 1, 3));
   const canvas = document.createElement('canvas');
   canvas.className = 'face';
   canvas.width = Math.round(width * ratio);
@@ -85,9 +86,9 @@ function plate(c: CanvasRenderingContext2D, w: number, h: number, design: Design
   }
   // Something for the two eyes to match all over the face, or a plain colour looks flat.
   const random = seeded([...label].reduce((n, ch) => n * 31 + ch.charCodeAt(0), 7));
-  for (let i = 0; i < (w * h) / 34; i++) {
-    c.fillStyle = i % 2 ? 'rgba(0,0,0,.16)' : 'rgba(255,255,255,.22)';
-    c.fillRect(random() * w, random() * h, 1.2, 1.2);
+  for (let i = 0; i < (w * h) / 55; i++) {
+    c.fillStyle = i % 2 ? 'rgba(0,0,0,.12)' : 'rgba(255,255,255,.2)';
+    c.fillRect(random() * w, random() * h, 1, 1);
   }
   c.restore();
   c.beginPath();
@@ -102,6 +103,9 @@ function write(c: CanvasRenderingContext2D, w: number, h: number, label: string,
   c.fillStyle = paint.ink;
   c.textAlign = 'center';
   c.textBaseline = 'middle';
+  // A long word gets a smaller size, so it stays off the sloped or curved ends.
+  const room = w * (1 - 2 * BEVEL.x) - 2, wide = c.measureText(label).width;
+  if (wide > room) c.font = paint.font.replace(`${paint.size}px`, `${paint.size * Math.max(0.82, room / wide)}px`);
   c.fillText(label, w / 2 + dx, h / 2 + dy + paint.size * 0.05, w - 4);
 }
 
