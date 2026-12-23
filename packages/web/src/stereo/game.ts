@@ -10,6 +10,7 @@ import { Renderer, type Highlights, type Spot } from '../render/renderer.ts';
 import { createStage } from '../stage.ts';
 import type { PairedBoard } from '../ui.ts';
 import { illustrated } from '../visuals.ts';
+import { isDark, onAppearance } from '../appearance.ts';
 import { depthAt, dress, ground, undress } from './faces.ts';
 import { seeded, twin } from './pair.ts';
 import { attachPointer } from './pointer.ts';
@@ -79,16 +80,15 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
   const scale = () => left.offsetWidth / SIZE.usual;
   /** How far a fully raised point of a button moves in one copy, in pixels. */
   const buttonShift = (side: number) => (side ? -1 : 1) * (cross ? -0.5 : 0.5) * BUTTON_RISE * scale();
-  const dark = matchMedia('(prefers-color-scheme: dark)');
   let floor: ReturnType<typeof ground> | undefined;
-  dark.addEventListener('change', () => { floor = undefined; dressButtons(); });
+  onAppearance(() => { floor = undefined; dressButtons(); });
   /** The illustrated look has low dotted buttons on dotted ground; the simple one the ordinary ones. */
   function dressButtons() {
     eyes.forEach((eye, side) => {
       const dock = within(eye, 'actions');
       dock.classList.toggle('dotted', illustrated());
       if (illustrated()) {
-        floor ??= ground(dark.matches);
+        floor ??= ground(isDark());
         dock.style.backgroundImage = floor.image;
         dock.style.backgroundSize = `${floor.width}px ${floor.height}px`;
       } else dock.style.backgroundImage = '';

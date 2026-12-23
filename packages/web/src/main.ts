@@ -10,6 +10,7 @@ import { serverAvailable } from './session/remote.ts';
 import { COLOR_CHOICES, setFirstColor } from './theme.ts';
 import type { Session } from './session/session.ts';
 import { GameUI } from './ui.ts';
+import { appearance, setAppearance, type Appearance } from './appearance.ts';
 import { cursor, setCursor, startCursor } from './cursor.ts';
 import { animations, setAnimations } from './motion.ts';
 import { setVisuals, visuals } from './visuals.ts';
@@ -124,6 +125,8 @@ function drawMenu() {
     <div class="row">${(['simple', 'illustrated'] as const).map((v) => choice(`look-${v}`, t(`settings.${v}`), visuals() === v)).join('')}</div>
     ${caption(t('settings.animations'))}
     <div class="row">${choice('motion-on', t('settings.on'), animations())}${choice('motion-off', t('settings.off'), !animations())}</div>
+    ${caption(t('settings.appearance'))}
+    <div class="row">${(['auto', 'light', 'dark'] as const).map((a) => choice(`appearance-${a}`, t(`settings.${a}`), appearance() === a)).join('')}</div>
     ${caption(t('settings.pointer'))}
     <div class="row">${(['dot', 'mouse'] as const).map((c) => choice(`pointer-${c}`, t(`settings.${c}`), cursor() === c)).join('')}</div>
     ${choice('back', t('settings.back'))}`;
@@ -160,6 +163,7 @@ function pressMenu(id: string) {
   if (id === 'settings' || id === 'back') settings = id === 'settings';
   else if (id.startsWith('look-')) setVisuals(id === 'look-simple' ? 'simple' : 'illustrated');
   else if (id.startsWith('motion-')) setAnimations(id === 'motion-on');
+  else if (id.startsWith('appearance-')) setAppearance(id.slice(11) as Appearance);
   else if (id.startsWith('pointer-')) setCursor(id === 'pointer-mouse' ? 'mouse' : 'dot');
   else if (id === 'modeAi') solo = true;
   else if (id === 'modeShared') solo = false;
