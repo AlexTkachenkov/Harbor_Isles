@@ -5,11 +5,13 @@
     "test": "node --test \"packages/*/test/*.test.ts\"",
     "typecheck": "tsc -p .",
     "build": "node packages/web/build.mjs",
-    "start": "node packages/server/src/main.ts"
+    "start": "node packages/server/src/main.ts",
+    "test:firebase": "npx firebase-tools@13 emulators:exec --project harbor-isles --only auth,database \"node --test packages/web/test-firebase/rules.test.ts\""
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
     "esbuild": "^0.28.2",
+    "firebase": "^13.5.1",
     "typescript": "^7.1.2"
   },
   "private": true,
