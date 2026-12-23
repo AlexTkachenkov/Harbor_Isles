@@ -1,43 +1,78 @@
-import { apply, createGame, legalActions, viewFor, type Action, type GameEvent, type GameState } from '../../../engine/src/index.ts';
+import { apply, createGame, eventsFor, legalActions, viewFor, type Action, type GameEvent, type GameState } from '../../../engine/src/index.ts';
+import { BOTS, type Difficulty } from '../../../ai/src/index.ts';
 import type { Session } from './session.ts';
 
-export interface Saved { names: string[]; hide: boolean; state: GameState }
+/** difficulty set = solo game: seat 0 is the person, the rest are AI. */
+export interface Saved { names: string[]; hide: boolean; state: GameState; difficulty?: Difficulty }
 
-/** Everyone shares one screen. */
+/** The engine runs in this browser: everyone on one screen, or one person against the AI. */
 export class LocalSession implements Session {
   private listeners: ((events: GameEvent[]) => void)[] = [];
-  private state: GameState;
-  readonly names: string[];
-  readonly hide: boolean;
+  private saved: Saved;
   private save: (saved: Saved) => void;
+  private timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(saved: Saved, save: (saved: Saved) => void) {
-    this.state = saved.state;
-    this.names = saved.names;
-    this.hide = saved.hide;
+    this.saved = saved;
     this.save = save;
     save(saved);
   }
 
-  static create(names: string[], hide: boolean, save: (saved: Saved) => void): LocalSession {
+  static create(names: string[], options: { hide: boolean; difficulty?: Difficulty }, save: (saved: Saved) => void): LocalSession {
     const seed = crypto.getRandomValues(new Uint32Array(4)).join('-');
-    return new LocalSession({ names, hide, state: createGame({ players: names.length, seed }) }, save);
+    return new LocalSession({ names, ...options, state: createGame({ players: names.length, seed }) }, save);
   }
 
+  get names() { return this.saved.names; }
+  get hide() { return this.saved.hide; }
+  private get solo() { return this.saved.difficulty !== undefined; }
+
   seat() {
-    const s = this.state;
+    const s = this.saved.state;
+    if (this.solo) return 0;
     return s.turn.phase === 'discard' ? Number(Object.keys(s.discards)[0]) : s.turn.player;
   }
-  controls() { return true; }
-  view() { return viewFor(this.state, this.seat()); }
-  legal() { return legalActions(this.state, this.seat()); }
-  async send(action: Action) {
-    const result = apply(this.state, action);
+  controls(player: number) { return !this.solo || player === 0; }
+  view() { return viewFor(this.saved.state, this.seat()); }
+  legal() { return legalActions(this.saved.state, this.seat()); }
+  async send(action: Action) { return this.run(action); }
+  subscribe(listener: (events: GameEvent[]) => void) { this.listeners.push(listener); }
+
+  private run(action: Action): string | null {
+    const result = apply(this.saved.state, action);
     if (!result.ok) return result.error;
-    this.state = result.state;
-    this.save({ names: this.names, hide: this.hide, state: this.state });
-    for (const listener of this.listeners) listener(result.events);
+    this.saved = { ...this.saved, state: result.state };
+    this.save(this.saved);
+    // The log is on a shared screen (or the person's own): hide what they shouldn't see.
+    const events = eventsFor(result.events, this.solo ? 0 : null);
+    for (const listener of this.listeners) listener(events);
+    const slow = result.events.some((e) => e.type === 'diceRolled' || e.type === 'turnStarted');
+    this.wake(slow ? 1400 : 750);
     return null;
   }
-  subscribe(listener: (events: GameEvent[]) => void) { this.listeners.push(listener); }
+
+  /** The AI seat that has to do something now, if any. */
+  private botToMove(): number | undefined {
+    const s = this.saved.state;
+    if (!this.solo || s.winner !== null) return undefined;
+    if (s.turn.phase === 'discard') return Object.keys(s.discards).map(Number).find((p) => p !== 0);
+    if (s.trade) {
+      const unanswered = s.players.findIndex((_, p) => p !== 0 && p !== s.turn.player && !s.trade!.responses[p]);
+      if (unanswered >= 0) return unanswered;
+    }
+    return s.turn.player !== 0 ? s.turn.player : undefined;
+  }
+
+  /** Let the AI take its next step after a pause. Also call once after the screen is ready. */
+  wake(delay = 900) {
+    clearTimeout(this.timer);
+    const seat = this.botToMove();
+    if (seat === undefined) return;
+    this.timer = setTimeout(() => {
+      const action = BOTS[this.saved.difficulty!]().choose(viewFor(this.saved.state, seat), seat);
+      if (action) this.run(action);
+    }, delay);
+  }
+
+  stop() { clearTimeout(this.timer); }
 }

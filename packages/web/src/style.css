@@ -74,3 +74,5 @@ select, #names input { background: var(--panel); border: 1.5px solid var(--line)
 .online .row button { flex: none; }
 .online small { color: #c8434f; }
 .lobby div { border-left: 6px solid var(--c); padding: 6px 10px; font-weight: 700; }
+#menu small { color: var(--muted); }
+#menu .online small { color: #c8434f; }

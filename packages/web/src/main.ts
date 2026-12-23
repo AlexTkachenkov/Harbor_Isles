@@ -1,6 +1,7 @@
 import { t } from './i18n/index.ts';
 import { Renderer } from './render/renderer.ts';
 import { LocalSession, type Saved } from './session/local.ts';
+import { DIFFICULTIES, type Difficulty } from '../../ai/src/index.ts';
 import { call, RemoteSession, serverAvailable, watch, type Snapshot, type Ticket } from './session/remote.ts';
 import { PLAYER_COLORS } from './theme.ts';
 import type { Session } from './session/session.ts';
@@ -13,6 +14,8 @@ const hot = (window as unknown as { claude?: { hot?: { data?: unknown; snapshot?
 
 let ui: GameUI | null = null;
 let current: Saved | null = null;
+let local: LocalSession | null = null;
+let solo = true;
 const renderer = new Renderer($('canvas') as HTMLCanvasElement);
 
 function load(): Saved | null {
@@ -34,8 +37,16 @@ function begin(session: Session, hide: boolean) {
   ui = new GameUI(session, renderer, hide, menu);
 }
 
+function play(session: LocalSession) {
+  local = session;
+  begin(session, session.hide);
+  session.wake();
+}
+
 function menu() {
   ui = null;
+  local?.stop();
+  local = null;
   leave();
   $('modal').hidden = true;
   $('game').hidden = true;
@@ -46,24 +57,41 @@ function menu() {
     <div class="sheet">
       <h1>${t('app.title')}</h1>
       <p>${t('app.tagline')}</p>
+      <div class="row modes">
+        <button id="modeAi">${t('setup.mode.ai')}</button><button id="modeShared">${t('setup.mode.shared')}</button>
+      </div>
       <label>${t('setup.players')}
         <select id="count">${[2, 3, 4].map((n) => `<option ${n === 4 ? 'selected' : ''}>${n}</option>`).join('')}</select>
       </label>
       <div id="names">${[0, 1, 2, 3].map((i) =>
         `<input id="name${i}" maxlength="14" style="--c:${PLAYER_COLORS[i]}" value="${t('setup.name', { n: i + 1 })}">`).join('')}</div>
-      <label class="check"><input type="checkbox" id="hide" checked> ${t('setup.hide')}</label>
+      <label id="hideRow" class="check"><input type="checkbox" id="hide" checked> ${t('setup.hide')}</label>
+      <label id="levelRow">${t('setup.difficulty')}
+        <select id="level">${DIFFICULTIES.map((d) => `<option value="${d}">${t(`setup.${d}`)}</option>`).join('')}</select>
+      </label>
+      <small id="levelNote">${t('setup.sameAi')}</small>
       <button class="primary" id="start">${t('setup.start')}</button>
       ${resumable ? `<button id="resume">${t('setup.resume')}</button>` : ''}
     </div>`;
   const count = $('count') as HTMLSelectElement;
-  count.onchange = () => [0, 1, 2, 3].forEach((i) => ($(`name${i}`).hidden = i >= Number(count.value)));
+  const refresh = () => {
+    [0, 1, 2, 3].forEach((i) => ($(`name${i}`).hidden = i >= (solo ? 1 : Number(count.value))));
+    $('hideRow').hidden = solo;
+    $('levelRow').hidden = $('levelNote').hidden = !solo;
+    $('modeAi').classList.toggle('on', solo);
+    $('modeShared').classList.toggle('on', !solo);
+  };
+  count.onchange = refresh;
+  $('modeAi').onclick = () => { solo = true; refresh(); };
+  $('modeShared').onclick = () => { solo = false; refresh(); };
+  refresh();
   $('start').onclick = () => {
     const names = Array.from({ length: Number(count.value) }, (_, i) =>
-      ($(`name${i}`) as HTMLInputElement).value.trim() || t('setup.name', { n: i + 1 }));
-    const session = LocalSession.create(names, ($('hide') as HTMLInputElement).checked, save);
-    begin(session, session.hide);
+      solo && i ? t('setup.botName', { n: i }) : ($(`name${i}`) as HTMLInputElement).value.trim() || t('setup.name', { n: i + 1 }));
+    const difficulty = ($('level') as HTMLSelectElement).value as Difficulty;
+    play(LocalSession.create(names, solo ? { hide: false, difficulty } : { hide: ($('hide') as HTMLInputElement).checked }, save));
   };
-  if (resumable) $('resume').onclick = () => { const s = new LocalSession(resumable, save); begin(s, s.hide); };
+  if (resumable) $('resume').onclick = () => play(new LocalSession(resumable, save));
   if (online) addOnlineControls();
 }
 
@@ -138,10 +166,8 @@ $('canvas').addEventListener('pointerdown', (e) => {
 
 function start(data: unknown) {
   const kept = data as Saved | null | undefined;
-  if (kept?.state) {
-    const session = new LocalSession(kept, save);
-    begin(session, session.hide);
-  } else menu();
+  if (kept?.state) play(new LocalSession(kept, save));
+  else menu();
   void serverAvailable().then((yes) => {
     online = yes;
     if (!yes) return;
