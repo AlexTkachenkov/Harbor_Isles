@@ -101,7 +101,8 @@ function step(s: GameState, a: Action, events: GameEvent[]) {
       checkTerms(a.response);
       check(has(p.resources, a.response.want), 'notEnoughResources');
     }
-    s.trade.responses[a.player] = a.response;
+    // Keep only the terms: whatever else a player sent must not reach the others' screens.
+    s.trade.responses[a.player] = typeof a.response === 'string' ? a.response : { give: a.response.give, want: a.response.want };
     events.push({ type: 'tradeResponded', player: a.player, response: typeof a.response === 'string' ? a.response : 'counter' });
     return;
   }
