@@ -26,6 +26,12 @@
 .eye input { --z: 7; width: 100%; min-width: 0; min-height: 2.5em; padding: .3em .6em; font-size: 1em; background: var(--panel); border: 1.5px solid var(--line); border-left: .45em solid var(--c); border-radius: .6em; -webkit-user-select: text; user-select: text; }
 .eye input.focused { --z: 10; border-top-color: var(--accent); border-right-color: var(--accent); border-bottom-color: var(--accent); }
 .swatches { gap: 1em; }
+/* The online room (menu.ts): the game's code, who is in, and the link to select by hand. */
+.eye h1.code { --z: 9; font: 700 1.9em Georgia, serif; letter-spacing: .15em; cursor: text; -webkit-user-select: all; user-select: all; }
+.eye .who { gap: .4em; }
+.eye .who div { border-left: .45em solid var(--c); padding: .35em .6em; font-weight: 700; --z: 5; background: var(--panel); border-radius: .4em; }
+.eye .link { -webkit-user-select: all; user-select: all; overflow-wrap: anywhere; font-weight: 400; }
+.eye input[data-id="code"]:not(:placeholder-shown) { text-transform: uppercase; }
 .eye .swatches button.swatch { flex: none; width: 2.5em; height: 2.5em; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: var(--c); }
 .eye .swatches button.swatch.on { outline: 3px solid var(--ink); outline-offset: 2px; }
 .eye .swatches button.swatch.focused:not(.on) { outline: 2px solid var(--accent); outline-offset: 2px; }

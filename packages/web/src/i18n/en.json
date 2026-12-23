@@ -59,6 +59,7 @@
   "prompt.trailBuilding": "{name}: place a free trail ({n} left)",
   "prompt.main": "{name}: trade, build or end your turn",
   "prompt.waiting": "Waiting for {name}",
+  "online.title": "Online game",
   "online.create": "Create new online game",
   "online.join": "Join game",
   "online.code": "Leave blank for new game, or enter code",

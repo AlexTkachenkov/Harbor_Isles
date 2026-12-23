@@ -1,9 +1,15 @@
 /**
- * The stereogram edition, served at /stereo/. Games on this device only: no online play.
- * The menu (menu.ts) and the game screen (game.ts) are both side-by-side pairs, on one screen
- * or split over two phones on the same seat (duo.ts).
+ * The stereogram edition, served at /stereo/. Games on this device, and online play: the same
+ * online rooms as the regular page. The menu (menu.ts) and the game screen (game.ts) are both
+ * side-by-side pairs, on one screen or (for games on this device) split over two phones on the
+ * same seat (duo.ts).
  */
+import { copyText } from '../clipboard.ts';
+import type { OnlineBackend, OnlineRoom, RoomEvents } from '../online/backend.ts';
+import { serverBackend } from '../online/server.ts';
 import { LocalSession, type Saved } from '../session/local.ts';
+import { serverAvailable } from '../session/remote.ts';
+import type { Session } from '../session/session.ts';
 import { t } from '../i18n/index.ts';
 import { setFirstColor } from '../theme.ts';
 import { GameUI } from '../ui.ts';
@@ -65,6 +71,63 @@ function play(session: LocalSession) {
   duo.changed();
 }
 
+/* ---------- online play: a game server if one serves this page, otherwise Firebase ---------- */
+
+let backend: OnlineBackend | null = null;
+let room: OnlineRoom | null = null;
+
+async function findBackend(): Promise<OnlineBackend | null> {
+  if (await serverAvailable()) return serverBackend;
+  if (!location.protocol.startsWith('http')) return null;
+  // Firebase is a separate file, loaded only here, and sits one folder up from this page.
+  const file = '../online.js';
+  try { return ((await import(file)) as { backend: OnlineBackend }).backend; } catch { return null; }
+}
+
+function errorText(code: string) {
+  const text = t(`error.${code}`);
+  return text.startsWith('error.') ? t('error.generic') : text;
+}
+
+/** The online game is on: the same screen as a game on this device, but the room keeps it. */
+function playOnline(session: Session) {
+  $('menu').hidden = true;
+  $('game').hidden = false;
+  theBoard().show();
+  $('log').innerHTML = '';
+  setFirstColor(0);
+  const role = session.seat() === 0 ? 'host' : 'guest';
+  // An online game keeps running behind the main menu, so "Main menu" pauses it instead of leaving.
+  ui = new GameUI(session, duo.tee(theBoard()), false, role, { menu: pause, leave: menu });
+}
+
+/** The main menu over a running online game: nothing is left or lost until "Leave game". */
+function pause() {
+  ui?.suspend(true);
+  $('game').hidden = true;
+  $('menu').hidden = false;
+  stereoMenu.showRunning(ui?.role === 'host' ? 'host' : 'guest');
+}
+
+// Closing the tab gives up an online seat, so ask first.
+window.addEventListener('beforeunload', (e) => {
+  if (ui && ui.role !== 'local' && ui.unfinished()) e.preventDefault();
+});
+
+const roomEvents: RoomEvents = {
+  lobby: (lobby) => {
+    $('game').hidden = true;
+    $('menu').hidden = false;
+    stereoMenu.showLobby(lobby);
+  },
+  session: playOnline,
+  gone: () => {
+    room = null;
+    menu();
+    stereoMenu.say(t('online.closed'));
+  },
+};
+
 const stereoMenu = createMenu($('menu'), choices, {
   start() {
     const { solo, players, color, level, hide } = choices;
@@ -76,12 +139,38 @@ const stereoMenu = createMenu($('menu'), choices, {
     const saved = resumable();
     if (saved) play(new LocalSession(saved, save));
   },
+  async enter(nickname, code) {
+    if (!backend) return t('error.offline');
+    try {
+      const entered = await (code ? backend.join(code, nickname, roomEvents) : backend.create(nickname, roomEvents));
+      room?.leave();
+      room = entered;
+      return null;
+    } catch (e) {
+      return errorText((e as Error).message);
+    }
+  },
+  async startOnline() {
+    try { await room?.start(); return null; } catch (e) { return errorText((e as Error).message); }
+  },
+  copyLink: (code) => copyText(`${location.origin}${location.pathname}?join=${code}`),
+  leaveOnline() {
+    // Leaving a running game goes back to the main menu; leaving the room before the game does too.
+    menu();
+  },
+  returnToGame() {
+    $('menu').hidden = true;
+    $('game').hidden = false;
+    ui?.suspend(false);
+  },
 });
 
 function menu() {
   ui = null;
   local?.stop();
   local = null;
+  room?.leave();
+  room = null;
   $('modal').hidden = true;
   $('game').hidden = true;
   $('menu').hidden = false;
@@ -116,3 +205,16 @@ window.addEventListener('hashchange', () => {
 });
 menu();
 duo.open();
+
+// An online game from before a reload takes its seat back; a join link fills in the code box.
+void findBackend().then(async (found) => {
+  backend = found;
+  if (!found) return;
+  stereoMenu.setOnline(true);
+  room = await found.resume(roomEvents);
+  const join = new URLSearchParams(location.search).get('join')?.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+  if (join && !room) {
+    stereoMenu.prefill(join);
+    history.replaceState(null, '', location.pathname + location.hash);
+  }
+});
