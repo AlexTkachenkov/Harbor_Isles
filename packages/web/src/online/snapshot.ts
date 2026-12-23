@@ -10,7 +10,7 @@ export interface Snapshot { seq: number; seat: number; names: string[]; view: Ga
 
 const PLAIN = /^[A-Za-z0-9_-]*$/;
 
-function plain(value: unknown): boolean {
+export function plain(value: unknown): boolean {
   if (typeof value === 'string') return PLAIN.test(value);
   if (typeof value !== 'object' || value === null) return true;
   return Object.entries(value).every(([key, inner]) => PLAIN.test(key) && plain(inner));
