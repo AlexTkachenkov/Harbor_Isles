@@ -3,7 +3,8 @@
 Tiles drawn through the game's board camera (`packages/web/src/render/camera.ts`), shown at the far edge, middle and
 near edge of the board. Open the pages straight from disk. Not in the game yet.
 
-- `woods.html`: woodland, approved 2026-12-24. The log pile's spot beside the clearing is a stand-in.
+- `woods.html`: woodland, approved 2026-12-24, with the bigger clearing out to the tile edge and a small axe stuck in a
+  stump. Seen from the back, middle and front rows of tiles (48, 56 and 65 degrees). The log pile's spot is a stand-in.
 - `grassland.html`: grassland with low-poly 3D flowers, approved 2026-12-24 (the flat flower sprites are gone). The
   approved grassland of `../angle-56deg/` at the three board spots. Flowers are 30% smaller than the first 3D ones and
   low-poly to match the scenery: a petal or leaf is one flat tilted face, a stem a three-sided post, cups, bells and
