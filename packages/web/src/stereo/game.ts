@@ -18,7 +18,7 @@ const SIZE = { usual: 250, min: 160, max: 430, step: 20 };
 const GAP = 12;
 const SIZE_KEY = 'harbor-isles.stereo.size';
 const ZOOM_KEY = 'harbor-isles.stereo.zoom';
-const ZOOM = { max: 3.5, step: 1.4 };
+const ZOOM = { max: 8, step: 1.4 };
 /** A press that moves further than this is a drag, not a tap. */
 const DRAG = 8;
 /** How far a fully raised button stands out, in pixels between the copies at the usual size. */
