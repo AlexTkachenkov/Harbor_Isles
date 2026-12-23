@@ -163,7 +163,6 @@
   "error.cannotPlayCard": "You can't play that card now",
   "error.wrongDiscardCount": "Pick exactly the right number",
   "error.generic": "You can't do that now",
-  "stereo.buttons": "Buttons",
   "stereo.spots": "Spots",
   "stereo.design.current": "Current",
   "stereo.design.rounded": "Rounded",

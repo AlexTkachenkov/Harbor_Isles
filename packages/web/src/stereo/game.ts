@@ -6,10 +6,10 @@
 import type { GameState } from '../../../engine/src/index.ts';
 import type { Stage } from '../effects.ts';
 import { t } from '../i18n/index.ts';
-import { Renderer, type Highlights, type Spot } from '../render/renderer.ts';
+import { Renderer, type Highlights, type Spot, type SpotStyle } from '../render/renderer.ts';
 import { createStage } from '../stage.ts';
 import type { PairedBoard } from '../ui.ts';
-import { DESIGNS, type Design } from './designs.ts';
+import { SPOT_DESIGNS } from './designs.ts';
 import { depthAt, dress } from './faces.ts';
 import { seeded, twin } from './pair.ts';
 import { attachPointer } from './pointer.ts';
@@ -17,7 +17,7 @@ import { attachPointer } from './pointer.ts';
 const SIZE = { usual: 250, min: 160, max: 430, step: 20 };
 const GAP = 12;
 const SIZE_KEY = 'harbor-isles.stereo.size';
-const DESIGN_KEY = 'harbor-isles.stereo.designs';
+const SPOTS_KEY = 'harbor-isles.stereo.designs';
 const ZOOM_KEY = 'harbor-isles.stereo.zoom';
 const ZOOM = { max: 3.5, step: 1.4 };
 /** A press that moves further than this is a drag, not a tap. */
@@ -67,10 +67,9 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
       <button data-size="-1">− ${t('stereo.smaller')}</button>
       <button data-size="1">+ ${t('stereo.bigger')}</button>
       <button data-cross>${t('stereo.cross')}</button>
-      ${(['buttons', 'spots'] as const).map((what) => `
-        <span class="designs" role="group" aria-label="${t(`stereo.${what}`)}">${t(`stereo.${what}`)}
-          ${DESIGNS.map((id) => `<button data-${what}="${id}">${t(`stereo.design.${id}`)}</button>`).join('')}
-        </span>`).join('')}
+      <span class="designs" role="group" aria-label="${t('stereo.spots')}">${t('stereo.spots')}
+        ${SPOT_DESIGNS.map((id) => `<button data-spots="${id}">${t(`stereo.design.${id}`)}</button>`).join('')}
+      </span>
     </div>`;
   const pair = game.querySelector<HTMLElement>('.eyes')!;
   pair.append(left, right);
@@ -81,15 +80,18 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
   let renderers: Renderer[] = [];
   /** Which copy the last tap was on, so it is matched against that board. */
   let tapped = 0;
-  /** The shapes being compared. */
-  const designs: { buttons: Design; spots: Design } = { buttons: 'current', spots: 'current' };
-  try { Object.assign(designs, JSON.parse(localStorage.getItem(DESIGN_KEY) ?? '{}')); } catch { /* keep the current ones */ }
+  /** The spot markers being compared. */
+  let spots: SpotStyle = 'current';
+  try {
+    const saved = JSON.parse(localStorage.getItem(SPOTS_KEY) ?? '{}').spots;
+    if (SPOT_DESIGNS.includes(saved)) spots = saved;
+  } catch { /* keep the current ones */ }
 
   /** How far a fully raised point of a button moves in one copy, in pixels. */
   const buttonShift = (side: number) => (side ? -1 : 1) * (cross ? -0.5 : 0.5) * BUTTON_RISE * (left.offsetWidth / SIZE.usual);
   function dressButtons() {
     eyes.forEach((eye, side) => {
-      for (const button of eye.querySelectorAll<HTMLButtonElement>('#actions button')) dress(button, designs.buttons, buttonShift(side));
+      for (const button of eye.querySelectorAll<HTMLButtonElement>('#actions button')) dress(button, buttonShift(side));
     });
   }
 
@@ -190,7 +192,7 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
       old.replaceWith(canvas);
       listen(canvas, side);
       const renderer = new Renderer(canvas, side ? -way : way);
-      renderer.spotStyle = designs.spots;
+      renderer.spotStyle = spots;
       return renderer;
     });
     const button = game.querySelector<HTMLElement>('[data-cross]')!;
@@ -215,28 +217,23 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
   // The button pictures are made to measure, so remake them when the copies change size.
   new ResizeObserver(dressButtons).observe(within(left, 'actions'));
 
-  function showDesigns() {
-    for (const what of ['buttons', 'spots'] as const) {
-      for (const button of game.querySelectorAll<HTMLButtonElement>(`[data-${what}]`)) {
-        const on = button.dataset[what] === designs[what];
-        button.classList.toggle('on', on);
-        button.setAttribute('aria-pressed', String(on));
-      }
+  function showSpots() {
+    for (const button of game.querySelectorAll<HTMLButtonElement>('[data-spots]')) {
+      const on = button.dataset.spots === spots;
+      button.classList.toggle('on', on);
+      button.setAttribute('aria-pressed', String(on));
     }
   }
-  for (const what of ['buttons', 'spots'] as const) {
-    for (const button of game.querySelectorAll<HTMLButtonElement>(`[data-${what}]`)) {
-      button.onclick = () => {
-        designs[what] = button.dataset[what] as Design;
-        try { localStorage.setItem(DESIGN_KEY, JSON.stringify(designs)); } catch { /* private browsing */ }
-        showDesigns();
-        for (const renderer of renderers) {
-          renderer.spotStyle = designs.spots;
-          renderer.redraw();
-        }
-        dressButtons();
-      };
-    }
+  for (const button of game.querySelectorAll<HTMLButtonElement>('[data-spots]')) {
+    button.onclick = () => {
+      spots = button.dataset.spots as SpotStyle;
+      try { localStorage.setItem(SPOTS_KEY, JSON.stringify({ spots })); } catch { /* private browsing */ }
+      showSpots();
+      for (const renderer of renderers) {
+        renderer.spotStyle = spots;
+        renderer.redraw();
+      }
+    };
   }
 
   for (const button of game.querySelectorAll<HTMLButtonElement>('[data-size]')) {
@@ -283,7 +280,7 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
     }, true);
   }
 
-  showDesigns();
+  showSpots();
   setEyes(menu.classList.contains('cross'));
   // The board's depth is drawn inside the canvas, so the pointer has to ask the renderer about it.
   const pointer = attachPointer(pair, (hit, side, other, x, y) => {
@@ -294,7 +291,7 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
       const inX = x - (from.left - box.left), inY = y - (from.top - box.top);
       const twinOf = eyes[other]!.querySelectorAll('#actions button')[[...eyes[side]!.querySelectorAll('#actions button')].indexOf(button)]!;
       const apart = twinOf.getBoundingClientRect().left - eyes[other]!.getBoundingClientRect().left - (from.left - box.left);
-      return apart + (buttonShift(other) - buttonShift(side)) * depthAt(designs.buttons, button, inX, inY);
+      return apart + (buttonShift(other) - buttonShift(side)) * depthAt(button, inX, inY);
     }
     if (!(hit instanceof HTMLCanvasElement)) return undefined;
     return renderers[side]!.apart(y - (hit.getBoundingClientRect().top - eyes[side]!.getBoundingClientRect().top));

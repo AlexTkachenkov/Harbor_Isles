@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Stage } from '../src/effects.ts';
 import { Camera } from '../src/render/camera.ts';
-import { DESIGNS, flatX, height } from '../src/stereo/designs.ts';
+import { flatX, rounded } from '../src/stereo/designs.ts';
 import { seeded, twin } from '../src/stereo/pair.ts';
 
 const fitted = (eye: number) => {
@@ -55,22 +55,18 @@ test('zoom enlarges the board about its middle, stops at its edges and leaves de
   assert.ok(Math.abs(left.apart(a.y, 0.2) - (b.x - a.x)) < 1e-9);
 });
 
-test('button shapes meet the board at their edges and warp without folding over', () => {
-  for (const design of DESIGNS) {
-    for (const [u, v] of [[0, 0.5], [1, 0.5]] as const) assert.equal(Math.abs(height(design, u, v)), 0);
-    for (const shift of [5, -5]) {
-      let previous = -Infinity;
-      for (let x = 0; x <= 60; x++) {
-        const from = flatX(design, x, 0.5, 60, shift);
-        assert.ok(from > previous, `${design} folds over at ${x}`);
-        assert.ok(Math.abs(from + shift * height(design, Math.min(1, Math.max(0, from / 60)), 0.5) - x) < 0.05);
-        previous = from;
-      }
+test('the rounded button meets the board at its edges and warps without folding over', () => {
+  for (const u of [0, 1]) assert.equal(rounded(u, 0.5), 0);
+  assert.ok(rounded(0.5, 0.5) > rounded(0.2, 0.5));
+  for (const shift of [5, -5]) {
+    let previous = -Infinity;
+    for (let x = 0; x <= 60; x++) {
+      const from = flatX(rounded, x, 0.5, 60, shift);
+      assert.ok(from > previous, `folds over at ${x}`);
+      assert.ok(Math.abs(from + shift * rounded(Math.min(1, Math.max(0, from / 60)), 0.5) - x) < 0.05);
+      previous = from;
     }
   }
-  assert.ok(height('rounded', 0.5, 0.5) > height('rounded', 0.2, 0.5));
-  assert.equal(height('trapezoid', 0.3, 0.5), height('trapezoid', 0.7, 0.5));
-  assert.ok(height('dish', 0.5, 0.5) < 0);
 });
 
 test('the two copies get the same effects and the same random numbers', () => {
