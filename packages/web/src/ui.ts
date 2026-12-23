@@ -10,10 +10,11 @@ import type { Session } from './session/session.ts';
 import { createStage } from './stage.ts';
 import { resourceIcon } from './render/icons.ts';
 import { PLAYER_COLORS, RESOURCE_COLORS } from './theme.ts';
-import { showVisuals, toggleVisuals, visuals, type Visuals } from './visuals.ts';
+import { animations, setAnimations, showAnimations } from './motion.ts';
+import { setVisuals, showVisuals, toggleVisuals, visuals, type Visuals } from './visuals.ts';
 
 type Mode = 'trail' | 'settlement' | 'city' | null;
-type Dialog = 'trade' | 'cards' | 'corner' | 'windfall' | 'log' | 'menu' | 'leave' | null;
+type Dialog = 'trade' | 'cards' | 'corner' | 'windfall' | 'log' | 'menu' | 'settings' | 'leave' | null;
 /** How this screen takes part: on this device, or hosting or joining an online game. */
 export type Role = 'local' | 'host' | 'guest';
 export interface Exits {
@@ -30,6 +31,7 @@ type Counts = Record<Resource, number>;
 /** What a screen has open and picked, beyond what the game says. A second phone on the seat copies it. */
 export interface Shared {
   visuals: Visuals;
+  animations: boolean;
   mode: Mode; dialog: Dialog; ghost: Spot | null; tab: 'bank' | 'players';
   give: Counts; want: Counts; bankGive: Resource | null; counterFor: number | null; seenSeat: number | null;
   log: string[];
@@ -68,12 +70,13 @@ export class GameUI {
 
   share(): Shared {
     const { mode, dialog, ghost, tab, give, want, bankGive, counterFor, seenSeat } = this;
-    return { visuals: visuals(), mode, dialog, ghost, tab, give, want, bankGive, counterFor, seenSeat, log: this.log.slice(-40) };
+    return { visuals: visuals(), animations: animations(), mode, dialog, ghost, tab, give, want, bankGive, counterFor, seenSeat, log: this.log.slice(-40) };
   }
 
   /** Show what another screen on this seat is showing. */
   adopt(shared: Shared) {
     showVisuals(shared.visuals);
+    if (typeof shared.animations === 'boolean') showAnimations(shared.animations);
     this.mode = shared.mode;
     this.dialog = shared.dialog;
     this.ghost = shared.ghost;
@@ -154,6 +157,8 @@ export class GameUI {
       case 'end': this.mode = null; this.dialog = null; await this.send({ type: 'endTurn', player }); break;
       case 'open': this.dialog = arg as Dialog; this.resetPickers(); this.mode = null; break;
       case 'visuals': toggleVisuals(); break;
+      case 'look': setVisuals(arg as Visuals); break;
+      case 'motion': setAnimations(arg === 'on'); break;
       case 'close': this.dialog = null; this.counterFor = null; break;
       case 'tab': this.tab = arg as 'bank' | 'players'; this.resetPickers(); break;
       case 'ready': this.seenSeat = player; break;
@@ -228,7 +233,7 @@ export class GameUI {
     const seat = this.session.seat();
     const covered = this.covered(s);
     if (s.turn.phase !== 'main') this.mode = null;
-    const stays = this.dialog === 'log' || this.dialog === 'menu' || this.dialog === 'leave';
+    const stays = this.dialog === 'log' || this.dialog === 'menu' || this.dialog === 'settings' || this.dialog === 'leave';
     if (s.turn.player !== seat && s.turn.phase !== 'discard' && !stays) this.dialog = null;
     this.renderPlayers(s);
     this.renderPanel(s, seat, covered);
@@ -338,9 +343,21 @@ export class GameUI {
     } else if (this.dialog === 'menu') {
       body = `<h2>${t('menu.title')}</h2>
         <button class="primary" data-act="close">${t('menu.keep')}</button>
-        <button data-act="visuals">${t(`visuals.${visuals()}`)}</button>
+        ${'createStage' in this.renderer
+          // The stereo pair has its own settings screen; the flat page keeps one switch.
+          ? `<button data-act="open" data-arg="settings">${t('settings.title')}</button>`
+          : `<button data-act="visuals">${t(`visuals.${visuals()}`)}</button>`}
         <button data-act="mainMenu">${t('menu.main')}</button>
         ${this.role === 'local' ? `<p class="note">${t('menu.saved')}</p>` : `<button class="danger" data-act="askLeave">${t('menu.leave')}</button>`}`;
+    } else if (this.dialog === 'settings') {
+      const choice = (act: string, arg: string, label: string, on: boolean) =>
+        `<button data-act="${act}" data-arg="${arg}" class="${on ? 'on' : ''}" aria-pressed="${on}">${label}</button>`;
+      body = `<h2>${t('settings.title')}</h2>
+        <h3>${t('settings.graphics')}</h3><div class="row">${(['simple', 'illustrated'] as const).map((v) =>
+          choice('look', v, t(`settings.${v}`), visuals() === v)).join('')}</div>
+        <h3>${t('settings.animations')}</h3><div class="row">${[true, false].map((on) =>
+          choice('motion', on ? 'on' : 'off', t(on ? 'settings.on' : 'settings.off'), animations() === on)).join('')}</div>
+        <button data-act="open" data-arg="menu">${t('settings.back')}</button>`;
     } else if (this.dialog === 'leave' && this.role !== 'local') {
       body = `<h2>${t('menu.leave')}?</h2><p class="note">${t(`menu.leave.${this.role}`)}</p>
         <button class="primary" data-act="close">${t('menu.keep')}</button>

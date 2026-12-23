@@ -5,6 +5,7 @@ import { Camera, type Point } from './camera.ts';
 import { HOUSE, houseDepth, lift, tint } from './house.ts';
 import { illustrated } from '../visuals.ts';
 import { RESOURCE_EMOJI, resourceImage } from './icons.ts';
+import { animations } from '../motion.ts';
 import { FLOAT, THICK, TOP_LIGHT, paving, waveHeight } from './paving.ts';
 
 export interface Highlights { vertices: number[]; edges: number[]; hexes: number[] }
@@ -231,7 +232,8 @@ export class Renderer {
     if (!s || !this.width) return;
     let busy = false;
     const progress = (start: number, duration: number) => {
-      const k = Math.min(1, (now - start) / duration);
+      // With animations off, everything is already where it ends up.
+      const k = still() ? 1 : Math.min(1, (now - start) / duration);
       if (k < 1) busy = true;
       return k;
     };
@@ -580,7 +582,7 @@ interface Road {
   shine: number;
 }
 
-const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const still = () => !animations();
 const circle = (x: number, y: number, radius: number): [number, number][] =>
   Array.from({ length: 24 }, (_, i) => [x + Math.cos((i * Math.PI) / 12) * radius, y + Math.sin((i * Math.PI) / 12) * radius]);
 /** A spare canvas the size of `like`, empty or holding its picture. */
