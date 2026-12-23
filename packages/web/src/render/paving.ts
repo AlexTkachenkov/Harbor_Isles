@@ -1,5 +1,5 @@
 /**
- * The road of the stereo pair's illustrated look: two rows of flat bricks along an edge. A built road
+ * The road of the illustrated look: two rows of flat bricks along an edge. A built road
  * lies on the ground. While a place for one is being chosen, the candidates hover over the board,
  * with one wave running through all of them. Shape and motion only, so it can be tested alone; renderer.ts draws it. Sizes are in board units, where a tile's
  * side is 1, which is also the length of an edge.

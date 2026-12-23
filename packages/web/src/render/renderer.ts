@@ -313,7 +313,7 @@ export class Renderer {
       for (let i = 0; i < pips; i++) c.fillRect(p.x + (i - (pips - 1) / 2) * p.scale * 0.065 - p.scale * 0.018, p.y + p.scale * 0.14, p.scale * 0.036, p.scale * 0.036);
     }
 
-    // In the stereo pair's illustrated look, built roads are bricks lying on the ground.
+    // In the illustrated look, built roads are bricks lying on the ground.
     const paved = this.paved();
     const laid: Road[] = [];
     this.over = [];
@@ -417,8 +417,8 @@ export class Renderer {
     }
   }
 
-  /** The illustrated look of a stereo copy, where roads are paved, and float while one is chosen. */
-  private paved() { return !!this.eye && illustrated(); }
+  /** The illustrated look, flat board and stereo alike: roads are paved, and float while one is chosen. */
+  private paved() { return illustrated(); }
 
   private moving() {
     if (this.floating().length) return true;
@@ -500,12 +500,12 @@ export class Renderer {
   }
 
   /**
-   * The spots marked with a floating house: places for a new settlement, in the stereo pair's
-   * illustrated look. The one with the tentative piece on it keeps the flat marker.
+   * The spots marked with a floating house: places for a new settlement, in the illustrated
+   * look. The one with the tentative piece on it keeps the flat marker.
    */
   private floating(): number[] {
     const s = this.state;
-    if (!s || !this.eye || !illustrated()) return [];
+    if (!s || !illustrated()) return [];
     const chosen = this.ghost?.kind === 'vertex' ? this.ghost.id : -1;
     return this.highlights.vertices.filter((id) => !s.buildings[id] && id !== chosen);
   }
