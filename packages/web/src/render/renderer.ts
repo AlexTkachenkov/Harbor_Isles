@@ -104,6 +104,11 @@ export class Renderer {
     return at((a.x + b.x) / 2, (a.y + b.y) / 2, DEPTH.marker);
   }
 
+  /** How much further right the board at this height of the canvas sits in the other stereo copy. */
+  apart(screenY: number): number {
+    return this.camera.apart(screenY, DEPTH.token);
+  }
+
   /** The highlighted spot nearest to a tap, if close enough. */
   hit(x: number, y: number): Spot | null {
     let best: Spot | null = null;
