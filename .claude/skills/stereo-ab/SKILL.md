@@ -77,7 +77,7 @@ scene.ui(0.25, 0.7, 0.5, 0.12, { rise, z: 0.2, paint: (c, w, h) => {
 Starting points when a comparison involves them. The code wins where it differs, so read it first.
 
 - **Settlement spot** (in the game): see-through floating house, alpha .64, the default `scene.house` size,
-  height `.2 + .077 * sin(t * .28 * PI)`, shrinking shadow on the board's own depth, every house drawn in
+  height `.2 + .054 * sin(t * .28 * PI)`, shrinking shadow on the board's own depth, every house drawn in
   parallel projection (same angle and size anywhere on the map), seen from about 27° (`TILT` 0.5). It pops only 0.4 as much as its true height, and the part
   above its floor only 0.3 of that again. Code: `packages/web/src/render/house.ts`.
 - **Trail**: the template's variant A. Flat brick paving two bricks wide, one wave across the whole map
