@@ -4,6 +4,7 @@ import { getSprite, shade, type SpriteName } from './art.ts';
 import { boatShadow, boatShapes, type Shape } from './boat.ts';
 import { Camera, type Point } from './camera.ts';
 import { HOVER, houseFaces, houseDepth, lift, seen, tint } from './house.ts';
+import { settlementShadow, settlementShapes } from './settlement.ts';
 import { illustrated } from '../visuals.ts';
 import { RESOURCE_EMOJI, resourceImage } from './icons.ts';
 import { animations } from '../motion.ts';
@@ -367,7 +368,9 @@ export class Renderer {
       const k = start === undefined ? 1 : progress(start, 550);
       const piece = { y: v.y + 0.05, draw: () => {
         if (k < 1) this.disc(v.x, v.y, 0.15 + k * 0.5, `rgba(255,255,255,${0.5 * (1 - k)})`, 0, DEPTH.tile);
-        this.sprite(b.type, v.x, v.y + 0.12, PLAYER_COLORS[b.player], (1 - ease(k)) * 1.4, 1, DEPTH.piece);
+        const up = (1 - ease(k)) * 1.4;
+        if (b.type === 'settlement' && illustrated()) this.settlement(v.x, v.y, PLAYER_COLORS[b.player]!, up);
+        else this.sprite(b.type, v.x, v.y + 0.12, PLAYER_COLORS[b.player], up, 1, DEPTH.piece);
       } };
       // Floating roads pass under the houses, so these wait until the roads are drawn.
       if (paved) this.over.push(piece.draw);
@@ -411,16 +414,25 @@ export class Renderer {
     this.labels.forEach((draw) => draw());
   }
 
-  /** Paint the flat shapes of something that stands on the sea at a place on the map. */
-  private shapes(x: number, y: number, shapes: Shape[]) {
-    const c = this.ctx;
+  /** The illustrated look's settlement, `up` board units above the ground its shadow stays on. */
+  private settlement(x: number, y: number, color: string, up = 0, c = this.ctx) {
+    this.shapes(x, y, settlementShadow(), DEPTH.tile, 0, c);
+    this.shapes(x, y, settlementShapes(color), DEPTH.tile, up, c);
+  }
+
+  /**
+   * Paint the flat shapes of something that stands at a place on the map. `rests` is how far what it
+   * stands on is out in stereo, and `up` lifts it off that, in board units.
+   */
+  private shapes(x: number, y: number, shapes: Shape[], rests = DEPTH.shallows, up = 0, c = this.ctx) {
     const { scale } = this.camera.stand(x, y, 0, [0, 0, 0]);
     c.lineJoin = 'round';
     for (const { points, fill, stroke, width = 0 } of shapes) {
       c.beginPath();
       points.forEach(([dx, dy, z], i) => {
-        const base = this.camera.project(x, y, 0, DEPTH.shallows + z);
-        i ? c.lineTo(base.x + dx * scale, base.y + dy * scale) : c.moveTo(base.x + dx * scale, base.y + dy * scale);
+        const base = this.camera.project(x, y, 0, rests + z);
+        const px = base.x + dx * scale, py = base.y + (dy - up) * scale;
+        i ? c.lineTo(px, py) : c.moveTo(px, py);
       });
       c.closePath();
       if (fill) { c.fillStyle = fill; c.fill(); }
@@ -448,7 +460,8 @@ export class Renderer {
     if (this.ghost?.kind === 'vertex') {
       const v = board.vertices[this.ghost.id]!;
       const type = buildings[this.ghost.id] ? 'city' : 'settlement';
-      this.sprite(type, v.x, v.y + 0.12, this.ghostColor, 0.15, 0.85, DEPTH.ghost);
+      if (type === 'settlement' && illustrated()) this.veil(0.85, (l) => this.settlement(v.x, v.y, this.ghostColor, 0.15, l));
+      else this.sprite(type, v.x, v.y + 0.12, this.ghostColor, 0.15, 0.85, DEPTH.ghost);
     }
   }
 
