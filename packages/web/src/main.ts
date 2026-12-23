@@ -37,8 +37,42 @@ function begin(session: Session, hide: boolean) {
   $('game').hidden = false;
   $('fx').innerHTML = '';
   $('log').innerHTML = '';
-  ui = new GameUI(session, renderer, hide, menu);
+  const role = session instanceof LocalSession ? 'local' : session.seat() === 0 ? 'host' : 'guest';
+  // Local games are saved, so the main menu can simply replace them. Online games keep running behind it.
+  ui = new GameUI(session, renderer, hide, role, { menu: role === 'local' ? menu : pause, leave: menu });
 }
+
+/** The main menu over a running online game: nothing is left or lost until "Leave game". */
+function pause() {
+  ui?.suspend(true);
+  $('game').hidden = true;
+  $('menu').hidden = false;
+  const sheet = (body: string) => ($('menu').innerHTML = `<div class="sheet"><h1 class="logo">${logoSvg(t('app.title'))}</h1>${body}</div>`);
+  const ask = () => {
+    sheet(`<p>${t('online.running')}</p>
+      <button class="primary" id="return">${t('online.return')}</button>
+      <button class="danger" id="abandon">${t('menu.leave')}</button>
+      <p>${t('online.keepTab')}</p>`);
+    $('return').onclick = () => {
+      $('menu').hidden = true;
+      $('game').hidden = false;
+      ui?.suspend(false);
+    };
+    $('abandon').onclick = () => {
+      sheet(`<p>${t(`menu.leave.${ui?.role ?? 'guest'}`)}</p>
+        <button class="primary" id="stay">${t('action.cancel')}</button>
+        <button class="danger" id="sure">${t('menu.leaveSure')}</button>`);
+      $('stay').onclick = ask;
+      $('sure').onclick = menu;
+    };
+  };
+  ask();
+}
+
+// Closing the tab gives up an online seat, so ask first.
+window.addEventListener('beforeunload', (e) => {
+  if (ui && ui.role !== 'local' && ui.unfinished()) e.preventDefault();
+});
 
 function play(session: LocalSession) {
   local = session;

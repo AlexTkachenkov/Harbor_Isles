@@ -7,6 +7,8 @@ import type { Action, GameEvent, GameState, PlayerId } from '../../../engine/src
 
 export interface Session {
   readonly names: string[];
+  /** The join code, for online games. */
+  readonly code?: string;
   /** The seat this screen is acting for right now. */
   seat(): PlayerId;
   /** True if this screen may act for that seat. */

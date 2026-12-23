@@ -11,7 +11,15 @@ import { createStage } from './stage.ts';
 import { PLAYER_COLORS, RESOURCE_ICONS } from './theme.ts';
 
 type Mode = 'trail' | 'settlement' | 'city' | null;
-type Dialog = 'trade' | 'cards' | 'corner' | 'windfall' | 'log' | null;
+type Dialog = 'trade' | 'cards' | 'corner' | 'windfall' | 'log' | 'menu' | 'leave' | null;
+/** How this screen takes part: on this device, or hosting or joining an online game. */
+export type Role = 'local' | 'host' | 'guest';
+export interface Exits {
+  /** Go to the main menu and keep the game. */
+  menu(): void;
+  /** Give the game up. */
+  leave(): void;
+}
 type Counts = Record<Resource, number>;
 const zero = (): Counts => ({ timber: 0, clay: 0, wool: 0, grain: 0, ore: 0 });
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -31,7 +39,9 @@ export class GameUI {
   private log: string[] = [];
   private busy = false;
 
-  constructor(private session: Session, private renderer: Renderer, private hideHands: boolean, private onQuit: () => void) {
+  private suspended = false;
+
+  constructor(private session: Session, private renderer: Renderer, private hideHands: boolean, readonly role: Role, private exits: Exits) {
     this.stage = createStage($('fx'), renderer, () => session.names, () => session.view());
     session.subscribe((events) => {
       this.ghost = null;
@@ -107,7 +117,9 @@ export class GameUI {
       case 'close': this.dialog = null; this.counterFor = null; break;
       case 'tab': this.tab = arg as 'bank' | 'players'; this.resetPickers(); break;
       case 'ready': this.seenSeat = player; break;
-      case 'quit': return this.onQuit();
+      case 'mainMenu': this.dialog = null; return this.exits.menu();
+      case 'askLeave': this.dialog = 'leave'; break;
+      case 'quit': return this.exits.leave();
       case 'play': {
         const card = arg as Card;
         this.dialog = null;
@@ -176,7 +188,8 @@ export class GameUI {
     const seat = this.session.seat();
     const covered = this.covered(s);
     if (s.turn.phase !== 'main') this.mode = null;
-    if (s.turn.player !== seat && s.turn.phase !== 'discard') this.dialog = this.dialog === 'log' ? 'log' : null;
+    const stays = this.dialog === 'log' || this.dialog === 'menu' || this.dialog === 'leave';
+    if (s.turn.player !== seat && s.turn.phase !== 'discard' && !stays) this.dialog = null;
     this.renderPlayers(s);
     this.renderPanel(s, seat, covered);
     this.renderModal(s, seat, covered);
@@ -234,8 +247,27 @@ export class GameUI {
       button('open', t('action.cards', { n: covered ? '?' : held }), !covered && held > 0, 'cards'),
       button('open', t('action.trade'), main, 'trade'),
       button('open', t('action.log'), true, 'log', 'small'),
-      `<button data-act="quit" class="small">${t('action.quit')}</button>`,
+      button('open', t('action.quit'), true, 'menu', 'small'),
+      this.gameInfo(s),
     ].join('');
+  }
+
+  /** The corner of the action dock: the join code (online only) and the round. */
+  private gameInfo(s: GameState): string {
+    // A round is one turn for every player; turns are counted from the end of setup.
+    const round = s.turn.number ? t('info.round', { n: Math.ceil(s.turn.number / s.config.players) }) : t('info.setup');
+    const code = this.session.code ? `<span>${t('info.game')} <b>${esc(this.session.code)}</b></span>` : '';
+    return `<div class="info">${code}<span>${round}</span></div>`;
+  }
+
+  /** True while an unfinished game is on. */
+  unfinished() { return this.session.view().winner === null; }
+
+  /** The main menu is showing over a game that keeps running. */
+  suspend(suspended: boolean) {
+    this.suspended = suspended;
+    if (suspended) $('modal').hidden = true;
+    else this.render();
   }
 
   private renderLog() {
@@ -263,6 +295,15 @@ export class GameUI {
     if (s.winner !== null) {
       body = `<h2>${t('win.title', { name: names[s.winner]!, n: totalPoints(s, s.winner) })}</h2>
         <button class="primary" data-act="quit">${t('action.ok')}</button>`;
+    } else if (this.dialog === 'menu') {
+      body = `<h2>${t('menu.title')}</h2>
+        <button class="primary" data-act="close">${t('menu.keep')}</button>
+        <button data-act="mainMenu">${t('menu.main')}</button>
+        ${this.role === 'local' ? `<p class="note">${t('menu.saved')}</p>` : `<button class="danger" data-act="askLeave">${t('menu.leave')}</button>`}`;
+    } else if (this.dialog === 'leave' && this.role !== 'local') {
+      body = `<h2>${t('menu.leave')}?</h2><p class="note">${t(`menu.leave.${this.role}`)}</p>
+        <button class="primary" data-act="close">${t('menu.keep')}</button>
+        <button class="danger" data-act="quit">${t('menu.leaveSure')}</button>`;
     } else if (covered) {
       body = `<h2>${t('pass.title', { name: names[seat]! })}</h2>
         <button class="primary" data-act="ready" style="background:${PLAYER_COLORS[seat]}">${t('pass.ready', { name: names[seat]! })}</button>`;
@@ -295,7 +336,7 @@ export class GameUI {
     } else sheet = false;
 
     const modal = $('modal');
-    modal.hidden = !sheet;
+    modal.hidden = !sheet || this.suspended;
     modal.className = covered ? 'cover' : '';
     modal.innerHTML = sheet ? `<div class="sheet">${body}</div>` : '';
   }

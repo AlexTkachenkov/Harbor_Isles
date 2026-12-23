@@ -78,7 +78,10 @@ class FirebaseSession implements Session {
   private latest: Snapshot;
   private submit: (action: Action) => Promise<string | null>;
 
-  constructor(first: Snapshot, submit: (action: Action) => Promise<string | null>) {
+  readonly code: string;
+
+  constructor(code: string, first: Snapshot, submit: (action: Action) => Promise<string | null>) {
+    this.code = code;
     this.latest = first;
     this.submit = submit;
   }
@@ -153,7 +156,7 @@ class Host implements OnlineRoom {
 
   private begin(secret: Secret) {
     this.secret = secret;
-    this.session = new FirebaseSession(this.snapshot(secret, 0, []), async (action) => this.play(0, action));
+    this.session = new FirebaseSession(this.code, this.snapshot(secret, 0, []), async (action) => this.play(0, action));
     this.stops.push(onChildAdded(room(this.code, 'actions'), (child) => this.receive(child)));
     this.events.session(this.session);
   }
@@ -232,7 +235,7 @@ class Guest implements OnlineRoom {
         if (!text) return;
         const view = JSON.parse(text) as Snapshot;
         if (this.session) return this.session.receive(view);
-        this.session = new FirebaseSession(view, (action) => this.send(action));
+        this.session = new FirebaseSession(this.code, view, (action) => this.send(action));
         this.events.session(this.session);
       }),
     );
