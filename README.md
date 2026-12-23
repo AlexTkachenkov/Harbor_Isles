@@ -52,6 +52,12 @@ refused if all are in use. A lobby nobody starts is dropped after an hour. The g
 
 Without Docker: `npm ci && npm run build && npm start`.
 
+## GitHub Pages
+
+`.github/workflows/pages.yml` tests, builds and publishes the game on every push to `main`. Turn it on once in
+the repository under Settings > Pages > Source: GitHub Actions. Pages is static, so only pass-and-play and
+solo play are offered there.
+
 ## Session options
 
 The game screen talks to a `Session` (`packages/web/src/session/session.ts`):
