@@ -2,6 +2,26 @@
 
 A browser settlement-and-trade board game for 2 to 4 players. Own name, art and texts.
 
+## Currently working on
+
+Turning the art of the stereo edition into real 3D, in its illustrated look (`/stereo/`, "Visuals: Illustrated").
+The simple look stays as it is.
+
+| # | Asset | Where it stands |
+|---|---|---|
+| 1 | Settlements and cities | Not started |
+| 2 | Trails (roads) | Sketches only, none approved |
+| 3 | Raider | Not started |
+| 4 | Trees and mountains | Not started |
+| 5 | Other props | Not started |
+| 6 | Land tiles | Not started |
+| 7 | Sea, beach, piers and boats | Not started |
+| 8 | Number tokens | Not started |
+| 9 | Dice | Not started |
+| 10 | Spot markers | The floating house for new settlements is in |
+| 11 | Buttons | Low dotted buttons are in |
+| 12 | Cards, panels and pop-ups | Not started |
+
 ## Layout
 
 | Path | What it holds |
@@ -54,9 +74,9 @@ Without Docker: `npm ci && npm run build && npm start`.
 
 ## Stereogram edition
 
-`/stereo/` under the same address (locally `packages/web/dist/stereo/index.html`) has the main menu in
-side-by-side 3D: look through the screen until the two dots become three. Games there run on this device
-only, with their own saved game. The game screen itself is still flat.
+`/stereo/` under the same address (locally `packages/web/dist/stereo/index.html`) has the menu and the game
+in side-by-side 3D: look through the screen until the two dots become three. Games there run on this device
+only, with their own saved game.
 
 ## GitHub Pages
 
