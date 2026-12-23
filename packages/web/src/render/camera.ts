@@ -1,5 +1,6 @@
 /** A camera tilted a little from straight above. World: board units on the ground, h = height. */
-const TILT = (34 * Math.PI) / 180;
+/** How far the camera is tilted from straight above, in radians. */
+export const TILT = (34 * Math.PI) / 180;
 const DISTANCE = 17;
 const COS = Math.cos(TILT);
 const SIN = Math.sin(TILT);
