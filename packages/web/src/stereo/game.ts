@@ -30,6 +30,16 @@ const COPIED = ['players', 'prompt', 'hand', 'actions', 'modal'];
 export interface StereoGame extends PairedBoard {
   /** Call each time the game comes on screen: picks up the menu's size and eye settings. */
   show(): void;
+  /* For two phones on one seat (duo.ts). */
+  /** Size the copies this way instead of side by side. Null puts the usual sizing back. */
+  setWidth(sizing: ((view: HTMLElement) => number) | null): void;
+  /** Start both copies' effects from the same "random" numbers again. */
+  reseed(seed: number): void;
+  /** Zoom, and drag as a share of the board's width. */
+  getLook(): { zoom: number; x: number; y: number };
+  setLook(look: { zoom: number; x: number; y: number }): void;
+  /** Called when the person zooms or drags. */
+  onLook: (() => void) | null;
 }
 
 /** Rebuilds #game as two copies. `onTap` gets a tap on either board, in that canvas's own pixels. */
@@ -101,6 +111,7 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
     const zoom = Math.min(ZOOM.max, Math.max(1, seen.zoom * factor));
     const k = zoom / seen.zoom;
     look(zoom, px - (px - seen.x) * k, py - (py - seen.y) * k);
+    api.onLook?.();
   }
 
   /** A tap picks a spot, a drag moves the zoomed board, two fingers or the wheel zoom it. */
@@ -134,7 +145,10 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
       }
       if (!dragged && Math.hypot(now.x - start.x, now.y - start.y) < DRAG) return;
       dragged = true;
-      if (seen.zoom > 1) look(seen.zoom, start.panX + now.x - start.x, start.panY + now.y - start.y);
+      if (seen.zoom > 1) {
+        look(seen.zoom, start.panX + now.x - start.x, start.panY + now.y - start.y);
+        api.onLook?.();
+      }
     });
     const lift = (e: PointerEvent, tap: boolean) => {
       if (!fingers.delete(e.pointerId)) return;
@@ -186,10 +200,11 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
   }
 
   let size = SIZE.usual;
+  let sizing: ((view: HTMLElement) => number) | null = null;
   function fit() {
     const room = view.clientWidth;
     if (!room) return;
-    const width = Math.floor(Math.min(Math.max(size, SIZE.min), SIZE.max, (room - 3 * GAP) / 2));
+    const width = Math.floor(sizing ? sizing(view) : Math.min(Math.max(size, SIZE.min), SIZE.max, (room - 3 * GAP) / 2));
     game.style.setProperty('--w', `${width}px`);
     game.style.setProperty('--k', String(width / SIZE.usual));
   }
@@ -241,7 +256,10 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
     if (game.hidden || e.ctrlKey || e.metaKey || e.altKey || e.target instanceof HTMLInputElement) return;
     if (e.key === '+' || e.key === '=') zoomBy(ZOOM.step);
     else if (e.key === '-') zoomBy(1 / ZOOM.step);
-    else if (e.key === '0') look(1, 0, 0);
+    else if (e.key === '0') {
+      look(1, 0, 0);
+      api.onLook?.();
+    }
   });
 
   // A long dialog scrolled in one copy scrolls in the other, or the eyes see two different things.
@@ -270,7 +288,21 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
     return renderers[side]!.apart(y - (hit.getBoundingClientRect().top - eyes[side]!.getBoundingClientRect().top));
   });
 
-  return {
+  /** Both copies draw their effects from the same numbers (see pair.ts). */
+  let streams = [seeded(Date.now())];
+  const reseed = (seed: number) => { streams = eyes.map(() => seeded(seed)); };
+  reseed(Date.now());
+  const boardWidth = () => within<HTMLCanvasElement>(eyes[tapped]!, 'canvas').clientWidth || left.offsetWidth || size;
+
+  const api: StereoGame = {
+    onLook: null,
+    reseed,
+    setWidth(next) {
+      sizing = next;
+      fit();
+    },
+    getLook: () => ({ zoom: seen.zoom, x: seen.x / boardWidth(), y: seen.y / boardWidth() }),
+    setLook: (to) => look(to.zoom, to.x * boardWidth(), to.y * boardWidth()),
     show() {
       try { size = Number(localStorage.getItem(SIZE_KEY)) || SIZE.usual; } catch { /* private browsing */ }
       if (menu.classList.contains('cross') !== cross) setEyes(!cross);
@@ -298,12 +330,12 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
     },
     hit: (x, y) => renderers[tapped]!.hit(x, y),
     createStage(names, state): Stage {
-      const seed = Date.now();
       return twin(eyes.map((eye, side) =>
         // Looked up through `renderers` each time, since changing the eye setting replaces them.
-        createStage(within(eye, 'fx'), follow(() => renderers[side]!), names, state, { root: eye, random: seeded(seed) })));
+        createStage(within(eye, 'fx'), follow(() => renderers[side]!), names, state, { root: eye, random: () => streams[side]!() })));
     },
   };
+  return api;
 }
 
 /** A stand-in that always forwards to the renderer in use now. */
