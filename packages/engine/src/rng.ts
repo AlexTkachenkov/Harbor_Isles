@@ -1,7 +1,9 @@
 /** Small seeded generator (sfc32). Its state lives in the game state so games can be replayed. */
 export type RngState = [number, number, number, number];
 
-export function seedRng(seed: number | string): RngState {
+/** A number or text is hashed to 32 bits: fine for replays and tests. Pass four random words where players must not guess it. */
+export function seedRng(seed: number | string | RngState): RngState {
+  if (Array.isArray(seed)) return [...seed];
   let h = 2166136261;
   for (const c of String(seed)) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
   const split = () => {
