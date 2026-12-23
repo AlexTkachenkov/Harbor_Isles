@@ -5,6 +5,9 @@
 html, body { height: 100%; }
 body { background: var(--bg); color: var(--ink); font: 15px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
 [hidden] { display: none !important; }
+/* The "Dot" pointer on the regular page (cursor.ts): the real cursor is hidden and a white circle follows the mouse. */
+.flat-dot, .flat-dot * { cursor: none !important; }
+.flat-dot-marker { position: fixed; left: -7px; top: -7px; z-index: 100; width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 2px solid #000; pointer-events: none; }
 button, select, input { font: inherit; color: inherit; }
 button { min-height: 40px; padding: 6px 12px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--panel); cursor: pointer; font-weight: 600; }
 button:disabled { opacity: .38; cursor: default; }

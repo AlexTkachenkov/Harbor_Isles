@@ -12,7 +12,7 @@ import { resourceIcon } from './render/icons.ts';
 import { PLAYER_COLORS, RESOURCE_COLORS } from './theme.ts';
 import { cursor, setCursor, type Cursor } from './cursor.ts';
 import { animations, setAnimations, showAnimations } from './motion.ts';
-import { setVisuals, showVisuals, toggleVisuals, visuals, type Visuals } from './visuals.ts';
+import { setVisuals, showVisuals, visuals, type Visuals } from './visuals.ts';
 
 type Mode = 'trail' | 'settlement' | 'city' | null;
 type Dialog = 'trade' | 'cards' | 'corner' | 'windfall' | 'log' | 'menu' | 'settings' | 'leave' | null;
@@ -158,7 +158,6 @@ export class GameUI {
       case 'buy': await this.send({ type: 'buyCard', player }); break;
       case 'end': this.mode = null; this.dialog = null; await this.send({ type: 'endTurn', player }); break;
       case 'open': this.dialog = arg as Dialog; this.resetPickers(); this.mode = null; break;
-      case 'visuals': toggleVisuals(); break;
       case 'look': setVisuals(arg as Visuals); break;
       case 'motion': setAnimations(arg === 'on'); break;
       case 'pointer': setCursor(arg as Cursor); break;
@@ -346,10 +345,7 @@ export class GameUI {
     } else if (this.dialog === 'menu') {
       body = `<h2>${t('menu.title')}</h2>
         <button class="primary" data-act="close">${t('menu.keep')}</button>
-        ${'createStage' in this.renderer
-          // The stereo pair has its own settings screen; the flat page keeps one switch.
-          ? `<button data-act="open" data-arg="settings">${t('settings.title')}</button>`
-          : `<button data-act="visuals">${t(`visuals.${visuals()}`)}</button>`}
+        <button data-act="open" data-arg="settings">${t('settings.title')}</button>
         <button data-act="mainMenu">${t('menu.main')}</button>
         ${this.role === 'local' ? `<p class="note">${t('menu.saved')}</p>` : `<button class="danger" data-act="askLeave">${t('menu.leave')}</button>`}`;
     } else if (this.dialog === 'settings') {
