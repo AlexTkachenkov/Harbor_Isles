@@ -5,6 +5,7 @@ import { Camera, type Point } from './camera.ts';
 import { HOUSE, houseDepth, lift, tint } from './house.ts';
 import { illustrated } from '../visuals.ts';
 import { RESOURCE_EMOJI, resourceImage } from './icons.ts';
+import { FLOAT, THICK, TOP_LIGHT, paving, waveHeight } from './paving.ts';
 
 export interface Highlights { vertices: number[]; edges: number[]; hexes: number[] }
 export type Spot = { kind: 'vertex' | 'edge' | 'hex'; id: number };
@@ -25,9 +26,9 @@ const RISE = 0.6;
 /** Less for houses and the raider, whose tops otherwise float well off the board. */
 const PIECE_RISE = 0.18;
 const PIECES: readonly SpriteName[] = ['settlement', 'city', 'raider'];
-/** The floating house is drawn this much taller than its height, to make up for looking from above. */
+/** Floating houses and roads are drawn this much taller than their height, to make up for looking from above. */
 const TALL = 1.8;
-/** Milliseconds between the pictures of its bobbing. */
+/** Milliseconds between the pictures of their movement. */
 const BOB_STEP = 33;
 
 export class Renderer {
@@ -43,11 +44,16 @@ export class Renderer {
   private raiderMove: { from: number; start: number } | null = null;
   private glow: { edges: number[]; start: number; color: string } | null = null;
   private frame = 0;
-  /* For the floating houses: the board without them, a layer to see them through, and their clock. */
+  /* For what floats (houses and roads): the board without it, a layer to see it through, and its clock. */
   private below: HTMLCanvasElement | null = null;
   private layer: HTMLCanvasElement | null = null;
   private ticking = 0;
   private step = 0;
+  /* Set by each full drawing, for the floating roads: how high new ones still are, the glow on the
+     longest road, and the pieces that stand over the roads. */
+  private falling = new Map<number, number>();
+  private shine: { edges: number[]; strength: number } | null = null;
+  private over: (() => void)[] = [];
   /** `eye`: 0 draws the flat board, +0.5 or -0.5 one copy of a stereo pair (see camera.ts). */
   constructor(readonly canvas: HTMLCanvasElement, private eye = 0) {
     this.camera = new Camera(eye);
@@ -123,6 +129,7 @@ export class Renderer {
     if (spot.kind === 'hex') return at(board.hexes[spot.id]!.x, board.hexes[spot.id]!.y, DEPTH.token);
     const e = board.edges[spot.id]!;
     const a = board.vertices[e.a]!, b = board.vertices[e.b]!;
+    if (this.paved()) return this.aloft((a.x + b.x) / 2, (a.y + b.y) / 2, FLOAT, DEPTH.trail);
     return at((a.x + b.x) / 2, (a.y + b.y) / 2, DEPTH.marker);
   }
 
@@ -307,19 +314,26 @@ export class Renderer {
       for (let i = 0; i < pips; i++) c.fillRect(p.x + (i - (pips - 1) / 2) * p.scale * 0.065 - p.scale * 0.018, p.y + p.scale * 0.14, p.scale * 0.036, p.scale * 0.036);
     }
 
+    // Floating roads are drawn with what moves, further down.
+    const paved = this.paved();
+    this.falling.clear();
+    this.shine = null;
+    this.over = [];
     s.trails.forEach((owner, id) => {
       if (owner === null) return;
       const start = this.drops.get(`edge${id}`);
       const k = start === undefined ? 1 : progress(start, 450);
-      this.trail(id, PLAYER_COLORS[owner]!, (1 - ease(k)) * 1.2, Math.min(1, k * 3));
+      if (paved) this.falling.set(id, (1 - ease(k)) * 1.2);
+      else this.trail(id, PLAYER_COLORS[owner]!, (1 - ease(k)) * 1.2, Math.min(1, k * 3));
     });
     if (this.glow) {
       const k = progress(this.glow.start, 1800);
       c.save();
       c.shadowColor = '#fff';
       c.shadowBlur = 18 * Math.sin(k * Math.PI);
-      if (k < 1) for (const id of this.glow.edges) this.trail(id, this.glow.color, 0.06 * Math.sin(k * Math.PI));
-      else this.glow = null;
+      if (k >= 1) this.glow = null;
+      else if (paved) this.shine = { edges: this.glow.edges, strength: Math.sin(k * Math.PI) };
+      else for (const id of this.glow.edges) this.trail(id, this.glow.color, 0.06 * Math.sin(k * Math.PI));
       c.restore();
     }
 
@@ -339,10 +353,13 @@ export class Renderer {
       const v = board.vertices[id]!;
       const start = this.drops.get(`vertex${id}`);
       const k = start === undefined ? 1 : progress(start, 550);
-      standing.push({ y: v.y + 0.05, draw: () => {
+      const piece = { y: v.y + 0.05, draw: () => {
         if (k < 1) this.disc(v.x, v.y, 0.15 + k * 0.5, `rgba(255,255,255,${0.5 * (1 - k)})`, 0, DEPTH.tile);
         this.sprite(b.type, v.x, v.y + 0.12, PLAYER_COLORS[b.player], (1 - ease(k)) * 1.4, 1, DEPTH.piece);
-      } });
+      } };
+      // Floating roads pass under the houses, so these wait until the roads are drawn.
+      if (paved) this.over.push(piece.draw);
+      else standing.push(piece);
     });
     {
       const to = board.hexes[s.raider]!;
@@ -361,7 +378,7 @@ export class Renderer {
     labels.forEach((draw) => draw());
 
     this.step = Math.floor(now / BOB_STEP);
-    if (this.floating().length && !still()) {
+    if (this.moving() && !still()) {
       // Keep the board as it is now, so that bobbing only redraws what lies on it.
       this.below = copy(this.below, this.canvas);
       this.bob();
@@ -374,20 +391,107 @@ export class Renderer {
   private spots() {
     const { board, buildings } = this.state!;
     const floating = this.floating();
+    const paved = this.paved();
+    if (paved) this.roads();
+    for (const draw of this.over) draw();
     for (const id of this.highlights.vertices) {
       if (!floating.includes(id)) this.marker(board.vertices[id]!.x, board.vertices[id]!.y);
     }
-    for (const id of this.highlights.edges) {
+    for (const id of paved ? [] : this.highlights.edges) {
       const e = board.edges[id]!;
       this.marker((board.vertices[e.a]!.x + board.vertices[e.b]!.x) / 2, (board.vertices[e.a]!.y + board.vertices[e.b]!.y) / 2);
     }
     if (floating.length) this.houses(floating.map((id) => board.vertices[id]!));
-    if (this.ghost?.kind === 'edge') this.trail(this.ghost.id, this.ghostColor, 0.1, 0.85);
+    if (this.ghost?.kind === 'edge' && !paved) this.trail(this.ghost.id, this.ghostColor, 0.1, 0.85);
     if (this.ghost?.kind === 'vertex') {
       const v = board.vertices[this.ghost.id]!;
       const type = buildings[this.ghost.id] ? 'city' : 'settlement';
       this.sprite(type, v.x, v.y + 0.12, this.ghostColor, 0.15, 0.85, DEPTH.ghost);
     }
+  }
+
+  /** The illustrated look of a stereo copy, where roads float. */
+  private paved() { return !!this.eye && illustrated(); }
+
+  private moving() {
+    if (this.floating().length) return true;
+    return this.paved() && !!this.state
+      && (this.state.trails.some((owner) => owner !== null) || this.highlights.edges.length > 0 || this.ghost?.kind === 'edge');
+  }
+
+  /** Where something that floats at this height appears, standing out of the board only a little. */
+  private aloft(x: number, y: number, height: number, z: number, floor = FLOAT): Point {
+    return this.camera.project(x, y, height * TALL, z + houseDepth(height, floor) - height * TALL * 0.5);
+  }
+
+  /** The floating roads: those built, solid enough to see, and fainter ones where one can go. */
+  private roads() {
+    const { board, trails } = this.state!;
+    const chosen = this.ghost?.kind === 'edge' ? this.ghost.id : -1;
+    const built: Road[] = [];
+    trails.forEach((owner, id) => { if (owner !== null) built.push({ id, color: PLAYER_COLORS[owner]! }); });
+    if (chosen >= 0 && trails[chosen] === null) built.push({ id: chosen, color: this.ghostColor });
+    const open = this.highlights.edges.filter((id) => id !== chosen).map((id) => ({ id, color: this.ghostColor }));
+    const c = this.ctx;
+    c.lineCap = 'round';
+    c.strokeStyle = 'rgba(0,0,0,.14)';
+    for (const { id } of [...built, ...open]) {
+      const e = board.edges[id]!;
+      const a = board.vertices[e.a]!, b = board.vertices[e.b]!;
+      const on = (k: number) => this.camera.project(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, 0, DEPTH.trail);
+      const p = on(0.16), q = on(0.84);
+      c.lineWidth = p.scale * 0.1;
+      c.beginPath();
+      c.moveTo(p.x, p.y);
+      c.lineTo(q.x, q.y);
+      c.stroke();
+    }
+    this.veil(0.65, (l) => this.pave(l, built, (color) => tint(color, 0.3)));
+    this.veil(0.38, (l) => this.pave(l, open, () => '#fff'));
+  }
+
+  private pave(l: CanvasRenderingContext2D, roads: Road[], edge: (color: string) => string) {
+    const { board } = this.state!;
+    const time = still() ? 0 : this.step * BOB_STEP;
+    const bricks = roads.flatMap(({ id, color }) => {
+      const e = board.edges[id]!;
+      const shine = this.shine?.edges.includes(id) ? this.shine.strength * 0.6 : 0;
+      return paving(board.vertices[e.a]!, board.vertices[e.b]!).map((brick) => ({
+        brick, color, shine, floor: waveHeight(...brick.centre, time) + (this.falling.get(id) ?? 0),
+      }));
+    });
+    bricks.sort((a, b) => a.brick.centre[1] - b.brick.centre[1]);
+    l.lineJoin = 'round';
+    for (const { brick, color, shine, floor } of bricks) {
+      const low = brick.corners.map(([x, y]) => this.aloft(x, y, floor, DEPTH.trail));
+      const high = brick.corners.map(([x, y]) => this.aloft(x, y, floor + THICK, DEPTH.trail));
+      l.strokeStyle = edge(color);
+      l.lineWidth = Math.max(0.5, low[0]!.scale * 0.013);
+      const face = (points: Point[], light: number) => {
+        l.beginPath();
+        points.forEach((p, i) => (i ? l.lineTo(p.x, p.y) : l.moveTo(p.x, p.y)));
+        l.closePath();
+        l.fillStyle = tint(color, light + shine);
+        l.fill();
+        l.stroke();
+      };
+      for (const { from, to, light } of brick.sides) face([low[from]!, low[to]!, high[to]!, high[from]!], light);
+      face(high, TOP_LIGHT);
+    }
+  }
+
+  /** Draw on a spare layer, then lay that over the board so that the board shows through. */
+  private veil(alpha: number, paint: (layer: CanvasRenderingContext2D) => void) {
+    const c = this.ctx;
+    this.layer = copy(this.layer, this.canvas, false);
+    const l = this.layer.getContext('2d')!;
+    l.setTransform(c.getTransform());
+    paint(l);
+    c.save();
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.globalAlpha = alpha;
+    c.drawImage(this.layer, 0, 0);
+    c.restore();
   }
 
   /**
@@ -413,45 +517,37 @@ export class Renderer {
       c.lineWidth = 1.5;
       c.stroke();
     }
-    // The houses are drawn solid on their own layer, which is then laid over the board half clear.
-    this.layer = copy(this.layer, this.canvas, false);
-    const l = this.layer.getContext('2d')!;
-    l.setTransform(c.getTransform());
-    l.lineJoin = 'round';
-    l.strokeStyle = '#fff';
-    for (const { x, y } of [...at].sort((a, b) => a.y - b.y)) {
-      for (const face of HOUSE) {
-        l.beginPath();
-        let scale = 0;
-        face.points.forEach(([dx, dy, up], i) => {
-          const height = floor + up;
-          const p = this.camera.project(x + dx, y + dy, height * TALL, DEPTH.marker + houseDepth(height, floor) - height * TALL * 0.5);
-          scale = p.scale;
-          i ? l.lineTo(p.x, p.y) : l.moveTo(p.x, p.y);
-        });
-        l.closePath();
-        l.fillStyle = tint(this.ghostColor, face.light);
-        l.fill();
-        l.lineWidth = Math.max(0.6, scale * 0.017);
-        l.stroke();
+    this.veil(0.55, (l) => {
+      l.lineJoin = 'round';
+      l.strokeStyle = '#fff';
+      for (const { x, y } of [...at].sort((a, b) => a.y - b.y)) {
+        for (const face of HOUSE) {
+          l.beginPath();
+          let scale = 0;
+          face.points.forEach(([dx, dy, up], i) => {
+            const p = this.aloft(x + dx, y + dy, floor + up, DEPTH.marker, floor);
+            scale = p.scale;
+            i ? l.lineTo(p.x, p.y) : l.moveTo(p.x, p.y);
+          });
+          l.closePath();
+          l.fillStyle = tint(this.ghostColor, face.light);
+          l.fill();
+          l.lineWidth = Math.max(0.6, scale * 0.017);
+          l.stroke();
+        }
       }
-    }
-    c.save();
-    c.setTransform(1, 0, 0, 1, 0, 0);
-    c.globalAlpha = 0.55;
-    c.drawImage(this.layer, 0, 0);
-    c.restore();
+    });
   }
 
-  /** Keep the houses bobbing, for as long as there are any to see. */
+  /** Keep what floats moving, for as long as there is any to see. */
   private bob() {
     if (this.ticking) return;
     const tick = (now: number) => {
       this.ticking = 0;
       // A renderer that was replaced, or a game that is off screen, stops; drawing starts it again.
-      if (!this.canvas.isConnected || !this.canvas.clientWidth || !this.floating().length || still()) return;
+      if (!this.canvas.isConnected || !this.canvas.clientWidth || !this.moving() || still()) return;
       this.ticking = requestAnimationFrame(tick);
-      // Both copies count the same steps of time, so their houses are always at the same height.
+      // Both copies count the same steps of time, so what floats is always at the same height in both.
       const step = Math.floor(now / BOB_STEP);
       if (this.frame || step === this.step || !this.below) return;
       this.step = step;
@@ -471,6 +567,8 @@ export class Renderer {
     this.disc(x, y, 0.1, this.ghostColor, 0, DEPTH.marker);
   }
 }
+
+interface Road { id: number; color: string }
 
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const circle = (x: number, y: number, radius: number): [number, number][] =>
