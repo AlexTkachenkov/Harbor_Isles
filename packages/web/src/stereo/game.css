@@ -20,7 +20,7 @@
 #game.stereo .res small { display: block; font-size: .72em; }
 #game.stereo #actions { gap: .3em; }
 #game.stereo #actions button { min-height: 2.6em; padding: .2em .1em; font-size: .88em; }
-#game.stereo .info { font-size: .78em; }
+#game.stereo .info { display: none; } /* the corner display belongs to the flat game only */
 #game.stereo #log { display: none; }
 #game.stereo #modal { position: absolute; }
 #game.stereo .sheet { width: calc(100% - .8em); max-height: calc(100% - 1em); padding: .8em; gap: .6em; }
