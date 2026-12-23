@@ -7,4 +7,6 @@ const port = Number(process.env.PORT ?? 8787);
 const data = process.env.DATA_FILE ?? fileURLToPath(new URL('../../../data/rooms.json', import.meta.url));
 const html = readFileSync(new URL('../../web/dist/index.html', import.meta.url), 'utf8');
 
-makeServer(new Rooms(data), () => html).listen(port, () => console.log(`Harbor Isles on http://localhost:${port}`));
+const server = makeServer(new Rooms(data), () => html);
+server.maxConnections = 2000;
+server.listen(port, () => console.log(`Harbor Isles on http://localhost:${port}`));
