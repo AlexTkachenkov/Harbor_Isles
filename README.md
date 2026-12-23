@@ -14,7 +14,7 @@ The simple look stays as it is. The brick roads and floating settlement houses a
 | 3 | Raider | Not started |
 | 4 | Trees and mountains | Not started |
 | 5 | Other props | Not started |
-| 6 | Land tiles | Not started |
+| 6 | Land tiles | The 3D sheep on pastures are in (illustrated look); floor, grass and the rest not started |
 | 7 | Sea, beach, piers and boats | The harbor boats are in; sea, beach and piers not started |
 | 8 | Number tokens | Not started |
 | 9 | Dice | Not started |
