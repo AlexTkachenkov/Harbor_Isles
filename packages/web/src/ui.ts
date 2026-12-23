@@ -25,6 +25,12 @@ export interface PairedBoard extends Pick<Renderer, 'update' | 'hit'> {
   createStage(names: () => string[], view: () => GameState): Stage;
 }
 type Counts = Record<Resource, number>;
+/** What a screen has open and picked, beyond what the game says. A second phone on the seat copies it. */
+export interface Shared {
+  mode: Mode; dialog: Dialog; ghost: Spot | null; tab: 'bank' | 'players';
+  give: Counts; want: Counts; bankGive: Resource | null; counterFor: number | null; seenSeat: number | null;
+  log: string[];
+}
 const zero = (): Counts => ({ timber: 0, clay: 0, wool: 0, grain: 0, ore: 0 });
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const $ = (id: string) => document.getElementById(id)!;
@@ -57,6 +63,27 @@ export class GameUI {
     this.render();
   }
 
+  share(): Shared {
+    const { mode, dialog, ghost, tab, give, want, bankGive, counterFor, seenSeat } = this;
+    return { mode, dialog, ghost, tab, give, want, bankGive, counterFor, seenSeat, log: this.log.slice(-40) };
+  }
+
+  /** Show what another screen on this seat is showing. */
+  adopt(shared: Shared) {
+    this.mode = shared.mode;
+    this.dialog = shared.dialog;
+    this.ghost = shared.ghost;
+    this.tab = shared.tab;
+    this.give = { ...zero(), ...shared.give };
+    this.want = { ...zero(), ...shared.want };
+    this.bankGive = shared.bankGive ?? null;
+    this.counterFor = shared.counterFor ?? null;
+    this.seenSeat = shared.seenSeat ?? null;
+    this.log = [...shared.log];
+    this.render();
+    this.renderLog();
+  }
+
   private async send(action: Action): Promise<boolean> {
     if (this.busy) return false;
     this.busy = true;
@@ -86,8 +113,11 @@ export class GameUI {
 
   /** First tap previews, second tap on the same spot confirms. */
   tap(x: number, y: number) {
+    this.tapSpot(this.renderer.hit(x, y));
+  }
+
+  tapSpot(spot: Spot | null) {
     const s = this.session.view();
-    const spot = this.renderer.hit(x, y);
     if (!spot) {
       this.ghost = null;
       return this.render();
