@@ -28,8 +28,9 @@
 <!-- ============ KIT: the stereo pair, the camera and the shapes. Usually left as it is. ============ -->
 <script>
 'use strict';
-const TILT = 0.72;                    // how much the ground is foreshortened
-const VIEW = [0, 1, TILT];            // towards the viewer, for hiding far faces and sorting
+const TILT = 0.5;                     // how much the ground is foreshortened: the game's angle (about 27 degrees)
+const ZS = Math.sqrt(1 - TILT * TILT); // heights are squashed by the same tilt as the ground
+const VIEW = [0, ZS, TILT];           // towards the viewer, for hiding far faces and sorting
 const LIGHT = [-0.6, 0.55, 0.58];     // towards the light
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -77,7 +78,7 @@ function stereoAB(options) {
 
     const S = w / units, cx = w * middle[0], cy = h * middle[1], K = w * perUnit * way;
     /** Ground (x to the right, y towards the viewer) and height z, to canvas pixels for this eye. */
-    const P = ([x, y, z = 0]) => [cx + x * S + deep(z) * K, cy + y * S * TILT - z * S];
+    const P = ([x, y, z = 0]) => [cx + x * S + deep(z) * K, cy + y * S * TILT - z * S * ZS];
     const path = (c, pts) => {
       c.beginPath();
       pts.forEach((p, i) => (i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])));
