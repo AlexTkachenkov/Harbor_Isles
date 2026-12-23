@@ -9,7 +9,7 @@ The simple look stays as it is. The brick roads and floating settlement houses a
 
 | # | Asset | Where it stands |
 |---|---|---|
-| 1 | Settlements and cities | Built settlements are in: a house and two sheds. Cities not started |
+| 1 | Settlements and cities | Built settlements are in: a house with a wing. Cities not started |
 | 2 | Trails (roads) | Brick roads are in: on the ground once built, floating while you choose one |
 | 3 | Raider | Not started |
 | 4 | Trees and mountains | Not started |
