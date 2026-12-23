@@ -1,0 +1,20 @@
+/* Two phones on one seat (duo.ts): each shows one copy of the pair, sized for its whole screen. */
+.duo-bar { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px; }
+.duo .stereo-bar { gap: 4px; padding: 4px; }
+/* The pair's own size buttons, hint and shape comparisons make way for these. */
+#game.duo .stereo-bar > [data-size], #game.duo .stereo-bar > .designs, #game.duo .stereo-bar > .hint,
+#menu.duo .stereo-bar > #smaller, #menu.duo .stereo-bar > #bigger, #menu.duo .stereo-bar > #stereoHint { display: none; }
+/* The other copy stays laid out, so both boards keep the same size, but is not seen. */
+.duo .eyes { position: relative; }
+.duo-0 .eye[data-side="1"], .duo-1 .eye[data-side="0"] { position: absolute; top: 8px; bottom: 8px; left: 0; visibility: hidden; pointer-events: none; }
+/* Looking through the screen, the two pictures must be close: each sits towards the other phone. */
+#game.duo-0:not(.cross) .eyes, #menu.duo-0:not(.cross) .eyes { margin-right: 0; }
+#game.duo-1:not(.cross) .eyes, #menu.duo-1:not(.cross) .eyes { margin-left: 0; }
+#menu.stereo.duo { --w: calc(min(430px, 100vw - 8px) * var(--duo, 1)) !important; }
+
+#duo { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; background: var(--bg); overflow: auto; }
+#duo .sheet { margin: 0; max-height: calc(100dvh - 16px); }
+#duo h1 { font: 700 40px Georgia, serif; text-align: center; letter-spacing: 3px; -webkit-user-select: all; user-select: all; }
+#duo input { min-height: 40px; min-width: 0; text-align: center; text-transform: uppercase; background: var(--panel); border: 1.5px solid var(--line); border-radius: 8px; padding: 7px 10px; -webkit-user-select: text; user-select: text; }
+#duo a { color: var(--accent); }
+#duoNote { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); z-index: 30; max-width: calc(100% - 16px); padding: 8px 14px; border-radius: 999px; background: var(--ink); color: var(--panel); font-weight: 600; text-align: center; pointer-events: none; }
