@@ -370,27 +370,27 @@ export class Renderer {
       case 'rounded': // a dome, lit towards the top
         for (let i = 0; i < 7; i++) {
           const t = 1 - i / 7;
-          ring(0.24 * t, base + tall * (1 - t * t), shade(color, -0.25 + i * 0.16));
+          ring(0.2 * t, base + tall * (1 - t * t), shade(color, -0.25 + i * 0.16));
         }
         break;
       case 'trapezoid': // sloped sides up to a flat top
-        for (let i = 0; i < 5; i++) ring(0.25 - i * 0.022, base + (tall * i) / 4, shade(color, -0.45 + i * 0.07));
-        ring(0.15, base + tall, '#ffffff');
-        ring(0.07, base + tall, color);
+        for (let i = 0; i < 5; i++) ring(0.21 - i * 0.018, base + (tall * i) / 4, shade(color, -0.45 + i * 0.07));
+        ring(0.125, base + tall, '#ffffff');
+        ring(0.06, base + tall, color);
         break;
       case 'dish': // a socket sunk into the board
-        ring(0.25, base + 0.08, '#ffffff');
+        ring(0.21, base + 0.08, '#ffffff');
         for (let i = 0; i < 5; i++) {
           const t = 0.82 - i * 0.15;
-          ring(0.24 * t, base + 0.08 - tall * (1 - t * t), shade(color, -0.05 - i * 0.12));
+          ring(0.2 * t, base + 0.08 - tall * (1 - t * t), shade(color, -0.05 - i * 0.12));
         }
         break;
       case 'floating': // a ring on the ground with a bead hovering over it
-        ring(0.24, base, 'rgba(255,255,255,.9)');
-        ring(0.17, base, shade(color, -0.3));
-        ring(0.12, base, 'rgba(255,255,255,.9)');
-        ring(0.13, base + tall + 0.08, color, 0.2);
-        ring(0.05, base + tall + 0.1, shade(color, 0.6), 0.22);
+        ring(0.2, base, 'rgba(255,255,255,.9)');
+        ring(0.14, base, shade(color, -0.3));
+        ring(0.1, base, 'rgba(255,255,255,.9)');
+        ring(0.11, base + tall + 0.08, color, 0.2);
+        ring(0.04, base + tall + 0.1, shade(color, 0.6), 0.22);
         break;
       default:
         ring(0.19, DEPTH.marker, 'rgba(255,255,255,.85)');
