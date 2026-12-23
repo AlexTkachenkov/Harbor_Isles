@@ -2,9 +2,11 @@ import { RESOURCES, type GameState, type HarborType } from '../../../engine/src/
 import { PLAYER_COLORS, RESOURCE_COLORS, TERRAIN_COLORS } from '../theme.ts';
 import { getSprite, shade, type SpriteName } from './art.ts';
 import { boatShadow, boatShapes, type Shape } from './boat.ts';
-import { Camera, type Point } from './camera.ts';
+import { Camera, EYE, type Point } from './camera.ts';
 import { HOVER, houseFaces, houseDepth, lift, seen, tint } from './house.ts';
+import { hasPixels } from './canvas-size.ts';
 import { settlementShadow, settlementShapes } from './settlement.ts';
+import { sheepFaces, sheepShadow } from './sheep.ts';
 import { illustrated } from '../visuals.ts';
 import { RESOURCE_EMOJI, resourceImage } from './icons.ts';
 import { isDark } from '../appearance.ts';
@@ -17,6 +19,8 @@ export type Spot = { kind: 'vertex' | 'edge' | 'hex'; id: number };
 const PROPS: Record<string, SpriteName> = {
   forest: 'pine', pasture: 'sheep', field: 'sheaf', claypit: 'bricks', mountain: 'peak', wasteland: 'cactus',
 };
+/** Which way the 3D sheep face, in radians about the vertical: towards the viewer on the right, away, left... */
+const SHEEP_TURNS = [0.6, -0.5, 2.5, 1.4, 0.2];
 /** Where props stand inside a hex, leaving the middle free for the number token. */
 const PROP_SPOTS: [number, number][] = [[-0.32, -0.45], [0.3, -0.48], [-0.55, 0.02], [0.55, -0.02], [-0.28, 0.5], [0.3, 0.47]];
 const SEA_RADIUS = 5.35;
@@ -235,7 +239,8 @@ export class Renderer {
     const s = this.state;
     const c = this.ctx;
     c.clearRect(0, 0, this.width, this.height);
-    if (!s || !this.width) return;
+    // A canvas with no pixels (hidden, or no height) can't be copied: drawImage would throw below.
+    if (!s || !this.width || !hasPixels(this.canvas)) return;
     let busy = false;
     const progress = (start: number, duration: number) => {
       // With animations off, everything is already where it ends up.
@@ -360,6 +365,13 @@ export class Renderer {
         if ((h.terrain === 'mountain' || h.terrain === 'claypit') && (i === 1 || i === 4)) return;
         const jitter = (((h.id * 7 + i * 13) % 5) - 2) * 0.025;
         const x = h.x + dx + jitter, y = h.y + dy - jitter;
+        if (h.terrain === 'pasture' && illustrated()) {
+          // 3D sheep in the illustrated look: four to a pasture, each its own size and way round.
+          if (i === 2 || i === 3) return;
+          const size = 0.7 + 0.08 * ((h.id + i) % 4), turn = SHEEP_TURNS[(h.id * 3 + i) % SHEEP_TURNS.length]!;
+          standing.push({ y, draw: () => this.sheep(x, y, size, turn) });
+          return;
+        }
         standing.push({ y, draw: () => this.sprite(PROPS[h.terrain]!, x, y) });
       });
     }
@@ -439,6 +451,32 @@ export class Renderer {
       c.closePath();
       if (fill) { c.fillStyle = fill; c.fill(); }
       if (stroke) { c.strokeStyle = stroke; c.lineWidth = Math.max(0.5, width * scale); c.stroke(); }
+    }
+  }
+
+  /**
+   * A 3D sheep standing at a spot of the map. Every point goes through the camera, so it is seen from where
+   * the camera is: nearer ones from another side and height than far ones, as the tiles are.
+   */
+  private sheep(x: number, y: number, size: number, turn: number) {
+    const c = this.ctx;
+    const at = (dx: number, dy: number, up: number) => this.camera.project(x + dx, y + dy, up, DEPTH.tile);
+    c.lineJoin = 'round';
+    c.beginPath();
+    sheepShadow(size, turn).forEach(([dx, dy], i) => { const p = at(dx, dy, 0); i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y); });
+    c.closePath();
+    c.fillStyle = 'rgba(0,0,0,.2)';
+    c.fill();
+    const { scale } = at(0, 0, 0);
+    c.strokeStyle = 'rgba(0,0,0,.4)';
+    c.lineWidth = Math.max(0.5, 0.005 * scale);
+    for (const face of sheepFaces(size, turn, 0.03, [EYE[0] - x, EYE[1] - y, EYE[2]])) {
+      c.beginPath();
+      face.points.forEach(([dx, dy, up], i) => { const p = at(dx, dy, up); i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y); });
+      c.closePath();
+      c.fillStyle = face.fill;
+      c.fill();
+      c.stroke();
     }
   }
 
@@ -539,6 +577,7 @@ export class Renderer {
 
   /** Draw on a spare layer, then lay that over the board so that the board shows through. */
   private veil(alpha: number, paint: (layer: CanvasRenderingContext2D) => void) {
+    if (!hasPixels(this.canvas)) return;
     const c = this.ctx;
     this.layer = copy(this.layer, this.canvas, false);
     const l = this.layer.getContext('2d')!;
@@ -607,7 +646,7 @@ export class Renderer {
     const tick = (now: number) => {
       this.ticking = 0;
       // A renderer that was replaced, or a game that is off screen, stops; drawing starts it again.
-      if (!this.canvas.isConnected || !this.canvas.clientWidth || !this.moving() || still()) return;
+      if (!this.canvas.isConnected || !this.canvas.clientWidth || !hasPixels(this.canvas) || !this.moving() || still()) return;
       this.ticking = requestAnimationFrame(tick);
       // Both copies count the same steps of time, so what floats is always at the same height in both.
       const step = Math.floor(now / BOB_STEP);

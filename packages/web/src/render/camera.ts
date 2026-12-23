@@ -1,8 +1,11 @@
 /** A camera tilted a little from straight above. World: board units on the ground, h = height. */
-const TILT = (34 * Math.PI) / 180;
+/** How far the camera is tilted from straight above, in radians. */
+export const TILT = (34 * Math.PI) / 180;
 const DISTANCE = 17;
 const COS = Math.cos(TILT);
 const SIN = Math.sin(TILT);
+/** Where the eye is, as [x, y, height] in board units: the point whose depth in raw() is 0 and that sits in the middle of the picture. */
+export const EYE: [x: number, y: number, h: number] = [0, DISTANCE * SIN, DISTANCE * COS];
 
 export interface Point { x: number; y: number; scale: number }
 
