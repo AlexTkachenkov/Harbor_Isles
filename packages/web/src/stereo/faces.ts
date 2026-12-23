@@ -21,7 +21,7 @@ export function dress(button: HTMLButtonElement, design: Design, shift: number) 
   const style = getComputedStyle(button);
   const paint = {
     fill: style.backgroundColor, ink: style.color, edge: style.borderTopColor,
-    accent: style.getPropertyValue('--accent').trim(), on: button.classList.contains('on'),
+    accent: style.getPropertyValue('--accent').trim(), on: button.classList.contains('on'), primary: button.classList.contains('primary'),
     corner: parseFloat(style.borderTopLeftRadius) || 0,
     font: `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`, size: parseFloat(style.fontSize),
   };
@@ -50,7 +50,12 @@ export function dress(button: HTMLButtonElement, design: Design, shift: number) 
   }
 }
 
-interface Paint { fill: string; ink: string; edge: string; accent: string; on: boolean; corner: number; font: string; size: number }
+/** One dot, half of them dark and half light, for every `area` square pixels of a face. */
+const PLAIN_SPECKLE = { area: 55, dot: 1, dark: 'rgba(0,0,0,.12)', light: 'rgba(255,255,255,.2)' };
+const ROUNDED_SPECKLE = { area: 18, dot: 1.2, dark: 'rgba(0,0,0,.22)', light: 'rgba(255,255,255,.55)' };
+const BLUE_SPECKLE = { area: 16, dot: 1.4, dark: 'rgba(0,0,0,.45)', light: 'rgba(255,255,255,.8)' };
+
+interface Paint { fill: string; ink: string; edge: string; accent: string; on: boolean; primary: boolean; corner: number; font: string; size: number }
 
 /**
  * The face without its label: background, shading for the shapes that have it, and speckle. The
@@ -90,11 +95,13 @@ function plate(c: CanvasRenderingContext2D, w: number, h: number, design: Design
     c.lineWidth = 0.75;
     c.strokeRect(x, y, w - 2 * x, h - 2 * y);
   }
-  // Something for the two eyes to match all over the face, or a plain colour looks flat.
+  // Something for the two eyes to match all over the face, or a plain colour looks flat. The rounded
+  // one has nothing else to show its shape, so it gets much more, and stronger still on the blue.
+  const speckle = design !== 'rounded' ? PLAIN_SPECKLE : paint.primary ? BLUE_SPECKLE : ROUNDED_SPECKLE;
   const random = seeded([...label].reduce((n, ch) => n * 31 + ch.charCodeAt(0), 7));
-  for (let i = 0; i < (w * h) / 55; i++) {
-    c.fillStyle = i % 2 ? 'rgba(0,0,0,.12)' : 'rgba(255,255,255,.2)';
-    c.fillRect(random() * w, random() * h, 1, 1);
+  for (let i = 0; i < (w * h) / speckle.area; i++) {
+    c.fillStyle = i % 2 ? speckle.dark : speckle.light;
+    c.fillRect(random() * w, random() * h, speckle.dot, speckle.dot);
   }
   c.restore();
   c.beginPath();
