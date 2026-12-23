@@ -1,4 +1,5 @@
 import { t } from './i18n/index.ts';
+import { copyText } from './clipboard.ts';
 import { logoSvg } from './render/logo.ts';
 import { Renderer } from './render/renderer.ts';
 import { LocalSession, type Saved } from './session/local.ts';
@@ -122,11 +123,18 @@ function errorText(code: string) {
 
 const roomEvents: RoomEvents = {
   lobby: (lobby) => {
-    $('menu').innerHTML = `<div class="sheet"><h1>${lobby.code}</h1><p>${t('online.share')}</p>
+    $('menu').innerHTML = `<div class="sheet">
+      <div class="code-row"><h1 class="code">${lobby.code}</h1><button id="copy">📋 ${t('online.copy')}</button></div>
+      <p>${t('online.share')}</p>
       <div class="lobby">${lobby.names.map((n, i) => `<div style="--c:${PLAYER_COLORS[i]}">${n.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)}</div>`).join('')}</div>
       ${lobby.seat === 0 ? `<button class="primary" id="go" ${lobby.names.length < 2 ? 'disabled' : ''}>${t('online.start')}</button>` : `<p>${t('online.wait')}</p>`}
       <small id="onlineError"></small><button id="back">${t('online.leave')}</button></div>`;
     $('back').onclick = menu;
+    $('copy').onclick = async () => {
+      const button = $('copy');
+      const copied = await copyText(lobby.code);
+      button.textContent = copied ? `✓ ${t('online.copied')}` : t('online.copyFailed');
+    };
     if (lobby.seat === 0) $('go').onclick = () => void onlineRoom?.start().catch((e: Error) => ($('onlineError').textContent = errorText(e.message)));
   },
   session: (session) => begin(session, false),

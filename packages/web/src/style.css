@@ -84,6 +84,9 @@ select, #names input { background: var(--panel); border: 1.5px solid var(--line)
 .online .row input { flex: 1; text-transform: uppercase; }
 .online .row button { flex: none; }
 .online small { color: #c8434f; }
+.code-row { display: flex; justify-content: center; align-items: center; gap: 10px; }
+#menu h1.code { letter-spacing: 3px; cursor: text; -webkit-user-select: all; user-select: all; }
+.code-row button { min-height: 32px; padding: 4px 10px; font-size: 13px; }
 .lobby div { border-left: 6px solid var(--c); padding: 6px 10px; font-weight: 700; }
 #menu small { color: var(--muted); }
 #menu .online small { color: #c8434f; }
