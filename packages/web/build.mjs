@@ -19,6 +19,6 @@ async function page(entry, styles, out) {
 mkdirSync(at('dist/stereo'), { recursive: true });
 await page('src/main.ts', ['src/style.css'], 'dist/index.html');
 // Games on one device only, so no online.js beside it.
-await page('src/stereo/main.ts', ['src/style.css', 'src/stereo/stereo.css'], 'dist/stereo/index.html');
+await page('src/stereo/main.ts', ['src/style.css', 'src/stereo/stereo.css', 'src/stereo/game.css'], 'dist/stereo/index.html');
 // Firebase play is its own file, loaded only when no game server serves the page.
 await build({ entryPoints: [at('src/online/firebase.ts')], outfile: at('dist/online.js'), bundle: true, format: 'esm', target: 'es2022', minify: true });

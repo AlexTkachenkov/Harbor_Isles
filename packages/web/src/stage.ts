@@ -6,7 +6,13 @@ import { PLAYER_COLORS } from './theme.ts';
 
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-export function createStage(layer: HTMLElement, renderer: Renderer, names: () => string[], view: () => GameState): Stage {
+/** For the stereo pair: each copy looks up its own chips, and both draw the same "random" effects. */
+export interface StageOptions { root?: ParentNode; random?: () => number }
+
+export function createStage(
+  layer: HTMLElement, renderer: Renderer, names: () => string[], view: () => GameState,
+  { root = document, random = Math.random }: StageOptions = {},
+): Stage {
   let delay = 0;
   const point = (a: Anchor) => {
     const base = layer.getBoundingClientRect();
@@ -16,7 +22,7 @@ export function createStage(layer: HTMLElement, renderer: Renderer, names: () =>
       const canvas = renderer.canvas.getBoundingClientRect();
       return { x: p.x + canvas.left - base.left, y: p.y + canvas.top - base.top };
     }
-    const chip = document.querySelector(`[data-player="${a.player}"]`)?.getBoundingClientRect();
+    const chip = root.querySelector(`[data-player="${a.player}"]`)?.getBoundingClientRect();
     return chip ? { x: chip.left + chip.width / 2 - base.left, y: chip.top + chip.height / 2 - base.top } : { x: 0, y: 0 };
   };
   const spawn = (className: string, text: string, life: number) => {
@@ -64,7 +70,7 @@ export function createStage(layer: HTMLElement, renderer: Renderer, names: () =>
       let ticks = 0;
       const spin = () => {
         if (ticks++ >= (reduced() ? 0 : 7)) return show(values);
-        show([1 + Math.floor(Math.random() * 6), 1 + Math.floor(Math.random() * 6)]);
+        show([1 + Math.floor(random() * 6), 1 + Math.floor(random() * 6)]);
         setTimeout(spin, 70);
       };
       spin();
@@ -77,7 +83,7 @@ export function createStage(layer: HTMLElement, renderer: Renderer, names: () =>
     },
     shake(player) {
       requestAnimationFrame(() =>
-        document.querySelector(`[data-player="${player}"]`)?.animate(
+        root.querySelector(`[data-player="${player}"]`)?.animate(
           [0, -6, 6, -4, 4, 0].map((x) => ({ transform: `translateX(${x}px)` })), { duration: 420 }));
     },
     celebrate() {
@@ -86,10 +92,10 @@ export function createStage(layer: HTMLElement, renderer: Renderer, names: () =>
       for (let i = 0; i < 90; i++) {
         const el = spawn('confetti', '', 3200);
         el.style.background = PLAYER_COLORS[i % 4]!;
-        const x = Math.random() * width;
+        const x = random() * width;
         el.animate(
-          [{ transform: `translate(${x}px, -20px) rotate(0)` }, { transform: `translate(${x + (Math.random() - 0.5) * 160}px, ${height}px) rotate(${Math.random() * 900}deg)` }],
-          { duration: 1800 + Math.random() * 1300, easing: 'ease-in', fill: 'both' },
+          [{ transform: `translate(${x}px, -20px) rotate(0)` }, { transform: `translate(${x + (random() - 0.5) * 160}px, ${height}px) rotate(${random() * 900}deg)` }],
+          { duration: 1800 + random() * 1300, easing: 'ease-in', fill: 'both' },
         );
       }
     },

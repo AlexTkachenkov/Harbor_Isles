@@ -12,11 +12,17 @@ const PROPS: Record<string, SpriteName> = {
 /** Where props stand inside a hex, leaving the middle free for the number token. */
 const PROP_SPOTS: [number, number][] = [[-0.32, -0.45], [0.3, -0.48], [-0.55, 0.02], [0.55, -0.02], [-0.28, 0.5], [0.3, 0.47]];
 const SEA_RADIUS = 5.35;
-
+/**
+ * How far each layer stands out from the sea in the stereo pair, in board units. The flat board
+ * ignores these. Keep the total small, or the two copies get hard to merge.
+ */
+const DEPTH = { shallows: 0.03, beach: 0.05, tile: 0.1, pier: 0.12, token: 0.18, trail: 0.2, marker: 0.24, label: 0.28, ghost: 0.34 };
+/** How much nearer the top of a standing piece is than its foot, per unit of its height. */
+const RISE = 0.6;
 
 export class Renderer {
   private ctx: CanvasRenderingContext2D;
-  private camera = new Camera();
+  private camera: Camera;
   private state: GameState | null = null;
   private highlights: Highlights = { vertices: [], edges: [], hexes: [] };
   private ghost: Spot | null = null;
@@ -28,7 +34,9 @@ export class Renderer {
   private glow: { edges: number[]; start: number; color: string } | null = null;
   private frame = 0;
 
-  constructor(readonly canvas: HTMLCanvasElement) {
+  /** `eye`: 0 draws the flat board, +0.5 or -0.5 one copy of a stereo pair (see camera.ts). */
+  constructor(readonly canvas: HTMLCanvasElement, private eye = 0) {
+    this.camera = new Camera(eye);
     this.ctx = canvas.getContext('2d')!;
     new ResizeObserver(() => this.resize()).observe(canvas);
   }
@@ -51,7 +59,8 @@ export class Renderer {
       const [x, y] = this.harborSpot(harbor.edge);
       points.push([x, y, 0.75], [x - 0.65, y + 0.55], [x + 0.65, y + 0.55]);
     }
-    this.camera.fit(this.width, this.height, points);
+    // A stereo copy needs a little room at the sides for what moves there.
+    this.camera.fit(this.width, this.height, points, this.eye ? 12 : 6);
   }
 
   /** Where a harbor's boat stands: out to sea from its coast edge. */
@@ -87,11 +96,12 @@ export class Renderer {
   /** Screen position (CSS pixels inside the canvas) of a board feature. */
   screen(spot: Spot): Point {
     const board = this.state!.board;
-    if (spot.kind === 'vertex') return this.camera.project(board.vertices[spot.id]!.x, board.vertices[spot.id]!.y);
-    if (spot.kind === 'hex') return this.camera.project(board.hexes[spot.id]!.x, board.hexes[spot.id]!.y);
+    const at = (x: number, y: number, z: number) => this.camera.project(x, y, 0, z);
+    if (spot.kind === 'vertex') return at(board.vertices[spot.id]!.x, board.vertices[spot.id]!.y, DEPTH.marker);
+    if (spot.kind === 'hex') return at(board.hexes[spot.id]!.x, board.hexes[spot.id]!.y, DEPTH.token);
     const e = board.edges[spot.id]!;
     const a = board.vertices[e.a]!, b = board.vertices[e.b]!;
-    return this.camera.project((a.x + b.x) / 2, (a.y + b.y) / 2);
+    return at((a.x + b.x) / 2, (a.y + b.y) / 2, DEPTH.marker);
   }
 
   /** The highlighted spot nearest to a tap, if close enough. */
@@ -113,11 +123,11 @@ export class Renderer {
     if (!this.frame) this.frame = requestAnimationFrame((now) => this.draw(now));
   }
 
-  private path(points: [number, number][], h = 0) {
+  private path(points: [number, number][], h = 0, z = 0) {
     const c = this.ctx;
     c.beginPath();
     points.forEach(([x, y], i) => {
-      const p = this.camera.project(x, y, h);
+      const p = this.camera.project(x, y, h, z);
       i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y);
     });
     c.closePath();
@@ -130,17 +140,17 @@ export class Renderer {
     });
   }
 
-  private disc(x: number, y: number, radius: number, fill: string, h = 0) {
-    this.path(Array.from({ length: 24 }, (_, i) => [x + Math.cos((i * Math.PI) / 12) * radius, y + Math.sin((i * Math.PI) / 12) * radius]), h);
+  private disc(x: number, y: number, radius: number, fill: string, h = 0, z = 0) {
+    this.path(Array.from({ length: 24 }, (_, i) => [x + Math.cos((i * Math.PI) / 12) * radius, y + Math.sin((i * Math.PI) / 12) * radius]), h, z);
     this.ctx.fillStyle = fill;
     this.ctx.fill();
   }
 
   /** A standing picture with its shadow cast to the lower right. */
-  private sprite(name: SpriteName, x: number, y: number, color?: string, lift = 0, alpha = 1) {
+  private sprite(name: SpriteName, x: number, y: number, color?: string, lift = 0, alpha = 1, z = DEPTH.tile) {
     const s = getSprite(name, color);
     const c = this.ctx;
-    const base = this.camera.project(x, y);
+    const base = this.camera.project(x, y, 0, z);
     const w = s.width * base.scale, h = s.height * base.scale;
     c.save();
     c.translate(base.x, base.y);
@@ -148,16 +158,21 @@ export class Renderer {
     c.transform(1, 0, -0.75, 0.42, 0, 0);
     c.drawImage(s.shadow, -w / 2, -h, w, h);
     c.restore();
+    // In stereo the picture leans a little, so its top stands out further than its foot.
+    const lean = this.camera.project(x, y, 0, z + s.height * RISE).x - base.x;
+    c.save();
+    c.translate(base.x, base.y);
+    c.transform(1, 0, -lean / h, 1, 0, 0);
     c.globalAlpha = alpha;
-    c.drawImage(s.image, base.x - w / 2, base.y - h - lift * base.scale, w, h);
-    c.globalAlpha = 1;
+    c.drawImage(s.image, -w / 2, -h - lift * base.scale, w, h);
+    c.restore();
   }
 
   private trail(edge: number, color: string, lift = 0, alpha = 1) {
     const board = this.state!.board;
     const e = board.edges[edge]!;
     const a = board.vertices[e.a]!, b = board.vertices[e.b]!;
-    const at = (k: number, h: number) => this.camera.project(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, h);
+    const at = (k: number, h: number) => this.camera.project(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, h, DEPTH.trail);
     const c = this.ctx;
     const line = (h: number, width: number, style: string, dx = 0, dy = 0) => {
       const p = at(0.18, h), q = at(0.82, h);
@@ -198,8 +213,8 @@ export class Renderer {
     c.strokeStyle = '#2b7fae';
     c.stroke();
     c.fillStyle = '#6fc0dc';
-    for (const h of board.hexes) { this.path(this.hexPoints(h.x, h.y, 1.3)); c.fill(); }
-    for (const h of board.hexes) { this.path(this.hexPoints(h.x, h.y, 1.12)); c.fillStyle = '#efdca6'; c.fill(); }
+    for (const h of board.hexes) { this.path(this.hexPoints(h.x, h.y, 1.3), 0, DEPTH.shallows); c.fill(); }
+    for (const h of board.hexes) { this.path(this.hexPoints(h.x, h.y, 1.12), 0, DEPTH.beach); c.fillStyle = '#efdca6'; c.fill(); }
 
     // Tiles.
     for (const h of board.hexes) {
@@ -208,7 +223,7 @@ export class Renderer {
       const gradient = c.createLinearGradient(0, top.y, 0, bottom.y);
       gradient.addColorStop(0, light);
       gradient.addColorStop(1, dark);
-      this.path(this.hexPoints(h.x, h.y, 0.95));
+      this.path(this.hexPoints(h.x, h.y, 0.95), 0, DEPTH.tile);
       c.fillStyle = gradient;
       c.fill();
       if (this.highlights.hexes.includes(h.id)) {
@@ -227,13 +242,13 @@ export class Renderer {
       const a = board.vertices[e.a]!, b = board.vertices[e.b]!;
       const [x, y] = this.harborSpot(harbor.edge);
       for (const v of [a, b]) {
-        const p = this.camera.project(v.x, v.y), q = this.camera.project(x, y);
+        const p = this.camera.project(v.x, v.y, 0, DEPTH.pier), q = this.camera.project(x, y, 0, DEPTH.shallows);
         c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(q.x, q.y);
         c.strokeStyle = '#8a6236'; c.lineWidth = p.scale * 0.09; c.stroke();
       }
-      this.sprite('boat', x, y, harborColor(harbor.type));
+      this.sprite('boat', x, y, harborColor(harbor.type), 0, 1, DEPTH.shallows);
       labels.push(() => {
-        const p = this.camera.project(x, y + 0.3);
+        const p = this.camera.project(x, y + 0.3, 0, DEPTH.label);
         const text = harbor.type === 'any' ? '3:1' : `2:1 ${RESOURCE_ICONS[harbor.type].icon}`;
         const size = Math.max(9, p.scale * 0.24);
         c.font = `600 ${size}px system-ui, sans-serif`;
@@ -248,9 +263,9 @@ export class Renderer {
     // Number tokens lie flat.
     for (const h of board.hexes) {
       if (h.number === null) continue;
-      this.disc(h.x + 0.04, h.y + 0.05, 0.31, 'rgba(16,32,44,.28)');
-      this.disc(h.x, h.y, 0.31, '#fbf3dc', 0.04);
-      const p = this.camera.project(h.x, h.y, 0.04);
+      this.disc(h.x + 0.04, h.y + 0.05, 0.31, 'rgba(16,32,44,.28)', 0, DEPTH.tile);
+      this.disc(h.x, h.y, 0.31, '#fbf3dc', 0.04, DEPTH.token);
+      const p = this.camera.project(h.x, h.y, 0.04, DEPTH.token);
       const hot = h.number === 6 || h.number === 8;
       c.fillStyle = hot ? '#b7283a' : '#26333d';
       c.textAlign = 'center';
@@ -294,8 +309,8 @@ export class Renderer {
       const start = this.drops.get(`vertex${id}`);
       const k = start === undefined ? 1 : progress(start, 550);
       standing.push({ y: v.y + 0.05, draw: () => {
-        if (k < 1) this.disc(v.x, v.y, 0.15 + k * 0.5, `rgba(255,255,255,${0.5 * (1 - k)})`);
-        this.sprite(b.type, v.x, v.y + 0.12, PLAYER_COLORS[b.player], (1 - ease(k)) * 1.4);
+        if (k < 1) this.disc(v.x, v.y, 0.15 + k * 0.5, `rgba(255,255,255,${0.5 * (1 - k)})`, 0, DEPTH.tile);
+        this.sprite(b.type, v.x, v.y + 0.12, PLAYER_COLORS[b.player], (1 - ease(k)) * 1.4, 1, DEPTH.trail);
       } });
     });
     {
@@ -309,7 +324,7 @@ export class Renderer {
         lift = Math.sin(k * Math.PI) * 1.2;
         if (k === 1) this.raiderMove = null;
       }
-      standing.push({ y, draw: () => this.sprite('raider', x + 0.22, y, undefined, lift) });
+      standing.push({ y, draw: () => this.sprite('raider', x + 0.22, y, undefined, lift, 1, DEPTH.token) });
     }
     standing.sort((a, b) => a.y - b.y).forEach((item) => item.draw());
     labels.forEach((draw) => draw());
@@ -324,14 +339,14 @@ export class Renderer {
     if (this.ghost?.kind === 'vertex') {
       const v = board.vertices[this.ghost.id]!;
       const type = s.buildings[this.ghost.id] ? 'city' : 'settlement';
-      this.sprite(type, v.x, v.y + 0.12, this.ghostColor, 0.15, 0.85);
+      this.sprite(type, v.x, v.y + 0.12, this.ghostColor, 0.15, 0.85, DEPTH.ghost);
     }
     if (busy) this.redraw();
   }
 
   private marker(x: number, y: number) {
-    this.disc(x, y, 0.19, 'rgba(255,255,255,.85)');
-    this.disc(x, y, 0.1, this.ghostColor);
+    this.disc(x, y, 0.19, 'rgba(255,255,255,.85)', 0, DEPTH.marker);
+    this.disc(x, y, 0.1, this.ghostColor, 0, DEPTH.marker);
   }
 }
 

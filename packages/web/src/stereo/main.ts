@@ -1,12 +1,12 @@
 /**
  * The stereogram edition, served at /stereo/. Games on this device only: no online play.
- * The menu is a stereogram (menu.ts); the game screen is still the ordinary one.
+ * The menu (menu.ts) and the game screen (game.ts) are both side-by-side pairs.
  */
-import { Renderer } from '../render/renderer.ts';
 import { LocalSession, type Saved } from '../session/local.ts';
 import { t } from '../i18n/index.ts';
 import { setFirstColor } from '../theme.ts';
 import { GameUI } from '../ui.ts';
+import { createStereoGame, type StereoGame } from './game.ts';
 import { createMenu, type Choices } from './menu.ts';
 
 // Its own saved game, so it never touches the one on the main page.
@@ -16,7 +16,7 @@ const $ = (id: string) => document.getElementById(id)!;
 let ui: GameUI | null = null;
 let current: Saved | null = null;
 let local: LocalSession | null = null;
-const renderer = new Renderer($('canvas') as HTMLCanvasElement);
+let board: StereoGame | null = null;
 
 function load(): Saved | null {
   try {
@@ -46,10 +46,11 @@ function play(session: LocalSession) {
   local = session;
   $('menu').hidden = true;
   $('game').hidden = false;
-  $('fx').innerHTML = '';
+  board ??= createStereoGame($('game'), $('menu'), (x, y) => ui?.tap(x, y));
+  board.show();
   $('log').innerHTML = '';
   setFirstColor(session.color);
-  ui = new GameUI(session, renderer, session.hide, 'local', { menu, leave: menu });
+  ui = new GameUI(session, board, session.hide, 'local', { menu, leave: menu });
   session.wake();
 }
 
@@ -80,9 +81,4 @@ document.addEventListener('click', (e) => {
   const el = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
   if (el && ui && !(el as HTMLButtonElement).disabled) void ui.click(el);
 });
-$('canvas').addEventListener('pointerdown', (e) => {
-  const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
-  ui?.tap(e.clientX - box.left, e.clientY - box.top);
-});
-
 menu();
