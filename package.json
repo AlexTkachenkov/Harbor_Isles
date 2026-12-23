@@ -2,9 +2,10 @@
   "name": "harbor-isles",
   "version": "1.0.0",
   "scripts": {
-    "test": "node --test \"packages/engine/test/*.test.ts\"",
+    "test": "node --test \"packages/*/test/*.test.ts\"",
     "typecheck": "tsc -p .",
-    "build": "node packages/web/build.mjs"
+    "build": "node packages/web/build.mjs",
+    "start": "node packages/server/src/main.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

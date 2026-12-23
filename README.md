@@ -7,6 +7,7 @@ A browser settlement-and-trade board game for 2 to 4 players. Own name, art and 
 | Path | What it holds |
 |---|---|
 | `packages/engine` | The rules. Pure TypeScript, no screen, no network. |
+| `packages/server` | Self-hosted referee for online play: join by code, hidden hands stay on the server. |
 | `packages/web` | The browser game. `src/effects.ts` maps every rule event to its animation and log line; `src/render/art.ts` holds the art; `src/i18n` the texts. |
 | `docs/RULES.md` | The rules the engine follows. |
 
@@ -20,3 +21,36 @@ npm test            # engine tests
 npm run typecheck
 npm run build       # one self-contained page: packages/web/dist/index.html
 ```
+
+## Host it (one machine, Docker)
+
+```sh
+git clone https://github.com/AlexTkachenkov/Harbor_Isles.git
+cd Harbor_Isles
+docker compose up -d --build
+```
+
+Open `http://<machine>:8787`. Players only need a browser. "Create online game" gives a 6-character code;
+others open the same address and enter it. "Same screen" plays on one device.
+
+To update: `git pull && docker compose up -d --build`.
+
+Behind Caddy, with your own host name (this puts it wherever that name is reachable from):
+
+```
+harbor.example.com {
+    reverse_proxy localhost:8787
+}
+```
+
+If Caddy itself runs in Docker, put both on one network and use `reverse_proxy harbor-isles:8787`.
+
+Without Docker: `npm ci && npm run build && npm start`.
+
+## Session options
+
+The game screen talks to a `Session` (`packages/web/src/session/session.ts`):
+
+- `local.ts`: everyone on one screen. Works.
+- `remote.ts` + `packages/server`: self-hosted online play. Works.
+- Firebase: not written yet; it needs a Firebase project first.

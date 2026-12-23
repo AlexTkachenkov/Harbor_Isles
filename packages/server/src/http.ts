@@ -1,0 +1,61 @@
+/** HTTP front: serves the game page and a small JSON API with server-sent events. */
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { RoomError, type Rooms } from './rooms.ts';
+
+const MAX_BODY = 4096;
+
+async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
+  if (!req.headers['content-type']?.startsWith('application/json')) throw new RoomError('badRequest');
+  let text = '';
+  for await (const chunk of req) {
+    text += chunk;
+    if (text.length > MAX_BODY) throw new RoomError('badRequest');
+  }
+  try {
+    const value = JSON.parse(text);
+    if (value && typeof value === 'object') return value;
+  } catch { /* handled below */ }
+  throw new RoomError('badRequest');
+}
+
+function json(res: ServerResponse, status: number, value: unknown) {
+  res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+  res.end(JSON.stringify(value));
+}
+
+export function makeServer(rooms: Rooms, page: () => string) {
+  return createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url ?? '/', 'http://local');
+      const [, api, resource, code, verb] = url.pathname.split('/');
+      if (req.method === 'GET' && url.pathname === '/') {
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' });
+        return res.end(page());
+      }
+      if (api !== 'api') return json(res, 404, { error: 'notFound' });
+      if (req.method === 'GET' && resource === 'health') return json(res, 200, { ok: true });
+      if (resource !== 'rooms') return json(res, 404, { error: 'notFound' });
+
+      if (req.method === 'GET' && code && verb === 'events') {
+        const token = url.searchParams.get('token');
+        rooms.snapshot(code, token); // fail before the stream opens
+        res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
+        const stop = rooms.watch(code, token, (s) => res.write(`data: ${JSON.stringify(s)}\n\n`));
+        const ping = setInterval(() => res.write(': ping\n\n'), 25000);
+        req.on('close', () => { clearInterval(ping); stop(); });
+        return;
+      }
+      if (req.method !== 'POST') return json(res, 405, { error: 'notAllowed' });
+      const data = await body(req);
+      if (!code) return json(res, 200, rooms.create(data.name));
+      if (verb === 'join') return json(res, 200, rooms.join(code, data.name));
+      if (verb === 'start') { rooms.start(code, data.token); return json(res, 200, { ok: true }); }
+      if (verb === 'action') return json(res, 200, { error: rooms.act(code, data.token, data.action) });
+      return json(res, 404, { error: 'notFound' });
+    } catch (e) {
+      if (e instanceof RoomError) return json(res, 400, { error: e.message });
+      console.error(e);
+      return json(res, 400, { error: 'badRequest' });
+    }
+  });
+}

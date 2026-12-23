@@ -74,7 +74,7 @@ function pay(state: GameState, player: PlayerId, item: Buildable) {
   for (const r of RESOURCES) give(state, player, r, -(COSTS[item][r] ?? 0));
 }
 function validCounts(r: Partial<Resources>): boolean {
-  return Object.entries(r).every(([k, n]) => (RESOURCES as readonly string[]).includes(k) && Number.isInteger(n) && n! >= 0);
+  return typeof r === 'object' && r !== null && Object.entries(r).every(([k, n]) => (RESOURCES as readonly string[]).includes(k) && Number.isInteger(n) && n! >= 0);
 }
 /** No gifts and no like-for-like (R7.3). */
 function checkTerms(terms: TradeTerms) {
@@ -85,6 +85,9 @@ function checkTerms(terms: TradeTerms) {
 
 function step(s: GameState, a: Action, events: GameEvent[]) {
   const t = s.turn;
+  // Actions may come from the network, so board and seat references must be whole numbers.
+  for (const key of ['player', 'vertex', 'edge', 'hex', 'victim', 'partner'] as const)
+    if (key in a) check(Number.isInteger((a as unknown as Record<string, unknown>)[key]), 'badAction');
   const p = s.players[a.player];
   check(p, 'unknownPlayer');
   check(t.phase !== 'gameOver', 'gameIsOver');
@@ -94,6 +97,7 @@ function step(s: GameState, a: Action, events: GameEvent[]) {
     check(s.trade && a.player !== t.player && t.phase === 'main', 'noTradeOpen');
     if (a.response === 'accept') check(has(p.resources, s.trade.want), 'notEnoughResources');
     else if (a.response !== 'decline') {
+      check(typeof a.response === 'object' && a.response !== null, 'badTrade');
       checkTerms(a.response);
       check(has(p.resources, a.response.want), 'notEnoughResources');
     }
@@ -235,7 +239,7 @@ function step(s: GameState, a: Action, events: GameEvent[]) {
         s.returnPhase = from;
         t.phase = 'trailBuilding';
       } else if (a.type === 'playWindfall') {
-        check(a.resources.length === Math.min(2, total(s.bank)), 'pickTwo');
+        check(Array.isArray(a.resources) && a.resources.length === Math.min(2, total(s.bank)), 'pickTwo');
         for (const r of a.resources) {
           check(RESOURCES.includes(r) && s.bank[r] > 0, 'bankEmpty');
           give(s, a.player, r, 1);
