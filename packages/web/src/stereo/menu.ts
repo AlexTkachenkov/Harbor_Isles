@@ -7,6 +7,7 @@ import { DIFFICULTIES, type Difficulty } from '../../../ai/src/index.ts';
 import { t } from '../i18n/index.ts';
 import { logoSvg } from '../render/logo.ts';
 import { COLOR_CHOICES } from '../theme.ts';
+import { attachPointer, onPointerChange, POINTER_STYLES, setPointer, type AttachedPointer, type PointerStyle } from './pointer.ts';
 
 export interface Choices {
   solo: boolean;
@@ -27,15 +28,6 @@ const LOGO_SHIFT = 1.4;
 const SIZE = { usual: 250, min: 160, max: 430, step: 20 };
 const GAP = 12;
 const SIZE_KEY = 'harbor-isles.stereo.size';
-/** Pointer styles to compare, in the order of their number keys. */
-const STYLES = ['circle', 'flicker', 'system', 'arrow'] as const;
-type Style = (typeof STYLES)[number];
-/** How a pointer is kept: its style, and the colour and size used to imitate the system's. */
-const POINTER_KEY = 'harbor-isles.stereo.pointer';
-/** An arrow filled with the given colour, about the size of a desktop pointer at 1x. */
-const arrowImage = (color: string) => `url("data:image/svg+xml,${encodeURIComponent(
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 13 19"><path d="M1 1v15.2l3.6-3.4 2.4 5.6 2.6-1.1-2.4-5.5h4.8z" fill="${color}" stroke="black" stroke-width="1.2" stroke-linejoin="round"/></svg>`)}")`;
-
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 export function createMenu(root: HTMLElement, choices: Choices, actions: MenuActions) {
@@ -48,7 +40,7 @@ export function createMenu(root: HTMLElement, choices: Choices, actions: MenuAct
       <button id="bigger">+ ${t('stereo.bigger')}</button>
       <button id="cross" aria-pressed="false">${t('stereo.cross')}</button>
       <span class="styles" role="group" aria-label="${t('stereo.pointer')}">${t('stereo.pointer')}
-        ${STYLES.map((id) => `<button data-style="${id}">${t(`stereo.pointer.${id}`)}</button>`).join('')}
+        ${POINTER_STYLES.map((id) => `<button data-style="${id}">${t(`stereo.pointer.${id}`)}</button>`).join('')}
         <span class="imitate"><input type="color" id="pointerColor" aria-label="${t('stereo.pointerColor')}">
           <input type="range" id="pointerSize" min="0.8" max="3" step="0.1" aria-label="${t('stereo.pointerSize')}"></span>
       </span>
@@ -57,12 +49,9 @@ export function createMenu(root: HTMLElement, choices: Choices, actions: MenuAct
   const eyes = [...root.querySelectorAll<HTMLElement>('.eye')];
   let resumable = false;
   let cross = false;
-  /** Where the mouse pointer is, while it is over the menu. */
-  let at: { x: number; y: number } | null = null;
+  let arrows: AttachedPointer | null = null;
   let size = SIZE.usual;
   try { size = Number(localStorage.getItem(SIZE_KEY)) || SIZE.usual; } catch { /* private browsing */ }
-  const pointer: { style: Style; color: string; size: number } = { style: 'circle', color: '#22b14c', size: 1 };
-  try { Object.assign(pointer, JSON.parse(localStorage.getItem(POINTER_KEY) ?? '{}')); } catch { /* keep the usual one */ }
 
   /** One copy of the menu. `side` is 0 for the left one. */
   function markup(side: number): string {
@@ -105,8 +94,8 @@ export function createMenu(root: HTMLElement, choices: Choices, actions: MenuAct
     eyes.forEach((eye, side) => (eye.innerHTML = markup(side)));
     if (focused) eyes[focused.side]?.querySelector<HTMLElement>(`[data-id="${focused.id}"]`)?.focus();
     fit();
-    // The copies were rebuilt under a still pointer, so put its arrows back.
-    if (at) point(document.elementFromPoint(at.x, at.y));
+    // The copies were rebuilt under a still pointer, so put its markers back.
+    arrows?.refresh();
   }
 
   function press(id: string) {
@@ -146,79 +135,10 @@ export function createMenu(root: HTMLElement, choices: Choices, actions: MenuAct
   pair.addEventListener('focusin', (e) => mark('focused', target(e)?.dataset.id));
   pair.addEventListener('focusout', () => mark('focused', undefined));
 
-  /**
-   * Draw the same arrow in both copies, on the same spot of the same thing, so the two eyes see one
-   * pointer. The system's own pointer is hidden meanwhile: it would only match in shape by luck.
-   */
-  function point(hit: Element | null) {
-    const side = eyes.findIndex((eye) => !!hit && eye.contains(hit));
-    const on = at !== null && side >= 0;
-    pair.classList.toggle('pointing', on);
-    for (const arrow of root.querySelectorAll<HTMLElement>('.pointer')) {
-      arrow.hidden = !on;
-      arrow.style.visibility = '';
-    }
-    if (!on) return;
-    // Imitating the system pointer: the real one stays on its side, the imitation goes in the other.
-    if (pointer.style === 'system') eyes[side]!.querySelector<HTMLElement>('.pointer')!.hidden = true;
-    if (pointer.style === 'flicker' && !frame) frame = requestAnimationFrame(flicker);
-    const eye = eyes[side]!;
-    const under = hit!.closest('[data-id]') ?? hit!;
-    // Both copies have the same elements in the same order; -1 means the bare panel.
-    const index = [...eye.querySelectorAll('*')].indexOf(under);
-    const box = eye.getBoundingClientRect();
-    const inBox = under.getBoundingClientRect().left - box.left;
-    for (const other of eyes) {
-      // How much further left or right the same thing sits in this copy: its depth.
-      const shift = index < 0 ? 0 : other.querySelectorAll('*')[index]!.getBoundingClientRect().left - other.getBoundingClientRect().left - inBox;
-      const arrow = other.querySelector<HTMLElement>('.pointer')!;
-      arrow.style.left = `${at!.x - box.left - other.clientLeft + shift}px`;
-      arrow.style.top = `${at!.y - box.top - other.clientTop}px`;
-    }
-  }
-
-  let frame = 0;
-  let last = 0;
-  let held = 0;
-  let turn = 0;
-  /** Show one copy's pointer at a time, swapping 60 times a second (or once a frame on slower screens). */
-  function flicker(now: number) {
-    frame = 0;
-    if (pointer.style !== 'flicker' || root.hidden || !pair.classList.contains('pointing')) return;
-    const perSwap = Math.max(1, Math.round(1000 / 60 / Math.max(1, now - last)));
-    last = now;
-    if (++held >= perSwap) {
-      held = 0;
-      turn ^= 1;
-    }
-    eyes.forEach((eye, i) => (eye.querySelector<HTMLElement>('.pointer')!.style.visibility = i === turn ? '' : 'hidden'));
-    frame = requestAnimationFrame(flicker);
-  }
-
-  function usePointer(change: Partial<typeof pointer> = {}) {
-    Object.assign(pointer, change);
-    root.dataset.pointer = pointer.style;
-    root.style.setProperty('--pointer-image', arrowImage(pointer.color));
-    root.style.setProperty('--pointer-size', String(pointer.size));
-    for (const button of root.querySelectorAll<HTMLButtonElement>('[data-style]')) {
-      const on = button.dataset.style === pointer.style;
-      button.classList.toggle('on', on);
-      button.setAttribute('aria-pressed', String(on));
-    }
-    try { localStorage.setItem(POINTER_KEY, JSON.stringify(pointer)); } catch { /* private browsing */ }
-    if (at) point(document.elementFromPoint(at.x, at.y));
-  }
-
-  pair.addEventListener('pointermove', (e) => {
-    mark('lit', target(e)?.dataset.id);
-    at = e.pointerType === 'touch' ? null : { x: e.clientX, y: e.clientY };
-    point(e.target as Element);
-  });
-  pair.addEventListener('pointerleave', () => {
-    mark('lit', undefined);
-    at = null;
-    point(null);
-  });
+  pair.addEventListener('pointermove', (e) => mark('lit', target(e)?.dataset.id));
+  pair.addEventListener('pointerleave', () => mark('lit', undefined));
+  // After the line above, so a control is measured where hovering has raised it.
+  arrows = attachPointer(pair);
 
   const control = (id: string) => root.querySelector<HTMLButtonElement>(`#${id}`)!;
   const resize = (by: number) => {
@@ -238,21 +158,22 @@ export function createMenu(root: HTMLElement, choices: Choices, actions: MenuAct
     render();
   };
 
-  for (const button of root.querySelectorAll<HTMLButtonElement>('[data-style]')) {
-    button.onclick = () => usePointer({ style: button.dataset.style as Style });
-  }
-  // Number keys switch too, so the eyes and the mouse can stay where they are while comparing.
-  document.addEventListener('keydown', (e) => {
-    const style = STYLES[Number(e.key) - 1];
-    if (style && !root.hidden && !e.ctrlKey && !e.metaKey && !e.altKey && !(e.target instanceof HTMLInputElement)) usePointer({ style });
-  });
+  const styleButtons = [...root.querySelectorAll<HTMLButtonElement>('[data-style]')];
+  for (const button of styleButtons) button.onclick = () => setPointer({ style: button.dataset.style as PointerStyle });
   const color = root.querySelector<HTMLInputElement>('#pointerColor')!;
   const scale = root.querySelector<HTMLInputElement>('#pointerSize')!;
-  color.value = pointer.color;
-  scale.value = String(pointer.size);
-  color.oninput = () => usePointer({ color: color.value });
-  scale.oninput = () => usePointer({ size: Number(scale.value) });
-  usePointer();
+  color.oninput = () => setPointer({ color: color.value });
+  scale.oninput = () => setPointer({ size: Number(scale.value) });
+  onPointerChange((pointer) => {
+    for (const button of styleButtons) {
+      const on = button.dataset.style === pointer.style;
+      button.classList.toggle('on', on);
+      button.setAttribute('aria-pressed', String(on));
+    }
+    color.value = pointer.color;
+    scale.value = String(pointer.size);
+    root.querySelector<HTMLElement>('.imitate')!.hidden = pointer.style !== 'system';
+  });
 
   new ResizeObserver(fit).observe(view);
 
@@ -260,8 +181,7 @@ export function createMenu(root: HTMLElement, choices: Choices, actions: MenuAct
     /** Call each time the menu comes on screen. */
     show(canResume: boolean) {
       resumable = canResume;
-      at = null;
-      pair.classList.remove('pointing');
+      arrows?.hide();
       render();
     },
   };
