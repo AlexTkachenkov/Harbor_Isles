@@ -1,8 +1,8 @@
 /* Two phones on one seat (duo.ts): each shows one copy of the pair, sized for its whole screen. */
 .duo-bar { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px; }
 .duo .stereo-bar { gap: 4px; padding: 4px; }
-/* The pair's own size buttons, hint and shape comparisons make way for these. */
-#game.duo .stereo-bar > [data-size], #game.duo .stereo-bar > .designs, #game.duo .stereo-bar > .hint,
+/* The pair's own size buttons and hint make way for these. */
+#game.duo .stereo-bar > [data-size], #game.duo .stereo-bar > .hint,
 #menu.duo .stereo-bar > #smaller, #menu.duo .stereo-bar > #bigger, #menu.duo .stereo-bar > #stereoHint { display: none; }
 /* The other copy stays laid out, so both boards keep the same size, but is not seen. */
 .duo .eyes { position: relative; }
