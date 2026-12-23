@@ -16,9 +16,9 @@ export class Camera {
     return { x: x / depth, y: (y * COS - h * SIN) / depth, scale: 1 / depth };
   }
 
-  /** Scale and centre so the given ground points fill the canvas. */
-  fit(width: number, height: number, points: [number, number][], padding = 6) {
-    const p = points.map(([x, y]) => this.raw(x, y));
+  /** Scale and centre so the given points (x, y and optional height) all fit in the canvas. */
+  fit(width: number, height: number, points: [number, number, number?][], padding = 6) {
+    const p = points.map(([x, y, h]) => this.raw(x, y, h));
     const xs = p.map((q) => q.x);
     const ys = p.map((q) => q.y);
     const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
