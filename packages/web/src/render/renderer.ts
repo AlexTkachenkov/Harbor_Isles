@@ -2,6 +2,7 @@ import { RESOURCES, type GameState, type HarborType } from '../../../engine/src/
 import { PLAYER_COLORS, RESOURCE_COLORS, TERRAIN_COLORS } from '../theme.ts';
 import { getSprite, shade, type SpriteName } from './art.ts';
 import { Camera, type Point } from './camera.ts';
+import { HOUSE, houseDepth, lift, tint } from './house.ts';
 import { illustrated } from '../visuals.ts';
 import { RESOURCE_EMOJI, resourceImage } from './icons.ts';
 
@@ -24,6 +25,10 @@ const RISE = 0.6;
 /** Less for houses and the raider, whose tops otherwise float well off the board. */
 const PIECE_RISE = 0.18;
 const PIECES: readonly SpriteName[] = ['settlement', 'city', 'raider'];
+/** The floating house is drawn this much taller than its height, to make up for looking from above. */
+const TALL = 1.8;
+/** Milliseconds between the pictures of its bobbing. */
+const BOB_STEP = 33;
 
 export class Renderer {
   private ctx: CanvasRenderingContext2D;
@@ -38,6 +43,11 @@ export class Renderer {
   private raiderMove: { from: number; start: number } | null = null;
   private glow: { edges: number[]; start: number; color: string } | null = null;
   private frame = 0;
+  /* For the floating houses: the board without them, a layer to see them through, and their clock. */
+  private below: HTMLCanvasElement | null = null;
+  private layer: HTMLCanvasElement | null = null;
+  private ticking = 0;
+  private step = 0;
   /** `eye`: 0 draws the flat board, +0.5 or -0.5 one copy of a stereo pair (see camera.ts). */
   constructor(readonly canvas: HTMLCanvasElement, private eye = 0) {
     this.camera = new Camera(eye);
@@ -158,7 +168,7 @@ export class Renderer {
   }
 
   private disc(x: number, y: number, radius: number, fill: string, h = 0, z = 0) {
-    this.path(Array.from({ length: 24 }, (_, i) => [x + Math.cos((i * Math.PI) / 12) * radius, y + Math.sin((i * Math.PI) / 12) * radius]), h, z);
+    this.path(circle(x, y, radius), h, z);
     this.ctx.fillStyle = fill;
     this.ctx.fill();
   }
@@ -350,25 +360,129 @@ export class Renderer {
     standing.sort((a, b) => a.y - b.y).forEach((item) => item.draw());
     labels.forEach((draw) => draw());
 
-    // Legal spots and the tentative piece.
-    for (const id of this.highlights.vertices) this.marker(board.vertices[id]!.x, board.vertices[id]!.y);
+    this.step = Math.floor(now / BOB_STEP);
+    if (this.floating().length && !still()) {
+      // Keep the board as it is now, so that bobbing only redraws what lies on it.
+      this.below = copy(this.below, this.canvas);
+      this.bob();
+    }
+    this.spots();
+    if (busy) this.redraw();
+  }
+
+  /** Legal spots and the tentative piece. */
+  private spots() {
+    const { board, buildings } = this.state!;
+    const floating = this.floating();
+    for (const id of this.highlights.vertices) {
+      if (!floating.includes(id)) this.marker(board.vertices[id]!.x, board.vertices[id]!.y);
+    }
     for (const id of this.highlights.edges) {
       const e = board.edges[id]!;
       this.marker((board.vertices[e.a]!.x + board.vertices[e.b]!.x) / 2, (board.vertices[e.a]!.y + board.vertices[e.b]!.y) / 2);
     }
+    if (floating.length) this.houses(floating.map((id) => board.vertices[id]!));
     if (this.ghost?.kind === 'edge') this.trail(this.ghost.id, this.ghostColor, 0.1, 0.85);
     if (this.ghost?.kind === 'vertex') {
       const v = board.vertices[this.ghost.id]!;
-      const type = s.buildings[this.ghost.id] ? 'city' : 'settlement';
+      const type = buildings[this.ghost.id] ? 'city' : 'settlement';
       this.sprite(type, v.x, v.y + 0.12, this.ghostColor, 0.15, 0.85, DEPTH.ghost);
     }
-    if (busy) this.redraw();
+  }
+
+  /**
+   * The spots marked with a floating house: places for a new settlement, in the stereo pair's
+   * illustrated look. The one with the tentative piece on it keeps the flat marker.
+   */
+  private floating(): number[] {
+    const s = this.state;
+    if (!s || !this.eye || !illustrated()) return [];
+    const chosen = this.ghost?.kind === 'vertex' ? this.ghost.id : -1;
+    return this.highlights.vertices.filter((id) => !s.buildings[id] && id !== chosen);
+  }
+
+  private houses(at: { x: number; y: number }[]) {
+    const c = this.ctx;
+    const floor = still() ? lift(0) : lift(this.step * BOB_STEP);
+    // On the ground: a shadow that shrinks as the house rises, and a ring around the spot.
+    const shadow = 0.22 * (1 - (floor - lift(0)) * 3);
+    for (const { x, y } of at) {
+      this.disc(x, y, shadow, 'rgba(0,0,0,.25)', 0, DEPTH.marker);
+      this.path(circle(x, y, 0.25), 0, DEPTH.marker);
+      c.strokeStyle = 'rgba(255,255,255,.9)';
+      c.lineWidth = 1.5;
+      c.stroke();
+    }
+    // The houses are drawn solid on their own layer, which is then laid over the board half clear.
+    this.layer = copy(this.layer, this.canvas, false);
+    const l = this.layer.getContext('2d')!;
+    l.setTransform(c.getTransform());
+    l.lineJoin = 'round';
+    l.strokeStyle = '#fff';
+    for (const { x, y } of [...at].sort((a, b) => a.y - b.y)) {
+      for (const face of HOUSE) {
+        l.beginPath();
+        let scale = 0;
+        face.points.forEach(([dx, dy, up], i) => {
+          const height = floor + up;
+          const p = this.camera.project(x + dx, y + dy, height * TALL, DEPTH.marker + houseDepth(height, floor) - height * TALL * 0.5);
+          scale = p.scale;
+          i ? l.lineTo(p.x, p.y) : l.moveTo(p.x, p.y);
+        });
+        l.closePath();
+        l.fillStyle = tint(this.ghostColor, face.light);
+        l.fill();
+        l.lineWidth = Math.max(0.6, scale * 0.017);
+        l.stroke();
+      }
+    }
+    c.save();
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.globalAlpha = 0.55;
+    c.drawImage(this.layer, 0, 0);
+    c.restore();
+  }
+
+  /** Keep the houses bobbing, for as long as there are any to see. */
+  private bob() {
+    if (this.ticking) return;
+    const tick = (now: number) => {
+      this.ticking = 0;
+      // A renderer that was replaced, or a game that is off screen, stops; drawing starts it again.
+      if (!this.canvas.isConnected || !this.canvas.clientWidth || !this.floating().length || still()) return;
+      this.ticking = requestAnimationFrame(tick);
+      // Both copies count the same steps of time, so their houses are always at the same height.
+      const step = Math.floor(now / BOB_STEP);
+      if (this.frame || step === this.step || !this.below) return;
+      this.step = step;
+      const c = this.ctx;
+      c.save();
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      c.clearRect(0, 0, this.canvas.width, this.canvas.height);
+      c.drawImage(this.below, 0, 0);
+      c.restore();
+      this.spots();
+    };
+    this.ticking = requestAnimationFrame(tick);
   }
 
   private marker(x: number, y: number) {
     this.disc(x, y, 0.19, 'rgba(255,255,255,.85)', 0, DEPTH.marker);
     this.disc(x, y, 0.1, this.ghostColor, 0, DEPTH.marker);
   }
+}
+
+const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const circle = (x: number, y: number, radius: number): [number, number][] =>
+  Array.from({ length: 24 }, (_, i) => [x + Math.cos((i * Math.PI) / 12) * radius, y + Math.sin((i * Math.PI) / 12) * radius]);
+/** A spare canvas the size of `like`, empty or holding its picture. */
+function copy(into: HTMLCanvasElement | null, like: HTMLCanvasElement, picture = true): HTMLCanvasElement {
+  const canvas = into ?? document.createElement('canvas');
+  // Setting a size, even the same one, also wipes the canvas.
+  canvas.width = like.width;
+  canvas.height = like.height;
+  if (picture) canvas.getContext('2d')!.drawImage(like, 0, 0);
+  return canvas;
 }
 
 const ease = (k: number) => (k < 0.75 ? (k / 0.75) ** 2 : 1 - Math.sin(((k - 0.75) / 0.25) * Math.PI) * 0.08);
