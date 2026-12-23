@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Camera } from '../src/render/camera.ts';
-import { HOVER, houseDepth, houseFaces, lift, tint } from '../src/render/house.ts';
+import { HOVER, houseDepth, houseFaces, lift, seen, tint } from '../src/render/house.ts';
 
 test('the floating house shows its near faces and bobs a little', () => {
   const faces = houseFaces();
@@ -35,4 +35,9 @@ test('the size, travel and speed of the floating house are settings', () => {
   const hover = { ...HOVER, height: 1, travel: 0.5, speed: 1 };
   assert.ok(Math.abs(lift(250, hover) - 1.5) < 1e-9);
   assert.ok(Math.abs(lift(750, hover) - 0.5) < 1e-9);
+});
+
+test('the floating house is seen from about 27 degrees, as the boat is', () => {
+  assert.deepEqual(seen([0.2, 0.4, 0]), [0.2, 0.2]);
+  assert.deepEqual(seen([0, 0, 0.3]), [0, -0.3]);
 });

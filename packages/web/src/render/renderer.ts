@@ -3,7 +3,7 @@ import { PLAYER_COLORS, RESOURCE_COLORS, TERRAIN_COLORS } from '../theme.ts';
 import { getSprite, shade, type SpriteName } from './art.ts';
 import { boatShadow, boatShapes, type Shape } from './boat.ts';
 import { Camera, type Point } from './camera.ts';
-import { HOVER, houseFaces, houseDepth, lift, tint } from './house.ts';
+import { HOVER, houseFaces, houseDepth, lift, seen, tint } from './house.ts';
 import { illustrated } from '../visuals.ts';
 import { RESOURCE_EMOJI, resourceImage } from './icons.ts';
 import { animations } from '../motion.ts';
@@ -28,7 +28,7 @@ const RISE = 0.6;
 /** Less for houses and the raider, whose tops otherwise float well off the board. */
 const PIECE_RISE = 0.18;
 const PIECES: readonly SpriteName[] = ['settlement', 'city', 'raider'];
-/** Floating houses and roads are drawn this much taller than their height, to make up for looking from above. */
+/** Floating roads are drawn this much taller than their height, to make up for looking from above. */
 const TALL = 1.8;
 /** Milliseconds between the pictures of their movement. */
 const BOB_STEP = 33;
@@ -570,9 +570,11 @@ export class Renderer {
           l.beginPath();
           let scale = 0;
           face.points.forEach(([dx, dy, up], i) => {
-            const p = this.camera.stand(x, y, DEPTH.marker + houseDepth(floor + up, floor), [dx, dy, (floor + up) * TALL]);
-            scale = p.scale;
-            i ? l.lineTo(p.x, p.y) : l.moveTo(p.x, p.y);
+            const foot = this.camera.stand(x, y, DEPTH.marker + houseDepth(floor + up, floor), [0, 0, 0]);
+            const [right, down] = seen([dx, dy, floor + up]);
+            scale = foot.scale;
+            const px = foot.x + right * scale, py = foot.y + down * scale;
+            i ? l.lineTo(px, py) : l.moveTo(px, py);
           });
           l.closePath();
           l.fillStyle = tint(this.ghostColor, face.light);
