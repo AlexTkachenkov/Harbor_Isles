@@ -340,7 +340,8 @@ const GRASS_TOP = '#a8d46f', GRASS_BOTTOM = '#8cc05a';       // TERRAIN_COLORS.p
 const mix = (a, b, t) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - t) + parseInt(b.slice(i, i + 2), 16) * t).toString(16).padStart(2, '0')).join('');
 /** The colour of the ground at height `ly` in the tile (-1 back, +1 front). */
 const WOODS_TOP = '#4f8a4c', WOODS_BOTTOM = '#3c7040';       // TERRAIN_COLORS.forest in the production build (theme.ts)
-const groundColour = (name, ly) => { const t = Math.min(1, Math.max(0, (ly + 1) / 2)); return name === 'grass' ? mix(GRASS_TOP, GRASS_BOTTOM, t) : name === 'woods' ? mix(WOODS_TOP, WOODS_BOTTOM, t) : TERRAIN[name]; };
+const CLAY_TOP = '#d98a5b', CLAY_BOTTOM = '#bd6f45';         // TERRAIN_COLORS.claypit in theme.ts
+const groundColour = (name, ly) => { const t = Math.min(1, Math.max(0, (ly + 1) / 2)); return name === 'grass' ? mix(GRASS_TOP, GRASS_BOTTOM, t) : name === 'woods' ? mix(WOODS_TOP, WOODS_BOTTOM, t) : name === 'clay' ? mix(CLAY_TOP, CLAY_BOTTOM, t) : TERRAIN[name]; };
 /** A polygon cut to the band y0 <= y <= y1. */
 function clipBand(poly, y0, y1) {
   const cut = (pts, inside, cross) => pts.flatMap((p, i) => {
@@ -714,22 +715,28 @@ const PROPS = {
   woods(scene, on, opts = {}) {
     const C = [0.46, 0.34];                                             // the logged clearing
     const taken = [[C[0], C[1], 0.34]];
-    scene.polygon(ring(C[0], C[1], 0.3, 14), '#b08a5c');
-    scene.polygon(ring(C[0] - 0.04, C[1] + 0.02, 0.2, 12), '#a37d50');
+    if (opts.big) {
+      const mid = CLEARING.reduce((a, p) => [a[0] + p[0] / CLEARING.length, a[1] + p[1] / CLEARING.length], [0, 0]);
+      flat(scene, CLEARING, 0.002, '#b08a5c');
+      flat(scene, CLEARING.map(([x, y]) => [mid[0] + (x - mid[0]) * 0.68, mid[1] + (y - mid[1]) * 0.68]), 0.004, '#a37d50');
+    } else if (opts.earth) {                                               // bare earth, in its own groups so the tile slab can't cover it
+      flat(scene, ring(C[0], C[1], 0.3, 14), 0.002, '#b08a5c');
+      flat(scene, ring(C[0] - 0.04, C[1] + 0.02, 0.2, 12), 0.004, '#a37d50');
+    }
     for (const [dx, dy, r, h] of [[-0.12, -0.1, 0.06, 0.07], [0.1, -0.14, 0.05, 0.06], [0.2, 0.0, 0.07, 0.09], [-0.05, 0.08, 0.045, 0.05], [0.02, 0.2, 0.06, 0.07], [0.18, 0.17, 0.04, 0.05], [-0.22, -0.02, 0.05, 0.06]]) {
       on(C[0] + dx, C[1] + dy, () => cutStump(scene, C[0] + dx, C[1] + dy, r, h));
     }
-    on(C[0] + 0.02, C[1] + 0.2, () => axeInStump(scene, C[0] + 0.02, C[1] + 0.2, 0.07));
+    on(C[0] + 0.02, C[1] + 0.2, () => (opts.big ? stuckAxe : axeInStump)(scene, C[0] + 0.02, C[1] + 0.2, 0.07));
     for (const [dx, dy] of [[-0.05, -0.02], [0.08, 0.06], [-0.14, 0.05], [0.12, -0.08], [0.0, 0.12], [-0.08, -0.16], [0.22, -0.1]]) {
       on(C[0] + dx, C[1] + dy, () => box(scene, C[0] + dx, C[1] + dy, 0.012, 0.008, 0, 0.006, '#e6cfa0'));                  // wood chips
     }
     if (opts.pile) { taken.push([opts.pile.x, opts.pile.y, 0.2]); on(opts.pile.x, opts.pile.y, () => logPile(scene, opts.pile.x, opts.pile.y, opts.pile.ang)); }
-    scatter(22, 7, { gap: 0.2, margin: 0.1, avoid: taken }, (x, y, r, k) => { taken.push([x, y, 0.08]); on(x, y, () => berryBush(scene, x, y, 1.2 + 0.4 * r, k)); });
-    scatter(21, 30, { gap: 0.18, margin: 0.09, avoid: taken }, (x, y, r) => { taken.push([x, y, 0.05]); on(x, y, () => pine(scene, x, y, 0.6 + 0.35 * r)); });
+    scatter(22, 7, { gap: 0.2, margin: 0.1, avoid: taken }, (x, y, r, k) => { taken.push([x, y, 0.08]); if (!(opts.big && cleared(x, y))) on(x, y, () => berryBush(scene, x, y, 1.2 + 0.4 * r, k)); });
+    scatter(21, 30, { gap: 0.18, margin: 0.09, avoid: taken }, (x, y, r) => { taken.push([x, y, 0.05]); on(x, y, () => (opts.big && cleared(x, y) ? cutStump(scene, x, y, 0.045, 0.055) : pine(scene, x, y, 0.6 + 0.35 * r))); });
     scatter(23, 5, { gap: 0.16, margin: 0.1, avoid: taken }, (x, y, r) => { taken.push([x, y, 0.04]); on(x, y, () => cutStump(scene, x, y, 0.04 + 0.025 * r, 0.05 + 0.04 * r)); });   // lone stumps among the trees
     scatter(24, 1, { gap: 0.3, margin: 0.14, avoid: taken }, (x, y, r) => { taken.push([x, y, 0.13]); on(x, y, () => log(scene, x, y, r * 3)); });
-    scatter(25, 6, { gap: 0.12, margin: 0.08, avoid: taken }, (x, y) => on(x, y, () => mushroom(scene, x, y)));
-    scatter(26, 10, { gap: 0.12, margin: 0.06, avoid: taken }, (x, y, r, k) => on(x, y, () => grassClump(scene, x, y, k)));
+    scatter(25, 6, { gap: 0.12, margin: 0.08, avoid: taken }, (x, y) => (opts.big && cleared(x, y)) || on(x, y, () => mushroom(scene, x, y)));
+    scatter(26, 10, { gap: 0.12, margin: 0.06, avoid: taken }, (x, y, r, k) => (opts.big && cleared(x, y)) || on(x, y, () => grassClump(scene, x, y, k)));
   },
   clay(scene, on) {
     for (const [r, c] of [[0.34, '#c4764b'], [0.27, '#6b3a22'], [0.2, '#3f2214']]) scene.polygon(ring(0.4, -0.38, r, 18), c);   // the clay pit
@@ -774,9 +781,146 @@ const PROPS = {
   },
 };
 
+
+// ---------- clay tile options ----------
+/** Ground marks. They go in their own group, after the slab (the slab would paint over scene.polygon). Draw them before any prop. */
+function flat(scene, pts, z, colour) {
+  const c = pts.reduce((a, p) => [a[0] + p[0] / pts.length, a[1] + p[1] / pts.length], [0, 0]);
+  scene.see(1, () => scene.solid(pts.map(([x, y]) => [x, y, z]), [pts.map((_, i) => i)], colour, { inside: [c[0], c[1], -1], edge: 'rgba(0,0,0,.15)' }));
+}
+/** A stepped clay mound, the clay tile's answer to the pine. */
+function mound(scene, x, y, s, rot = 0) {
+  const tones = ['#9e4a2b', '#b25a35', '#c76c42'];
+  for (let k = 0; k < 3; k++) frustum(scene, x, y, (0.15 - 0.038 * k) * s, (0.115 - 0.038 * k) * s, 0.085 * k * s, 0.085 * s, 6, tones[k], rot);
+}
+/** Cut clay blocks stacked 4, 3, 2, 1, like the log pile. */
+function blockPile(scene, x, y, s) {
+  [4, 3, 2, 1].forEach((n, layer) => {
+    for (let i = 0; i < n; i++) box(scene, x + (i - (n - 1) / 2) * 0.095 * s, y, 0.044 * s, 0.07 * s, layer * 0.06 * s, (layer + 1) * 0.06 * s, (i + layer) % 2 ? '#a9472a' : '#c25a36');
+  });
+}
+function lumps(scene, on, seed, n, avoid) {
+  scatter(seed, n, { gap: 0.09, margin: 0.06, avoid }, (x, y, r) => on(x, y, () => lump(scene, x, y, 0.028 + 0.03 * r, 0.03 + 0.035 * r, r > 0.5 ? '#a85030' : '#d8865a')));
+}
+function mounds(scene, on, seed, n, avoid) {
+  const taken = [...avoid];
+  scatter(seed, n, { gap: 0.2, margin: 0.11, avoid: taken }, (x, y, r, k) => { taken.push([x, y, 0.09]); on(x, y, () => mound(scene, x, y, 0.75 + 0.45 * r, k)); });
+  return taken;
+}
+function track(scene, on, A, B) {
+  const ang = Math.atan2(B[1] - A[1], B[0] - A[0]), len = Math.hypot(B[0] - A[0], B[1] - A[1]);
+  for (let i = 0; i <= 6; i++) { const u = i / 6, x = A[0] + (B[0] - A[0]) * u, y = A[1] + (B[1] - A[1]) * u; rbox(scene, x, y, 0.012, 0.065, ang, 0, 0.014, '#5d3f28'); }
+  for (const o of [-0.038, 0.038]) rbox(scene, (A[0] + B[0]) / 2 - o * Math.sin(ang), (A[1] + B[1]) / 2 + o * Math.cos(ang), len / 2, 0.009, ang, 0.014, 0.03, '#3d3d3d');
+}
+function cart(scene, x, y, ang) {
+  rbox(scene, x, y, 0.075, 0.055, ang, 0.05, 0.14, '#6d5138');
+  rbox(scene, x, y, 0.08, 0.06, ang, 0.125, 0.145, '#4b4b4b');
+  for (const [u, v, r] of [[-0.03, 0, 0.04], [0.03, 0.01, 0.035], [0, -0.01, 0.045]]) cone(scene, x + u, y + v, r, 0.145, 0.05, 5, '#d8754a');
+}
+
+const CLAY = {
+  // A: a hill country of stepped mounds, with a mine in a clearing
+  mine(scene, on) {
+    const C = [0.3, 0.3];
+    flat(scene, ring(C[0], C[1], 0.36, 14), 0.002, '#9c5a3a');
+    mounds(scene, on, 41, 30, [[C[0], C[1], 0.36], [0.22, -0.08, 0.3], [-0.12, 0.56, 0.24], [0.4, 0.6, 0.16]]);
+    on(0.22, -0.1, () => {                                      // the big hill the mine goes into
+      for (const [r0, r1, z, h, c] of [[0.3, 0.26, 0, 0.14, '#9e4a2b'], [0.23, 0.18, 0.14, 0.11, '#b25a35'], [0.15, 0.08, 0.25, 0.09, '#c76c42']]) frustum(scene, 0.22, -0.1, r0, r1, z, h, 8, c, Math.PI / 8);
+    });
+    on(0.25, 0.2, () => { box(scene, 0.25, 0.19, 0.085, 0.03, 0, 0.17, '#241610'); for (const u of [-0.11, 0.11]) box(scene, 0.25 + u, 0.2, 0.025, 0.035, 0, 0.19, '#7a5230'); box(scene, 0.25, 0.2, 0.15, 0.04, 0.19, 0.24, '#8a5e38'); });
+    track(scene, on, [0.25, 0.27], [0.37, 0.66]);
+    on(0.33, 0.52, () => cart(scene, 0.33, 0.52, 1.27));
+    on(-0.12, 0.56, () => blockPile(scene, -0.12, 0.56, 1.1));
+    lumps(scene, on, 42, 20, [[0.22, -0.1, 0.32], [0.31, 0.45, 0.2], [-0.12, 0.56, 0.22]]);
+  },
+  // B: a stepped quarry wall across the back, work yard and a wet pit in front
+  quarry(scene, on) {
+    const benches = [
+      [[-0.866, -0.5], [0, -1], [0.866, -0.5], [0.866, -0.12], [0.45, 0.02], [0.05, -0.12], [-0.4, 0.04], [-0.866, -0.08]],
+      [[-0.866, -0.5], [0, -1], [0.866, -0.5], [0.6, -0.34], [0.2, -0.38], [-0.2, -0.26], [-0.62, -0.32]],
+      [[-0.6, -0.65], [0, -1], [0.6, -0.65], [0.3, -0.6], [-0.1, -0.56], [-0.35, -0.6]],
+    ];
+    flat(scene, ring(-0.36, 0.4, 0.29, 14), 0.002, '#a9603c');
+    flat(scene, ring(-0.36, 0.4, 0.22, 12), 0.004, '#6b3a22');
+    flat(scene, ring(-0.35, 0.41, 0.14, 12), 0.006, '#4f8fa6');          // rain water at the bottom
+    benches.forEach((f, i) => scene.see(1, () => scene.prism(f, i * 0.15, (i + 1) * 0.15, ['#a14c2d', '#b65d37', '#cb7045'][i])));
+    const ladder = (x, y, z0) => { for (const u of [-0.045, 0.045]) box(scene, x + u, y, 0.01, 0.01, z0, z0 + 0.2, '#7a5230'); for (let k = 1; k < 5; k++) box(scene, x, y, 0.045, 0.006, z0 + k * 0.038, z0 + k * 0.038 + 0.012, '#b88458'); };
+    ladder(0.22, -0.06, 0);
+    ladder(-0.22, -0.23, 0.15);
+    mound(scene, -0.3, -0.72, 0.9); mound(scene, 0.34, -0.7, 0.8, 1);
+    for (const [x, y, z, k] of [[0, -0.76, 0.45, 0], [-0.6, -0.42, 0.3, 1], [0.58, -0.45, 0.3, 2], [0.62, -0.18, 0.15, 3], [-0.56, -0.14, 0.15, 4]]) {
+      cutBlocks(scene, x, y, z, k);
+    }
+    windlass(scene, -0.36, 0.12);
+    on(0.34, 0.42, () => blockPile(scene, 0.34, 0.42, 1.2));
+    on(0.02, 0.68, () => blockPile(scene, 0.02, 0.68, 0.85));
+    on(0.04, 0.24, () => wheelbarrow(scene, 0.04, 0.24));
+    on(0.6, 0.14, () => mound(scene, 0.6, 0.14, 1, 2));
+    on(-0.62, 0.12, () => mound(scene, -0.62, 0.12, 0.8, 1));
+    on(0.6, 0.42, () => mound(scene, 0.6, 0.42, 0.7));
+    on(-0.14, 0.7, () => barrel(scene, -0.24, 0.72));
+    lumps(scene, on, 43, 16, [[-0.36, 0.4, 0.32], [0.34, 0.42, 0.24], [0.02, 0.68, 0.18], [0, -0.55, 0.6]]);
+  },
+  // C: a brickworks: a smoking kiln, drying rows, finished bricks, mounds around the rim
+  kiln(scene, on) {
+    const K = [0.02, -0.14];
+    flat(scene, ring(0.02, 0.18, 0.5, 16), 0.002, '#c98a62');            // the swept yard
+    mounds(scene, on, 44, 24, [[K[0], K[1], 0.42], [-0.28, 0.42, 0.34], [0.34, 0.42, 0.3], [0.05, 0.3, 0.3], [-0.1, 0.7, 0.22]]);
+    on(K[0], K[1], () => {
+      frustum(scene, K[0], K[1], 0.27, 0.26, 0, 0.16, 10, '#a8432a');
+      frustum(scene, K[0], K[1], 0.29, 0.29, 0.16, 0.035, 10, '#6e2c1c');
+      frustum(scene, K[0], K[1], 0.26, 0.19, 0.195, 0.1, 10, '#b94f30');
+      frustum(scene, K[0], K[1], 0.19, 0.08, 0.295, 0.08, 10, '#c75c38');
+      box(scene, K[0], K[1], 0.065, 0.065, 0.37, 0.56, '#8a3a26');
+      box(scene, K[0], K[1], 0.08, 0.08, 0.56, 0.6, '#5a2418');
+    });
+    on(K[0], K[1] + 0.3, () => { box(scene, K[0], K[1] + 0.275, 0.085, 0.015, 0, 0.14, '#2a120c'); box(scene, K[0], K[1] + 0.295, 0.05, 0.008, 0.005, 0.07, '#ff9d2e'); });
+    for (const y of [0.32, 0.43, 0.54]) for (let i = 0; i < 4; i++) { const x = -0.45 + i * 0.11; on(x, y, () => box(scene, x, y, 0.038, 0.026, 0, 0.045, i % 2 ? '#d98a5b' : '#c4643e')); }
+    on(0.34, 0.36, () => blockPile(scene, 0.34, 0.36, 1.05));
+    on(0.2, 0.62, () => blockPile(scene, 0.2, 0.62, 0.8));
+    on(0.52, 0.14, () => wheelbarrow(scene, 0.5, 0.14));
+    on(-0.1, 0.7, () => { for (const [dx, z] of [[0, 0], [0.075, 0], [0.037, 0.06]]) rbox(scene, -0.14 + dx, 0.7, 0.032, 0.09, 0, z, z + 0.058, '#7a5230'); });   // firewood
+    lumps(scene, on, 45, 14, [[K[0], K[1], 0.34], [-0.28, 0.43, 0.3], [0.34, 0.4, 0.26], [0.2, 0.62, 0.16]]);
+    scene.see(0.6, () => {
+      for (let i = 0; i < 4; i++) {
+        const u = (scene.t * 0.18 + i / 4) % 1;
+        cone(scene, K[0] + 0.14 * u, K[1], 0.04 + 0.05 * u, 0.62 + 0.34 * u, 0.07 + 0.03 * u, 6, '#efeae2', i);
+      }
+    });
+  },
+};
+function cutBlocks(scene, x, y, z, k) {
+  box(scene, x - 0.05, y, 0.045, 0.04, z, z + 0.065, '#cf7448');
+  box(scene, x + 0.05, y + 0.01, 0.045, 0.04, z, z + 0.065, k % 2 ? '#a9472a' : '#d8855a');
+  box(scene, x, y, 0.045, 0.04, z + 0.065, z + 0.125, '#bd5c38');
+}
+
+
+/** The bigger clearing: an uneven patch that runs out to the right edge and the front right edge of the tile. */
+const CLEARING = [[0.1, 0.2], [0.24, 0.06], [0.44, 0.04], [0.56, -0.08], [0.74, -0.06], [0.866, -0.14], [0.866, 0.5],
+  [0.3, 0.827], [0.2, 0.68], [0.22, 0.52], [0.08, 0.4]];
+const cleared = (x, y) => CLEARING.reduce((inside, [ax, ay], i) => {
+  const [bx, by] = CLEARING[(i + 1) % CLEARING.length];
+  return (ay > y) !== (by > y) && x < ax + (y - ay) / (by - ay) * (bx - ax) ? !inside : inside;
+}, false);
+/** An axe whose blade is sunk into the top of a stump (height h) at x, y; the handle leans out to the left. */
+function stuckAxe(scene, x, y, h) {
+  const k = 0.55;                                                     // size of the axe
+  const d = [-0.6, 0.8], e = [-0.8, -0.6];                        // [x, z]: along the handle, and down the head
+  const eye = [x + 0.09 * k, h + 0.07 * k];
+  const slab = (quad, half, colour) => {                              // a shape in the x-z plane, given some thickness
+    const pts = [...quad.map(([u, z]) => [u, y - half * k, z]), ...quad.map(([u, z]) => [u, y + half * k, z])];
+    scene.solid(pts, [[0, 1, 2, 3], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]], colour);
+  };
+  const at = (a, b) => [eye[0] + (d[0] * a + e[0] * b) * k, eye[1] + (d[1] * a + e[1] * b) * k];
+  box(scene, x, y, 0.05 * k, 0.006 * k, h + 0.007, h + 0.011, '#4a2f1a');      // the cut in the wood
+  slab([at(0.026, -0.028), at(-0.026, -0.028), [x + 0.036 * k, h + 0.008], [x - 0.03 * k, h + 0.008]], 0.016, '#8b93a1');
+  slab([at(-0.028, -0.012), at(0.23, -0.012), at(0.23, 0.012), at(-0.028, 0.012)], 0.012, '#c08a52');
+}
+
 const board = (GRID, opts = {}) => (scene) => {
   for (const [name, x, y] of GRID) {
-    if (name === 'grass') gradientTile(scene, x, y, GRASS_TOP, GRASS_BOTTOM); else if (name === 'woods') gradientTile(scene, x, y, WOODS_TOP, WOODS_BOTTOM); else scene.tile(x, y, TERRAIN[name]);
+    if (name === 'grass') gradientTile(scene, x, y, GRASS_TOP, GRASS_BOTTOM); else if (name === 'woods') gradientTile(scene, x, y, WOODS_TOP, WOODS_BOTTOM); else if (name === 'clay') gradientTile(scene, x, y, CLAY_TOP, CLAY_BOTTOM); else scene.tile(x, y, TERRAIN[name]);
   }
   /** A copy of the scene whose solids are drawn relative to a tile's middle and lifted by `lift()`. */
   const local = (x, y, lift) => {
@@ -792,8 +936,8 @@ const board = (GRID, opts = {}) => (scene) => {
     for (const [name, x, y] of GRID) {
       let lift = 0;
       const sub = local(x, y, () => lift);
-      scene.prism([0, 1, 2, 3, 4, 5].map((i) => hexCorner(x, y, i)), -0.14, 0, (name === 'grass' ? vivid(tint(groundColour(name, 0.9), 1.04), 1.25) : tint(groundColour(name, 0.3), name === 'woods' ? 0.85 : 0.7)), { edge: 'rgba(0,0,0,.18)' });
-      for (const k of LAND[name].hills) {
+      scene.prism([0, 1, 2, 3, 4, 5].map((i) => hexCorner(x, y, i)), -0.14, 0, (name === 'grass' ? vivid(tint(groundColour(name, 0.9), 1.04), 1.25) : tint(groundColour(name, 0.3), name === 'woods' || name === 'clay' ? 0.85 : 0.7)), { edge: 'rgba(0,0,0,.18)' });
+      for (const k of (name === 'clay' ? [] : LAND[name].hills)) {
         lift = k.z0 || 0;
         frustum(sub, k.x, k.y, k.r0, k.r1, 0, k.h, 6, (name === 'grass' ? vivid(tint(groundColour(name, k.y), 1.05 + 0.04 * (k.z0 ? 1 : 0)), 1.25) : tint(groundColour(name, k.y), 0.9 + 0.1 * (k.z0 ? 1 : 0))));
       }
@@ -803,23 +947,26 @@ const board = (GRID, opts = {}) => (scene) => {
   for (const [name, x, y] of GRID) {
     let lift = 0;
     const sub = local(x, y, () => lift);
-    PROPS[name](sub, (px, py, draw) => { lift = LAND[name].ground(px, py); draw(); lift = 0; }, opts);
+    (name === 'clay' ? CLAY[opts.kind] : PROPS[name])(sub, (px, py, draw) => { lift = name === 'clay' ? 0 : LAND[name].ground(px, py); draw(); lift = 0; }, opts);
   }
 };
 
 const FAR = [0, -4.1], MIDDLE = [0, 0], NEAR = [0, 4.38];   // board spots: y where the camera looks down at 46, 56 and 70 degrees
-const woods = board([['woods', 0, 0]], { pile: { x: 0.12, y: 0.56, ang: 1.25 } });
+const clay = (kind) => board([['clay', 0, 0]], { kind });
+const woodland = board([['woods', 0, 0]], { pile: { x: 0.12, y: 0.56, ang: 1.25 }, earth: true, big: true });
+// The centres of the back, middle and front rows of tiles (rows are 1.5 apart; the board has five).
+const BACK_ROW = [0, -3], FRONT_ROW = [0, 3];
 stereoAB({
   title: 'Woodland tile through the game camera',
-  units: 2.55,
-  aspect: 1.12,
+  units: 2.45,
+  aspect: 1.1,
   middle: [0.5, 0.53],
   depth: { floor: 0.45, above: 0.4 },
-  note: 'One woodland tile (pines, berry bushes, logged clearing with stumps and an axe, log pile), drawn through the game\'s board camera at three spots on the board. The floor is the in-game forest colour. The middle is filled, as on the approved grassland: the number token sits on top in the game.',
+  note: 'One woodland tile (pines, berry bushes, a logged clearing that reaches the tile edge, stumps with a stuck axe, log pile), drawn through the game\'s board camera from the back, middle and front rows of tiles. The floor is the in-game forest colour.',
   variants: [
-    { id: 'A', name: 'Far edge of the board', at: FAR, draw: woods },
-    { id: 'B', name: 'Middle of the board', at: MIDDLE, draw: woods },
-    { id: 'C', name: 'Near edge of the board', at: NEAR, draw: woods },
+    { id: 'A', name: 'Back row of tiles', at: BACK_ROW, draw: woodland },
+    { id: 'B', name: 'Middle row', at: MIDDLE, draw: woodland },
+    { id: 'C', name: 'Front row of tiles', at: FRONT_ROW, draw: woodland },
   ],
 });
 </script>
