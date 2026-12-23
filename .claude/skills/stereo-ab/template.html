@@ -141,7 +141,7 @@ function stereoAB(options) {
         this.solid(points, sides, colour, opts);
       },
       /** A gabled house standing at height z, turned a little. */
-      house(x, y, { z = 0, colour = '#d2452f', roof = '#9a3423', turn = 0.6, long = 0.19, wide = 0.14, wall = 0.19, ridge = 0.36 } = {}) {
+      house(x, y, { z = 0, colour = '#d2452f', roof = '#9a3423', turn = 0.6, long = 0.19, wide = 0.14, wall = 0.19, ridge = 0.27 } = {}) {
         const at = (u, v, up) => [x + u * Math.cos(turn) - v * Math.sin(turn), y + u * Math.sin(turn) + v * Math.cos(turn), z + up];
         const points = [
           at(-long, -wide, 0), at(long, -wide, 0), at(long, wide, 0), at(-long, wide, 0),

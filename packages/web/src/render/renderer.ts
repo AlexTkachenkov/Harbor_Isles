@@ -442,7 +442,7 @@ export class Renderer {
     for (const { id } of [...picked, ...open]) {
       const e = board.edges[id]!;
       const a = board.vertices[e.a]!, b = board.vertices[e.b]!;
-      const on = (k: number) => this.camera.project(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, 0, DEPTH.trail);
+      const on = (k: number) => this.camera.project(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, 0, DEPTH.tile);
       const p = on(0.16), q = on(0.84);
       c.lineWidth = p.scale * 0.1;
       c.beginPath();
@@ -512,10 +512,11 @@ export class Renderer {
     const c = this.ctx;
     const floor = still() ? lift(0) : lift(this.step * BOB_STEP);
     // On the ground: a shadow that shrinks as the house rises, and a ring around the spot.
-    const shadow = 0.22 * (1 - (floor - lift(0)) * 3);
+    const shadow = 0.2 * (1 - (floor - lift(0)) * 2);
     for (const { x, y } of at) {
-      this.disc(x, y, shadow, 'rgba(0,0,0,.25)', 0, DEPTH.marker);
-      this.path(circle(x, y, 0.25), 0, DEPTH.marker);
+      // Both lie on the board, so in stereo they are no nearer than the tiles.
+      this.disc(x, y, shadow, 'rgba(0,0,0,.25)', 0, DEPTH.tile);
+      this.path(circle(x, y, 0.25), 0, DEPTH.tile);
       c.strokeStyle = 'rgba(255,255,255,.9)';
       c.lineWidth = 1.5;
       c.stroke();
@@ -528,7 +529,7 @@ export class Renderer {
           l.beginPath();
           let scale = 0;
           face.points.forEach(([dx, dy, up], i) => {
-            const p = this.aloft(x + dx, y + dy, floor + up, DEPTH.marker, floor);
+            const p = this.camera.stand(x, y, DEPTH.marker + houseDepth(floor + up, floor), [dx, dy, (floor + up) * TALL]);
             scale = p.scale;
             i ? l.lineTo(p.x, p.y) : l.moveTo(p.x, p.y);
           });

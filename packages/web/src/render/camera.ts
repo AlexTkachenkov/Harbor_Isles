@@ -110,6 +110,17 @@ export class Camera {
   }
 
   /**
+   * A point of something standing at a place on the map, `dx` and `dy` board units from it and `height`
+   * above it, in parallel projection: the same shape and size wherever it stands, seen at the angle of
+   * the middle of the board. `z` is how far this point stands out in stereo.
+   */
+  stand(x: number, y: number, z: number, [dx, dy, height]: [number, number, number]): Point {
+    const at = this.project(x, y, 0, z);
+    const scale = (this.zoom * this.f) / DISTANCE;
+    return { x: at.x + dx * scale, y: at.y + (dy * COS - height * SIN) * scale, scale };
+  }
+
+  /**
    * For the stereo pointer: how much further right the ground at this screen height appears in the
    * other copy. `z` is how far that ground stands out.
    */
