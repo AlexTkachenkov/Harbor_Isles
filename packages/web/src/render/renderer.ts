@@ -40,8 +40,28 @@ export class Renderer {
     this.canvas.width = Math.round(this.width * ratio);
     this.canvas.height = Math.round(this.height * ratio);
     this.ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-    this.camera.fit(this.width, this.height, this.seaOutline());
+    this.fit();
     this.redraw();
+  }
+
+  /** Fit everything that is drawn: the sea, and each harbor's mast, shadow and label beyond it. */
+  private fit() {
+    const points: [number, number, number?][] = this.seaOutline();
+    for (const harbor of this.state?.board.harbors ?? []) {
+      const [x, y] = this.harborSpot(harbor.edge);
+      points.push([x, y, 0.75], [x - 0.65, y + 0.55], [x + 0.65, y + 0.55]);
+    }
+    this.camera.fit(this.width, this.height, points);
+  }
+
+  /** Where a harbor's boat stands: out to sea from its coast edge. */
+  private harborSpot(edge: number): [number, number] {
+    const board = this.state!.board;
+    const e = board.edges[edge]!;
+    const a = board.vertices[e.a]!, b = board.vertices[e.b]!;
+    const hex = board.hexes[e.hexes[0]!]!;
+    const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    return [mx + (mx - hex.x) * 0.85, my + (my - hex.y) * 0.85];
   }
 
   private seaOutline(): [number, number][] {
@@ -56,6 +76,7 @@ export class Renderer {
     this.highlights = highlights;
     this.ghost = ghost;
     this.ghostColor = PLAYER_COLORS[state.turn.player]!;
+    this.fit();
     this.redraw();
   }
 
@@ -204,9 +225,7 @@ export class Renderer {
     for (const harbor of board.harbors) {
       const e = board.edges[harbor.edge]!;
       const a = board.vertices[e.a]!, b = board.vertices[e.b]!;
-      const hex = board.hexes[e.hexes[0]!]!;
-      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-      const x = mx + (mx - hex.x) * 0.85, y = my + (my - hex.y) * 0.85;
+      const [x, y] = this.harborSpot(harbor.edge);
       for (const v of [a, b]) {
         const p = this.camera.project(v.x, v.y), q = this.camera.project(x, y);
         c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(q.x, q.y);
