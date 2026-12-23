@@ -7,14 +7,29 @@
 
 type Vec = [x: number, y: number, height: number];
 
-/** Half its length and half its width, the wall and ridge heights, and how far it is turned. */
+/** How big the house is and how it floats. Named one by one, so that settings can offer them later. */
+export interface Hover {
+  /** Scales the house, its roof, its shadow and its ring together. */
+  size: number;
+  /** The height its floor floats at, halfway through a bob. */
+  height: number;
+  /** How far it rises above and sinks below that height. */
+  travel: number;
+  /** Bobs in a second. */
+  speed: number;
+}
+
+export const HOVER: Hover = { size: 0.7, height: 0.2, travel: 0.077, speed: 0.4 };
+
+/** At size 1: half its length and width, and its wall and ridge heights. Then how far it is turned. */
 const HALF_LONG = 0.19, HALF_WIDE = 0.14, WALL = 0.19, RIDGE = 0.27, TURN = 0.6;
 /** Towards the viewer and towards the light, for hiding far faces and shading the rest. */
 const VIEW: Vec = [0, 1, 0.83];
 const LIGHT: Vec = [-0.6, 0.55, 0.58];
 
-/** How high it floats at this time in milliseconds: up and down once in two seconds. */
-export const lift = (time: number) => 0.2 + 0.11 * Math.sin((time / 1000) * Math.PI);
+/** How high it floats at this time in milliseconds. */
+export const lift = (time: number, { height, travel, speed }: Hover = HOVER) =>
+  height + travel * Math.sin((time / 1000) * speed * 2 * Math.PI);
 
 /**
  * How far out of the board a point at this height stands in stereo. Less than its true height, and
@@ -35,19 +50,20 @@ const minus = (a: Vec, b: Vec): Vec => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const middle = (points: Vec[]): Vec =>
   [0, 1, 2].map((i) => points.reduce((sum, p) => sum + p[i]!, 0) / points.length) as Vec;
 
-function faces(): Face[] {
+/** The faces that can be seen, the farthest first. */
+export function houseFaces(size = HOVER.size): Face[] {
   const at = (long: number, wide: number, height: number): Vec => [
     long * Math.cos(TURN) - wide * Math.sin(TURN), long * Math.sin(TURN) + wide * Math.cos(TURN), height,
   ];
-  const l = HALF_LONG, w = HALF_WIDE;
+  const l = HALF_LONG * size, w = HALF_WIDE * size, wall = WALL * size, ridge = RIDGE * size;
   const corners = [
     at(-l, -w, 0), at(l, -w, 0), at(l, w, 0), at(-l, w, 0),
-    at(-l, -w, WALL), at(l, -w, WALL), at(l, w, WALL), at(-l, w, WALL),
-    at(-l, 0, RIDGE), at(l, 0, RIDGE),
+    at(-l, -w, wall), at(l, -w, wall), at(l, w, wall), at(-l, w, wall),
+    at(-l, 0, ridge), at(l, 0, ridge),
   ];
   const walls = [[0, 1, 5, 4], [3, 2, 6, 7], [1, 2, 6, 9, 5], [0, 3, 7, 8, 4]];
   const roof = [[4, 5, 9, 8], [7, 6, 9, 8]];
-  const inside: Vec = [0, 0, 0.16];
+  const inside: Vec = [0, 0, 0.16 * size];
   return [...walls, ...roof].flatMap((ids, n) => {
     const points = ids.map((i) => corners[i]!);
     const u = minus(points[1]!, points[0]!), v = minus(points.at(-1)!, points[0]!);
@@ -59,9 +75,6 @@ function faces(): Face[] {
     return [{ points, light: lit * (n < walls.length ? 1 : 0.73), near: dot(centre, VIEW) }];
   }).sort((a, b) => a.near - b.near);
 }
-
-/** The faces that can be seen, the farthest first. */
-export const HOUSE: readonly Face[] = faces();
 
 /** A '#rrggbb' colour made darker or lighter. */
 export function tint(hex: string, by: number): string {

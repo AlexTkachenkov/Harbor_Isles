@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Camera } from '../src/render/camera.ts';
-import { HOUSE, houseDepth, lift, tint } from '../src/render/house.ts';
+import { HOVER, houseDepth, houseFaces, lift, tint } from '../src/render/house.ts';
 
 test('the floating house shows its near faces and bobs a little', () => {
-  assert.ok(HOUSE.length >= 3 && HOUSE.length < 6, 'far faces are left out');
-  for (const time of [0, 500, 1000, 1500]) assert.ok(lift(time) >= 0.09 - 1e-9 && lift(time) <= 0.31 + 1e-9);
-  assert.ok(Math.abs(lift(0) - lift(2000)) < 1e-9);
+  const faces = houseFaces();
+  assert.ok(faces.length >= 3 && faces.length < 6, 'far faces are left out');
+  for (const time of [0, 500, 1000, 1500]) assert.ok(lift(time) >= 0.123 - 1e-9 && lift(time) <= 0.277 + 1e-9);
+  assert.ok(Math.abs(lift(0) - lift(2500)) < 1e-9);
 });
 
 test('in stereo the roof of the floating house pops far less than its height', () => {
@@ -26,4 +27,12 @@ test('a standing thing looks the same wherever on the map it stands', () => {
   };
   const near = shape(3, 3.5), far = shape(-3, -3.5);
   for (const i of [0, 1]) assert.ok(Math.abs(near[i]! - far[i]!) < 1e-9);
+});
+
+test('the size, travel and speed of the floating house are settings', () => {
+  const tallest = (size: number) => Math.max(...houseFaces(size).flatMap((face) => face.points.map((p) => p[2])));
+  assert.ok(Math.abs(tallest(1.4) - 2 * tallest(0.7)) < 1e-9);
+  const hover = { ...HOVER, height: 1, travel: 0.5, speed: 1 };
+  assert.ok(Math.abs(lift(250, hover) - 1.5) < 1e-9);
+  assert.ok(Math.abs(lift(750, hover) - 0.5) < 1e-9);
 });

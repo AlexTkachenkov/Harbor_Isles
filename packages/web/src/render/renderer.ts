@@ -2,7 +2,7 @@ import { RESOURCES, type GameState, type HarborType } from '../../../engine/src/
 import { PLAYER_COLORS, RESOURCE_COLORS, TERRAIN_COLORS } from '../theme.ts';
 import { getSprite, shade, type SpriteName } from './art.ts';
 import { Camera, type Point } from './camera.ts';
-import { HOUSE, houseDepth, lift, tint } from './house.ts';
+import { HOVER, houseFaces, houseDepth, lift, tint } from './house.ts';
 import { illustrated } from '../visuals.ts';
 import { RESOURCE_EMOJI, resourceImage } from './icons.ts';
 import { animations } from '../motion.ts';
@@ -512,13 +512,15 @@ export class Renderer {
 
   private houses(at: { x: number; y: number }[]) {
     const c = this.ctx;
-    const floor = still() ? lift(0) : lift(this.step * BOB_STEP);
+    const floor = lift(still() ? 0 : this.step * BOB_STEP, HOVER);
+    const { size, height } = HOVER;
+    const faces = houseFaces(size);
     // On the ground: a shadow that shrinks as the house rises, and a ring around the spot.
-    const shadow = 0.2 * (1 - (floor - lift(0)) * 2);
+    const shadow = 0.2 * size * (1 - (floor - height) * 2);
     for (const { x, y } of at) {
       // Both lie on the board, so in stereo they are no nearer than the tiles.
       this.disc(x, y, shadow, 'rgba(0,0,0,.25)', 0, DEPTH.tile);
-      this.path(circle(x, y, 0.25), 0, DEPTH.tile);
+      this.path(circle(x, y, 0.25 * size), 0, DEPTH.tile);
       c.strokeStyle = 'rgba(255,255,255,.9)';
       c.lineWidth = 1.5;
       c.stroke();
@@ -527,7 +529,7 @@ export class Renderer {
       l.lineJoin = 'round';
       l.strokeStyle = '#fff';
       for (const { x, y } of [...at].sort((a, b) => a.y - b.y)) {
-        for (const face of HOUSE) {
+        for (const face of faces) {
           l.beginPath();
           let scale = 0;
           face.points.forEach(([dx, dy, up], i) => {
@@ -538,7 +540,7 @@ export class Renderer {
           l.closePath();
           l.fillStyle = tint(this.ghostColor, face.light);
           l.fill();
-          l.lineWidth = Math.max(0.6, scale * 0.017);
+          l.lineWidth = Math.max(0.5, scale * 0.017 * size);
           l.stroke();
         }
       }
