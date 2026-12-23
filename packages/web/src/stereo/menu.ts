@@ -6,7 +6,9 @@
 import { DIFFICULTIES, type Difficulty } from '../../../ai/src/index.ts';
 import { t } from '../i18n/index.ts';
 import { logoSvg } from '../render/logo.ts';
+import { animations, setAnimations } from '../motion.ts';
 import { COLOR_CHOICES } from '../theme.ts';
+import { setVisuals, visuals } from '../visuals.ts';
 import { attachPointer, type AttachedPointer } from './pointer.ts';
 
 export interface Choices {
@@ -44,6 +46,8 @@ export function createMenu(root: HTMLElement, choices: Choices, actions: MenuAct
   const view = root.querySelector<HTMLElement>('.stereo-view')!;
   const eyes = [...root.querySelectorAll<HTMLElement>('.eye')];
   let resumable = false;
+  /** The settings take the place of the game's setup until "Back". */
+  let settings = false;
   let cross = false;
   let pointer: AttachedPointer | null = null;
   let size = SIZE.usual;
@@ -58,9 +62,16 @@ export function createMenu(root: HTMLElement, choices: Choices, actions: MenuAct
       `<button class="z ${on ? 'on' : ''} ${extra}" data-id="${id}"${tab}${on === null ? '' : ` aria-pressed="${on}"`} style="${style}"><span class="z">${text}</span></button>`;
     const fields = Array.from({ length: choices.solo ? 1 : choices.players }, (_, i) =>
       `<input class="z" data-id="name${i}"${tab} maxlength="14" autocomplete="off" spellcheck="false" style="--c:${COLOR_CHOICES[choices.solo ? choices.color : i]}" aria-label="${t('stereo.name', { n: i + 1 })}" value="${esc(choices.names[i] ?? '')}">`).join('');
-    return `
-      <i class="focus-dot"></i>
-      <div class="stereo-logo">${logoSvg(t('app.title'), way * LOGO_SHIFT)}</div>
+    const caption = (text: string) => `<div class="line"><span class="z caption">${text}</span></div>`;
+    const options = `
+      <div class="opts">
+        ${caption(t('settings.graphics'))}
+        <div class="pair">${(['simple', 'illustrated'] as const).map((v) => button(`look-${v}`, t(`settings.${v}`), visuals() === v)).join('')}</div>
+        ${caption(t('settings.animations'))}
+        <div class="pair">${button('motion-on', t('settings.on'), animations())}${button('motion-off', t('settings.off'), !animations())}</div>
+        <div class="line">${button('back', t('settings.back'))}</div>
+      </div>`;
+    const setup = `
       <div class="opts">
         <div class="pair">${button('modeAi', t('setup.mode.ai'), choices.solo)}${button('modeShared', t('setup.mode.shared'), !choices.solo)}</div>
         <div class="line"><span class="z caption">${t('setup.players')}</span>${[2, 3, 4].map((n) => button(`players${n}`, String(n), choices.players === n)).join('')}</div>
@@ -71,7 +82,12 @@ export function createMenu(root: HTMLElement, choices: Choices, actions: MenuAct
              <div class="line">${DIFFICULTIES.map((d) => button(`level-${d}`, t(`setup.${d}`), choices.level === d)).join('')}</div>`
           : `<div class="line">${button('hide', t(choices.hide ? 'stereo.hideOn' : 'stereo.hideOff'), choices.hide)}</div>`}
         <div class="line">${button('start', t('setup.start'), null, 'primary')}${resumable ? button('resume', t('stereo.resume')) : ''}</div>
-      </div>
+        <div class="line">${button('settings', t('settings.title'))}</div>
+      </div>`;
+    return `
+      <i class="focus-dot"></i>
+      <div class="stereo-logo">${logoSvg(t('app.title'), way * LOGO_SHIFT)}</div>
+      ${settings ? options : setup}
       <i class="pointer" hidden></i>`;
   }
 
@@ -97,7 +113,10 @@ export function createMenu(root: HTMLElement, choices: Choices, actions: MenuAct
   function press(id: string) {
     if (id === 'start') return actions.start();
     if (id === 'resume') return actions.resume();
-    if (id === 'modeAi') choices.solo = true;
+    if (id === 'settings' || id === 'back') settings = id === 'settings';
+    else if (id.startsWith('look-')) setVisuals(id === 'look-simple' ? 'simple' : 'illustrated');
+    else if (id.startsWith('motion-')) setAnimations(id === 'motion-on');
+    else if (id === 'modeAi') choices.solo = true;
     else if (id === 'modeShared') choices.solo = false;
     else if (id === 'hide') choices.hide = !choices.hide;
     else if (id.startsWith('players')) choices.players = Number(id.slice(7));
@@ -160,6 +179,7 @@ export function createMenu(root: HTMLElement, choices: Choices, actions: MenuAct
     /** Call each time the menu comes on screen. */
     show(canResume: boolean) {
       resumable = canResume;
+      settings = false;
       pointer?.hide();
       render();
     },

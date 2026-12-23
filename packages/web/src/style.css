@@ -57,6 +57,7 @@ button.on { outline: 3px solid var(--accent); outline-offset: -1px; }
 .sheet { background: var(--panel); border-radius: 16px; padding: 16px; width: min(460px, 100% - 16px); max-height: 82dvh; overflow: auto; display: flex; flex-direction: column; gap: 10px; margin-bottom: 8px; box-shadow: 0 12px 40px rgba(0,0,0,.3); }
 .sheet h2 { font-size: 18px; text-align: center; }
 .sheet h3 { font-size: 13px; color: var(--muted); }
+.still .banner, .still .roll { animation: none; }
 .row { display: flex; flex-wrap: wrap; gap: 6px; }
 .row > button { flex: 1; }
 .picker-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }

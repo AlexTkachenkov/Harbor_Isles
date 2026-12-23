@@ -1,10 +1,11 @@
 /** The on-screen side of effects: flying tokens, banners, dice, shakes. */
 import { longestTrail, type GameState } from '../../engine/src/index.ts';
 import type { Anchor, Stage } from './effects.ts';
+import { animations } from './motion.ts';
 import type { Renderer } from './render/renderer.ts';
 import { PLAYER_COLORS } from './theme.ts';
 
-const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const reduced = () => !animations();
 
 /** For the stereo pair: each copy looks up its own chips, and both draw the same "random" effects. */
 export interface StageOptions { root?: ParentNode; random?: () => number }
@@ -83,6 +84,7 @@ export function createStage(
       if (longestTrail(s, player)) renderer.glowEdges(s.trails.flatMap((o, i) => (o === player ? [i] : [])), PLAYER_COLORS[player]!);
     },
     shake(player) {
+      if (reduced()) return;
       requestAnimationFrame(() =>
         root.querySelector(`[data-player="${player}"]`)?.animate(
           [0, -6, 6, -4, 4, 0].map((x) => ({ transform: `translateX(${x}px)` })), { duration: 420 }));

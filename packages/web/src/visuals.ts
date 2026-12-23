@@ -13,7 +13,8 @@ export const illustrated = () => current === 'illustrated';
 /** For this page only: a second phone follows the first one without changing its own choice. */
 export function showVisuals(next: Visuals) { current = next === 'simple' ? 'simple' : 'illustrated'; }
 /** The player's choice, kept on this device. */
-export function toggleVisuals() {
-  showVisuals(illustrated() ? 'simple' : 'illustrated');
+export function setVisuals(next: Visuals) {
+  showVisuals(next);
   try { localStorage.setItem(KEY, current); } catch { /* private browsing */ }
 }
+export const toggleVisuals = () => setVisuals(illustrated() ? 'simple' : 'illustrated');
