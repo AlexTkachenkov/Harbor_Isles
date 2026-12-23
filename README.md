@@ -46,7 +46,7 @@ B1 from `mockups/boats-b.html` is in the game. Kept for later: A (sloop), C (lon
 | `packages/engine` | The rules. Pure TypeScript, no screen, no network. |
 | `packages/ai` | Computer opponents. They see only what a player sees; new difficulty ranks plug into `BOTS`. |
 | `packages/server` | Self-hosted referee for online play: join by code, hidden hands stay on the server. |
-| `packages/web` | The browser game. `src/effects.ts` maps every rule event to its animation and log line; `src/render/art.ts` holds the board art, `src/render/boat.ts` the 3D harbor boat, `src/render/settlement.ts` the 3D settlement, `art/icons` the resource icons; `src/i18n` the texts. `src/visuals.ts` is the switch between the simple and the illustrated look, and `src/render/paving.ts` holds the brick roads and the settings of the wave they float on while being chosen. |
+| `packages/web` | The browser game. `src/effects.ts` maps every rule event to its animation and log line; `src/render/art.ts` holds the board art, `src/render/boat.ts` the 3D harbor boat, `src/render/settlement.ts` the 3D settlement, `art/icons` the resource icons; `src/i18n` the texts. `src/visuals.ts` is the switch between the simple and the illustrated look, `src/appearance.ts` light or dark, `src/cursor.ts` the mouse pointer (dot or your mouse), `src/motion.ts` animations on or off, and `src/render/paving.ts` holds the brick roads and the settings of the wave they float on while being chosen. |
 | `docs/RULES.md` | The rules the engine follows. |
 
 ## Develop
@@ -55,7 +55,7 @@ Needs Node 22.18 or newer.
 
 ```sh
 npm install
-npm test            # engine tests
+npm test            # all tests (run with Node 24 if your Node cannot run .ts files directly)
 npm run typecheck
 npm run build       # one self-contained page: packages/web/dist/index.html
 ```
@@ -68,7 +68,7 @@ cd Harbor_Isles
 docker compose up -d --build
 ```
 
-Open `http://<machine>:8787`. Players only need a browser. "Create new online game" gives a 6-character code;
+Open `http://<machine>:8787`. Players only need a browser. (This serves the regular page; the stereo page below is on GitHub Pages.) "Create new online game" gives a 6-character code;
 others open the same address, type it in the code box and press "Join game". "Same screen" plays on one device.
 
 To update: `git pull && docker compose up -d --build`. If you are root and git reports "dubious ownership",
@@ -84,22 +84,40 @@ harbor.example.com {
 
 If Caddy itself runs in Docker, put both on one network and use `reverse_proxy harbor-isles:8787`.
 
+A seat's token travels in a request header, never in the address, so it stays out of access logs.
+
 One visitor (by network address) can keep 5 games at most; a sixth replaces their oldest unused one, or is
 refused if all are in use. A lobby nobody starts is dropped after an hour. The game has no password.
 
 Without Docker: `npm ci && npm run build && npm start`.
 
+## Settings
+
+The regular page and the stereo page have the same menu, buttons and wording (only the layout differs), and the
+same Settings screen, in the main menu and in the game's menu. Each choice is kept on the device:
+
+| Setting | Choices |
+|---|---|
+| Graphics | Simple, Illustrated |
+| Animations | On, Off (starts from the device's "reduce motion") |
+| Appearance | Auto (follows the device), Light, Dark: the page, its controls, the stereo ground and the board's sea |
+| Mouse pointer | Dot, Your mouse. On the stereo page the pointer is drawn once per eye: a white dot, or an arrow. On the regular page "Your mouse" is the normal cursor (the default) and "Dot" hides it and draws the dot. Each page keeps its own choice |
+
 ## Stereogram edition
 
 `/stereo/` under the same address (locally `packages/web/dist/stereo/index.html`) has the menu and the game
-in side-by-side 3D: look through the screen until the two dots become three. Games there run on this device
-only, with their own saved game.
+in side-by-side 3D: look through the screen until the two dots become three. Games on this device have their
+own saved game. Online play is on the main screen, above the local setup: a nickname and a code box, with
+"Create new online game" (empty code) or "Join game". The lobby, the game and the menu over a running game
+are drawn in both eyes. `/stereo/?join=CODE` fills in the code box. It uses the same rooms as the regular
+page, so players on either page can share a game. Online play there needs Firebase (see below): the self-hosted
+server serves only the regular page.
 
 ## GitHub Pages
 
 `.github/workflows/pages.yml` tests, builds and publishes the game on every push to `main`. Turn it on once in
-the repository under Settings > Pages > Source: GitHub Actions. Pages is static, so only pass-and-play and
-solo play are offered there.
+the repository under Settings > Pages > Source: GitHub Actions. Pages is static, so online play there goes
+through Firebase (see below) instead of a game server.
 
 ## Session options
 
