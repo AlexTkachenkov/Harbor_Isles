@@ -51,7 +51,8 @@ export function makeServer(rooms: Rooms, page: () => string) {
       if (resource !== 'rooms') return json(res, 404, { error: 'notFound' });
 
       if (req.method === 'GET' && code && verb === 'events') {
-        const token = url.searchParams.get('token');
+        // The token is a credential: it travels in a header, never in the URL (which ends up in logs).
+        const token = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1] ?? null;
         rooms.snapshot(code, token); // fail before the stream opens
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
         const write = (text: string) => {
