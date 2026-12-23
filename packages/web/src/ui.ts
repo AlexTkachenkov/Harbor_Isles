@@ -31,7 +31,8 @@ type Counts = Record<Resource, number>;
 /** What a screen has open and picked, beyond what the game says. A second phone on the seat copies it. */
 export interface Shared {
   visuals: Visuals;
-  animations: boolean;
+  /** Missing from a first phone still on an older page. */
+  animations?: boolean;
   mode: Mode; dialog: Dialog; ghost: Spot | null; tab: 'bank' | 'players';
   give: Counts; want: Counts; bankGive: Resource | null; counterFor: number | null; seenSeat: number | null;
   log: string[];
@@ -76,7 +77,7 @@ export class GameUI {
   /** Show what another screen on this seat is showing. */
   adopt(shared: Shared) {
     showVisuals(shared.visuals);
-    if (typeof shared.animations === 'boolean') showAnimations(shared.animations);
+    if (shared.animations !== undefined) showAnimations(shared.animations);
     this.mode = shared.mode;
     this.dialog = shared.dialog;
     this.ghost = shared.ghost;
