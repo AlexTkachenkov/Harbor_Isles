@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import type { Stage } from '../src/effects.ts';
 import { Camera } from '../src/render/camera.ts';
 import { seeded, twin } from '../src/stereo/pair.ts';
+import { EDGE, flatX, rounded } from '../src/stereo/rounded.ts';
 
 const fitted = (eye: number) => {
   const camera = new Camera(eye);
@@ -52,6 +53,25 @@ test('zoom enlarges the board about its middle, stops at its edges and leaves de
   right.look(3, 40, 30);
   const a = left.project(1, 2, 0, 0.2), b = right.project(1, 2, 0, 0.2);
   assert.ok(Math.abs(left.apart(a.y, 0.2) - (b.x - a.x)) < 1e-9);
+});
+
+test('the rounded button is flat on top, curves near its edges and warps without folding over', () => {
+  for (const [width, height] of [[56, 26], [115, 26]] as const) {
+    const rise = rounded(width, height, EDGE);
+    for (const u of [0, 1]) assert.equal(rise(u, 0.5), 0);
+    for (const v of [0, 1]) assert.equal(rise(0.5, v), 0);
+    for (const x of [EDGE, width / 2, width - EDGE]) assert.equal(rise(x / width, 0.5), 1);
+    assert.ok(rise(EDGE / 2 / width, 0.5) < 1);
+    for (const shift of [4.5, -4.5]) {
+      let previous = -Infinity;
+      for (let x = 0; x <= width; x++) {
+        const from = flatX(rise, x, 0.5, width, shift);
+        assert.ok(from > previous, `folds over at ${x}`);
+        assert.ok(Math.abs(from + shift * rise(Math.min(1, Math.max(0, from / width)), 0.5) - x) < 0.1);
+        previous = from;
+      }
+    }
+  }
 });
 
 test('the two copies get the same effects and the same random numbers', () => {
