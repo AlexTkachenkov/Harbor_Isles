@@ -49,13 +49,7 @@
 /* Banners, dice and flying tokens pass over the board, nearer than anything on it. */
 #game.stereo #fx { --z: 12; }
 #game.stereo .pointer { z-index: 6; }
-/* Rounded buttons: a picture of the button over the button itself, which only takes presses. */
-#game.stereo #actions button.dressed { position: relative; background: transparent; border-color: transparent; color: transparent; box-shadow: 0 .25em .5em rgba(0, 0, 0, .25); outline: 0; }
-#game.stereo #actions button.dressed:focus-visible { outline: 2px solid var(--accent); }
-#game.stereo .face { position: absolute; max-width: none; pointer-events: none; }
 #game.stereo .stereo-bar { row-gap: 4px; }
-#game.stereo .designs { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px; }
-#game.stereo .stereo-bar .designs button { min-height: 28px; padding: 2px 7px; font-size: 12px; }
 /* Zoom: the buttons sit in the board's corner. A pinch is for the board, not the page. */
 #game.stereo { touch-action: pan-x pan-y; }
 #game.stereo .zoom { position: absolute; right: .4em; bottom: .3em; z-index: 2; display: flex; flex-direction: column-reverse; gap: .3em; transform: translateX(calc(10px * var(--way) * var(--k))); }

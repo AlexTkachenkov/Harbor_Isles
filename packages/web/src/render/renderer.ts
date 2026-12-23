@@ -23,9 +23,6 @@ const RISE = 0.6;
 const PIECE_RISE = 0.18;
 const PIECES: readonly SpriteName[] = ['settlement', 'city', 'raider'];
 
-/** How the markers on legal spots are built up in the stereo pair. */
-export type SpotStyle = 'current' | 'rounded' | 'trapezoid' | 'dish' | 'floating';
-
 export class Renderer {
   private ctx: CanvasRenderingContext2D;
   private camera: Camera;
@@ -39,9 +36,6 @@ export class Renderer {
   private raiderMove: { from: number; start: number } | null = null;
   private glow: { edges: number[]; start: number; color: string } | null = null;
   private frame = 0;
-  /** Only the stereo pair changes this; the flat board has no depth to shape. */
-  spotStyle: SpotStyle = 'current';
-
   /** `eye`: 0 draws the flat board, +0.5 or -0.5 one copy of a stereo pair (see camera.ts). */
   constructor(readonly canvas: HTMLCanvasElement, private eye = 0) {
     this.camera = new Camera(eye);
@@ -365,44 +359,9 @@ export class Renderer {
     if (busy) this.redraw();
   }
 
-  /**
-   * A legal spot. Apart from 'current', each style is a stack of rings whose depths trace its
-   * shape: in stereo the sideways step from ring to ring reads as height.
-   */
   private marker(x: number, y: number) {
-    const color = this.ghostColor;
-    const ring = (radius: number, z: number, fill: string, h = 0) => this.disc(x, y, radius, fill, h, z);
-    const base = DEPTH.tile, tall = 0.22;
-    switch (this.spotStyle) {
-      case 'rounded': // a dome, lit towards the top
-        for (let i = 0; i < 7; i++) {
-          const t = 1 - i / 7;
-          ring(0.2 * t, base + tall * (1 - t * t), shade(color, -0.25 + i * 0.16));
-        }
-        break;
-      case 'trapezoid': // sloped sides up to a flat top
-        for (let i = 0; i < 5; i++) ring(0.21 - i * 0.018, base + (tall * i) / 4, shade(color, -0.45 + i * 0.07));
-        ring(0.125, base + tall, '#ffffff');
-        ring(0.06, base + tall, color);
-        break;
-      case 'dish': // a socket sunk into the board
-        ring(0.21, base + 0.08, '#ffffff');
-        for (let i = 0; i < 5; i++) {
-          const t = 0.82 - i * 0.15;
-          ring(0.2 * t, base + 0.08 - tall * (1 - t * t), shade(color, -0.05 - i * 0.12));
-        }
-        break;
-      case 'floating': // a ring on the ground with a bead hovering over it
-        ring(0.2, base, 'rgba(255,255,255,.9)');
-        ring(0.14, base, shade(color, -0.3));
-        ring(0.1, base, 'rgba(255,255,255,.9)');
-        ring(0.11, base + tall + 0.08, color, 0.2);
-        ring(0.04, base + tall + 0.1, shade(color, 0.6), 0.22);
-        break;
-      default:
-        ring(0.19, DEPTH.marker, 'rgba(255,255,255,.85)');
-        ring(0.1, DEPTH.marker, color);
-    }
+    this.disc(x, y, 0.19, 'rgba(255,255,255,.85)', 0, DEPTH.marker);
+    this.disc(x, y, 0.1, this.ghostColor, 0, DEPTH.marker);
   }
 }
 
