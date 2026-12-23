@@ -1,0 +1,16 @@
+{
+  "name": "harbor-isles",
+  "version": "1.0.0",
+  "scripts": {
+    "test": "node --test \"packages/engine/test/*.test.ts\"",
+    "typecheck": "tsc -p .",
+    "build": "node packages/web/build.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2"
+  },
+  "private": true,
+  "type": "module"
+}
