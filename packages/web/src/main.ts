@@ -151,28 +151,33 @@ function addOnlineControls(backend: OnlineBackend) {
   box.className = 'online';
   box.innerHTML = `
     <input id="myName" maxlength="14" placeholder="${t('online.name')}">
-    <button id="create" class="primary">${t('online.create')}</button>
-    <div class="row"><input id="code" maxlength="6" placeholder="${t('online.code')}" value="${location.hash.slice(1).replace(/[^A-Za-z0-9]/g, '')}">
-    <button id="join">${t('online.join')}</button></div>
+    <input id="code" maxlength="6" placeholder="${t('online.code')}" autocapitalize="characters" autocomplete="off"
+      value="${location.hash.slice(1).replace(/[^A-Za-z0-9]/g, '')}">
+    <button id="enter" class="primary"></button>
     <small id="onlineError"></small><h3>${t('online.local')}</h3>`;
   document.querySelector('#menu .sheet p')!.after(box);
   const value = (id: string) => ($(id) as HTMLInputElement).value.trim();
-  const go = async (enter: () => Promise<OnlineRoom>) => {
-    const buttons = [$('create'), $('join')] as HTMLButtonElement[];
-    buttons.forEach((b) => (b.disabled = true));
+  const button = $('enter') as HTMLButtonElement;
+  // One button: an empty code box makes a new game, a filled one joins it.
+  const label = () => (button.textContent = t(value('code') ? 'online.join' : 'online.create'));
+  $('code').oninput = label;
+  label();
+  button.onclick = async () => {
+    const code = value('code');
+    button.disabled = true;
     $('onlineError').textContent = '';
     try {
-      const entered = await enter();
+      const entered = code
+        ? await backend.join(code.replace(/[^A-Za-z0-9]/g, ''), value('myName'), roomEvents)
+        : await backend.create(value('myName'), roomEvents);
       leave();
       onlineRoom = entered;
     } catch (e) {
       const note = document.getElementById('onlineError');
       if (note) note.textContent = errorText((e as Error).message);
     }
-    buttons.forEach((b) => (b.disabled = false));
+    button.disabled = false;
   };
-  $('create').onclick = () => void go(() => backend.create(value('myName'), roomEvents));
-  $('join').onclick = () => void go(() => backend.join(value('code').replace(/[^A-Za-z0-9]/g, ''), value('myName'), roomEvents));
 }
 
 document.addEventListener('click', (e) => {
