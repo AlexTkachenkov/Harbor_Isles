@@ -5,6 +5,7 @@ import { boatShadow, boatShapes, type Shape } from './boat.ts';
 import { Camera, type Point } from './camera.ts';
 import { HOVER, houseFaces, houseDepth, lift, seen, tint } from './house.ts';
 import { settlementShadow, settlementShapes } from './settlement.ts';
+import { sheepShapes } from './sheep.ts';
 import { illustrated } from '../visuals.ts';
 import { RESOURCE_EMOJI, resourceImage } from './icons.ts';
 import { animations } from '../motion.ts';
@@ -16,6 +17,8 @@ export type Spot = { kind: 'vertex' | 'edge' | 'hex'; id: number };
 const PROPS: Record<string, SpriteName> = {
   forest: 'pine', pasture: 'sheep', field: 'sheaf', claypit: 'bricks', mountain: 'peak', wasteland: 'cactus',
 };
+/** Which way the 3D sheep face, in radians about the vertical: towards the viewer on the right, away, left... */
+const SHEEP_TURNS = [0.6, -0.5, 2.5, 1.4, 0.2];
 /** Where props stand inside a hex, leaving the middle free for the number token. */
 const PROP_SPOTS: [number, number][] = [[-0.32, -0.45], [0.3, -0.48], [-0.55, 0.02], [0.55, -0.02], [-0.28, 0.5], [0.3, 0.47]];
 const SEA_RADIUS = 5.35;
@@ -358,6 +361,13 @@ export class Renderer {
         if ((h.terrain === 'mountain' || h.terrain === 'claypit') && (i === 1 || i === 4)) return;
         const jitter = (((h.id * 7 + i * 13) % 5) - 2) * 0.025;
         const x = h.x + dx + jitter, y = h.y + dy - jitter;
+        if (h.terrain === 'pasture' && illustrated()) {
+          // 3D sheep in the illustrated look: four to a pasture, each its own size and way round.
+          if (i === 2 || i === 3) return;
+          const size = 0.7 + 0.08 * ((h.id + i) % 4), turn = SHEEP_TURNS[(h.id * 3 + i) % SHEEP_TURNS.length]!;
+          standing.push({ y, draw: () => this.shapes(x, y, sheepShapes(size, turn), DEPTH.tile) });
+          return;
+        }
         standing.push({ y, draw: () => this.sprite(PROPS[h.terrain]!, x, y) });
       });
     }
