@@ -44,6 +44,8 @@ export function createMenu(root: HTMLElement, choices: Choices, actions: MenuAct
   const eyes = [...root.querySelectorAll<HTMLElement>('.eye')];
   let resumable = false;
   let cross = false;
+  /** Where the mouse pointer is, while it is over the menu. */
+  let at: { x: number; y: number } | null = null;
   let size = SIZE.usual;
   try { size = Number(localStorage.getItem(SIZE_KEY)) || SIZE.usual; } catch { /* private browsing */ }
 
@@ -70,7 +72,7 @@ export function createMenu(root: HTMLElement, choices: Choices, actions: MenuAct
           : `<div class="line">${button('hide', t(choices.hide ? 'stereo.hideOn' : 'stereo.hideOff'), choices.hide)}</div>`}
         <div class="line">${button('start', t('setup.start'), null, 'primary')}${resumable ? button('resume', t('stereo.resume')) : ''}</div>
       </div>
-      <i class="ghost" hidden></i>`;
+      <i class="pointer" hidden></i>`;
   }
 
   function fit() {
@@ -88,6 +90,8 @@ export function createMenu(root: HTMLElement, choices: Choices, actions: MenuAct
     eyes.forEach((eye, side) => (eye.innerHTML = markup(side)));
     if (focused) eyes[focused.side]?.querySelector<HTMLElement>(`[data-id="${focused.id}"]`)?.focus();
     fit();
+    // The copies were rebuilt under a still pointer, so put its arrows back.
+    if (at) point(document.elementFromPoint(at.x, at.y));
   }
 
   function press(id: string) {
@@ -127,22 +131,40 @@ export function createMenu(root: HTMLElement, choices: Choices, actions: MenuAct
   pair.addEventListener('focusin', (e) => mark('focused', target(e)?.dataset.id));
   pair.addEventListener('focusout', () => mark('focused', undefined));
 
-  /** A second pointer in the other copy, so it doesn't vanish for one eye. */
+  /**
+   * Draw the same arrow in both copies, on the same spot of the same thing, so the two eyes see one
+   * pointer. The system's own pointer is hidden meanwhile: it would only match in shape by luck.
+   */
+  function point(hit: Element | null) {
+    const side = eyes.findIndex((eye) => !!hit && eye.contains(hit));
+    const on = at !== null && side >= 0;
+    pair.classList.toggle('pointing', on);
+    for (const arrow of root.querySelectorAll<HTMLElement>('.pointer')) arrow.hidden = !on;
+    if (!on) return;
+    const eye = eyes[side]!;
+    const under = hit!.closest('[data-id]') ?? hit!;
+    // Both copies have the same elements in the same order; -1 means the bare panel.
+    const index = [...eye.querySelectorAll('*')].indexOf(under);
+    const box = eye.getBoundingClientRect();
+    const inBox = under.getBoundingClientRect().left - box.left;
+    for (const other of eyes) {
+      // How much further left or right the same thing sits in this copy: its depth.
+      const shift = index < 0 ? 0 : other.querySelectorAll('*')[index]!.getBoundingClientRect().left - other.getBoundingClientRect().left - inBox;
+      const arrow = other.querySelector<HTMLElement>('.pointer')!;
+      arrow.style.left = `${at!.x - box.left - other.clientLeft + shift}px`;
+      arrow.style.top = `${at!.y - box.top - other.clientTop}px`;
+    }
+  }
+
   pair.addEventListener('pointermove', (e) => {
     mark('lit', target(e)?.dataset.id);
-    const side = eyes.findIndex((eye) => eye.contains(e.target as Node));
-    if (side < 0 || e.pointerType === 'touch') return;
-    const box = eyes[side]!.getBoundingClientRect();
-    eyes.forEach((eye, i) => {
-      const ghost = eye.querySelector<HTMLElement>('.ghost')!;
-      ghost.hidden = i === side;
-      ghost.style.left = `${e.clientX - box.left}px`;
-      ghost.style.top = `${e.clientY - box.top}px`;
-    });
+    at = e.pointerType === 'touch' ? null : { x: e.clientX, y: e.clientY };
+    point(e.target as Element);
   });
   pair.addEventListener('pointerleave', () => {
     mark('lit', undefined);
-    for (const ghost of root.querySelectorAll<HTMLElement>('.ghost')) ghost.hidden = true;
+    at = null;
+    point(null);
   });
 
   const control = (id: string) => root.querySelector<HTMLButtonElement>(`#${id}`)!;
@@ -169,6 +191,8 @@ export function createMenu(root: HTMLElement, choices: Choices, actions: MenuAct
     /** Call each time the menu comes on screen. */
     show(canResume: boolean) {
       resumable = canResume;
+      at = null;
+      pair.classList.remove('pointing');
       render();
     },
   };
