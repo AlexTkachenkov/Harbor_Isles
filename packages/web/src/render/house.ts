@@ -1,5 +1,5 @@
 /**
- * The floating house that marks a place for a settlement in the stereo pair's illustrated look: a
+ * The floating house that marks a place for a settlement in the illustrated look: a
  * small gabled house in three dimensions that hovers and bobs.
  * It is drawn in parallel projection (Camera.stand), so every one is seen from the same angle. Shape and depth only, so it can be
  * tested alone; renderer.ts draws it. Sizes are in board units, where a tile's side is 1.

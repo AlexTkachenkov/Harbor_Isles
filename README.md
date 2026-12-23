@@ -5,7 +5,7 @@ A browser settlement-and-trade board game for 2 to 4 players. Own name, art and 
 ## Currently working on
 
 Turning the art of the stereo edition into real 3D, in its illustrated look (`/stereo/`, "Visuals: Illustrated").
-The simple look stays as it is.
+The simple look stays as it is. The brick roads and floating settlement houses also show on the flat board.
 
 | # | Asset | Where it stands |
 |---|---|---|
