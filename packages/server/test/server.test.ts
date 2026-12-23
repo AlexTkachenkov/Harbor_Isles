@@ -66,3 +66,41 @@ test('the forwarded address counts only when it comes from a proxy', () => {
   assert.equal(visitorOf('203.0.113.9', '198.51.100.4'), '203.0.113.9');
   assert.equal(visitorOf('192.168.1.20', undefined), '192.168.1.20');
 });
+
+test('a seat holds three live streams: one more closes its oldest', () => {
+  const rooms = new Rooms();
+  const { code, token } = rooms.create('Ann');
+  const guest = rooms.join(code, 'Ben');
+  const closed: number[] = [];
+  const got = [0, 0, 0, 0, 0];
+  const open = (i: number, t: string) => rooms.watch(code, t, () => { got[i]!++; }, () => closed.push(i));
+  open(4, guest.token);
+  for (let i = 0; i < 4; i++) open(i, token);
+  assert.deepEqual(closed, [0]);
+  rooms.start(code, token);
+  assert.deepEqual(got, [1, 2, 2, 2, 2]);
+});
+
+test('online dice are not decided by the state before the roll', () => {
+  const rooms = new Rooms();
+  const host = rooms.create('Ann');
+  const guest = rooms.join(host.code, 'Ben');
+  rooms.start(host.code, host.token);
+  const tokens = [host.token, guest.token];
+  const view = (seat: number) => rooms.snapshot(host.code, tokens[seat]).view!;
+  while (view(0).turn.phase !== 'preRoll') {
+    const seat = view(0).turn.player;
+    assert.equal(rooms.act(host.code, tokens[seat], legalActions(view(seat), seat)[0]), null);
+  }
+  // Roll from copies of one and the same position: fresh randomness gives differing results.
+  const room = (rooms as any).rooms.get(host.code);
+  const before = structuredClone(room.state);
+  const seat = before.turn.player;
+  const rolls = new Set<string>();
+  for (let i = 0; i < 40; i++) {
+    room.state = structuredClone(before);
+    assert.equal(rooms.act(host.code, tokens[seat], { type: 'rollDice' }), null);
+    rolls.add(String(room.state.turn.dice));
+  }
+  assert.ok(rolls.size > 1);
+});

@@ -3,6 +3,8 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { RoomError, type Rooms } from './rooms.ts';
 
 const MAX_BODY = 4096;
+/** A live stream with this much unread data waiting is cut; the browser reconnects and catches up. */
+const MAX_BACKLOG = 128 * 1024;
 
 async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
   if (!req.headers['content-type']?.startsWith('application/json')) throw new RoomError('badRequest');
@@ -52,9 +54,14 @@ export function makeServer(rooms: Rooms, page: () => string) {
         const token = url.searchParams.get('token');
         rooms.snapshot(code, token); // fail before the stream opens
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
-        const stop = rooms.watch(code, token, (s) => res.write(`data: ${JSON.stringify(s)}\n\n`));
-        const ping = setInterval(() => res.write(': ping\n\n'), 25000);
-        req.on('close', () => { clearInterval(ping); stop(); });
+        const write = (text: string) => {
+          if (res.destroyed) return;
+          if (res.writableLength > MAX_BACKLOG) res.destroy();
+          else res.write(text);
+        };
+        const stop = rooms.watch(code, token, (s) => write(`data: ${JSON.stringify(s)}\n\n`), () => res.destroy());
+        const ping = setInterval(() => write(': ping\n\n'), 25000);
+        res.on('close', () => { clearInterval(ping); stop(); });
         return;
       }
       if (req.method !== 'POST') return json(res, 405, { error: 'notAllowed' });
@@ -65,6 +72,7 @@ export function makeServer(rooms: Rooms, page: () => string) {
       if (verb === 'action') return json(res, 200, { error: rooms.act(code, data.token, data.action) });
       return json(res, 404, { error: 'notFound' });
     } catch (e) {
+      if (res.headersSent) { console.error(e); return void res.destroy(); }
       if (e instanceof RoomError) return json(res, 400, { error: e.message });
       console.error(e);
       return json(res, 400, { error: 'badRequest' });

@@ -4,7 +4,7 @@ import {
   PIECES, PRODUCES, VICTORY_TARGET, type Buildable,
 } from './data.ts';
 import { longestTrail } from './longest.ts';
-import { randomInt, seedRng, shuffle } from './rng.ts';
+import { randomInt, seedRng, shuffle, type RngState } from './rng.ts';
 import {
   canAfford, canPlay, citySpots, has, isOpenVertex, settlementSpots, stealCandidates, total,
   totalPoints, trailSpots, tradeRatio,
@@ -16,7 +16,7 @@ import {
 
 export const emptyResources = (): Resources => ({ timber: 0, clay: 0, wool: 0, grain: 0, ore: 0 });
 
-export interface GameOptions { players: number; seed: number | string; victoryTarget?: number }
+export interface GameOptions { players: number; seed: number | string | RngState; victoryTarget?: number }
 
 export function createGame({ players, seed, victoryTarget = VICTORY_TARGET }: GameOptions): GameState {
   if (!Number.isInteger(players) || players < 2 || players > 4) throw new Error('This version seats 2 to 4 players');
