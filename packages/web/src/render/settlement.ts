@@ -2,12 +2,13 @@
  * The built settlement of the illustrated look: a gabled house with a smooth roof, a chimney and a wing
  * towards the viewer, standing on the ground. This is H of the settlement mockups.
  *
- * Shape only, so it can be tested alone; renderer.ts draws it. Like the boat, it is seen from about 27
- * degrees above (see README, "Mockup viewing angle"), in parallel projection, so every one looks alike.
+ * Shape only, so it can be tested alone; renderer.ts draws it. Its points are places in the world. A
+ * built one goes through the board camera, so it looks different at the back of the board and at the
+ * front; one still hovering over its spot is drawn the same everywhere (PARALLEL).
  * "House units" below are those of the mockup; SIZE turns them into board units.
  */
 import type { Shape } from './boat.ts';
-import { houseDepth, seen, tint } from './house.ts';
+import { tint } from './house.ts';
 
 type Vec = [x: number, y: number, up: number];
 type Spot = [u: number, v: number];
@@ -17,10 +18,9 @@ const STONE = '#aeb0b4', PLASTER = '#f3e6c8', BRICK = '#b7674a', DOOR = '#8a5a32
 const EDGE = 'rgba(0,0,0,.4)';
 /** How much darker the edges of a roof are than its slopes. */
 const LIP = 0.62;
-/** Height, in board units, above which things stand out in stereo much less. */
-const FLOOR = 0.1;
 
-const VIEW: Vec = [0, 1, 0.5];
+/** Towards the viewer of a hovering settlement: about 27 degrees above (see README, "Mockup viewing angle"). */
+export const PARALLEL: Vec = [0, 2 / Math.sqrt(5), 1 / Math.sqrt(5)];
 const LIGHT: Vec = [-0.6, 0.55, 0.58];
 const dot = (a: Vec, b: Vec) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const sub = (a: Vec, b: Vec): Vec => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -37,7 +37,7 @@ const rectangle = (u: number, v: number): Spot[] => [[-u, -v], [u, -v], [u, v], 
 /** A rectangle on the ground: from u0 to u1 along the house, v0 to v1 across it. */
 const area = (u0: number, u1: number, v0: number, v1: number): Spot[] => [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
 
-function faces(colour: string): Face[] {
+function faces(colour: string, view: Vec): Face[] {
   const all: Face[] = [];
   /** One flat face: left out if turned away. Higher layers are painted later. */
   const face = (points: Vec[], paint: string, inside: Vec, layer: number, shadeBy = 1) => {
@@ -45,9 +45,9 @@ function faces(colour: string): Face[] {
     let n: Vec = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
     const mid = centroid(points);
     if (dot(n, sub(mid, inside)) < 0) n = [-n[0], -n[1], -n[2]];
-    if (dot(n, VIEW) <= 0) return;
+    if (dot(n, view) <= 0) return;
     const lit = 0.66 + 0.48 * Math.max(0, dot(n, LIGHT) / (Math.hypot(...n) || 1));
-    all.push({ points, fill: tint(paint, shadeBy * lit), near: dot(mid, VIEW) + layer });
+    all.push({ points, fill: tint(paint, shadeBy * lit), near: dot(mid, view) + layer });
   };
   /** Walls on a footprint between two heights, closed on top. */
   const block = (line: Spot[], z0: number, z1: number, paint: string, layer: number) => {
@@ -104,20 +104,21 @@ function faces(colour: string): Face[] {
   return all.sort((a, b) => a.near - b.near);
 }
 
-/** Ground x and y and height to a point of a Shape. */
-const point = ([x, y, up]: Vec): [number, number, number] => [...seen([x, y, up]), houseDepth(up, FLOOR)];
-
 /** The shadows of the house and its wing. They stay on the ground while a new settlement comes down. */
 export const settlementShadow = (): Shape[] => [area(-0.69, 0.61, -0.36, 0.36), area(-0.3, 0.3, 0.2, 0.76)]
-  .map((line) => ({ points: line.map((spot) => point(at(...spot, 0))), fill: 'rgba(0,0,0,.24)' }));
+  .map((line) => ({ points: line.map((spot) => at(...spot, 0)), fill: 'rgba(0,0,0,.24)' }));
 
 const built = new Map<string, Shape[]>();
-/** The settlement in a player's colour ('#rrggbb'), in the order to paint it. */
-export function settlementShapes(colour: string): Shape[] {
-  let shapes = built.get(colour);
+/**
+ * The settlement in a player's colour ('#rrggbb'), in the order to paint it. `view` points from it to
+ * the camera and has length 1, as the order of the parts depends on it.
+ */
+export function settlementShapes(colour: string, view: Vec = PARALLEL): Shape[] {
+  const key = `${colour} ${view}`;
+  let shapes = built.get(key);
   if (!shapes) {
-    shapes = faces(colour).map(({ points, fill }) => ({ points: points.map(point), fill, stroke: EDGE, width: 0.005 }));
-    built.set(colour, shapes);
+    shapes = faces(colour, view).map(({ points, fill }) => ({ points, fill, stroke: EDGE, width: 0.005 }));
+    built.set(key, shapes);
   }
   return shapes;
 }

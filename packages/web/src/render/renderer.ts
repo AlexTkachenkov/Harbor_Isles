@@ -24,6 +24,8 @@ const SHEEP_TURNS = [0.6, -0.5, 2.5, 1.4, 0.2];
 /** Where props stand inside a hex, leaving the middle free for the number token. */
 const PROP_SPOTS: [number, number][] = [[-0.32, -0.45], [0.3, -0.48], [-0.55, 0.02], [0.55, -0.02], [-0.28, 0.5], [0.3, 0.47]];
 const SEA_RADIUS = 5.35;
+/** Height, in board units, above which a 3D boat or settlement stands out in stereo much less. */
+const LOW = 0.1;
 /**
  * How far each layer stands out from the sea in the stereo pair, in board units. The flat board
  * ignores these. Keep the total small, or the two copies get hard to merge.
@@ -423,30 +425,48 @@ export class Renderer {
       .map((harbor, i) => ({ at: this.harborSpot(harbor.edge), colour: boatColor(harbor.type), phase: i * 1.7 }))
       .sort((a, b) => a.at[1] - b.at[1])
       .forEach(({ at: [x, y], colour, phase }) => {
-        this.shapes(x, y, [boatShadow(), ...boatShapes(time, colour, phase)]);
+        this.standing(x, y, [boatShadow(), ...boatShapes(time, colour, this.camera.towards(x, y), phase)], DEPTH.shallows);
       });
     this.labels.forEach((draw) => draw());
   }
 
-  /** The illustrated look's settlement, `up` board units above the ground its shadow stays on. */
-  private settlement(x: number, y: number, color: string, up = 0, c = this.ctx) {
-    this.shapes(x, y, settlementShadow(), DEPTH.tile, 0, c);
-    this.shapes(x, y, settlementShapes(color), DEPTH.tile, up, c);
+  /** The illustrated look's built settlement, `up` board units above the ground its shadow stays on. */
+  private settlement(x: number, y: number, color: string, up = 0) {
+    this.standing(x, y, settlementShadow(), DEPTH.tile);
+    this.standing(x, y, settlementShapes(color, this.camera.towards(x, y)), DEPTH.tile, up);
   }
 
   /**
-   * Paint the flat shapes of something that stands at a place on the map. `rests` is how far what it
-   * stands on is out in stereo, and `up` lifts it off that, in board units.
+   * Paint something that stands at a place on the map, each of its points through the camera. `rests`
+   * is how far what it stands on is out in stereo, and `up` lifts it off that, in board units.
    */
-  private shapes(x: number, y: number, shapes: Shape[], rests = DEPTH.shallows, up = 0, c = this.ctx) {
-    const { scale } = this.camera.stand(x, y, 0, [0, 0, 0]);
+  private standing(x: number, y: number, shapes: Shape[], rests: number, up = 0) {
+    this.shapes(this.ctx, shapes, ([dx, dy, height]) =>
+      // The camera adds half the height to the stereo depth: take that off, so tall parts pop out only a little.
+      this.camera.project(x + dx, y + dy, height + up, rests + houseDepth(height, LOW) - (height + up) * 0.5));
+  }
+
+  /** The settlement being chosen: it hovers, and looks the same wherever it is, like the floating houses. */
+  private tentative(l: CanvasRenderingContext2D, x: number, y: number, up: number) {
+    const hover = (shapes: Shape[], lifted: number) => this.shapes(l, shapes, ([dx, dy, height]) => {
+      const at = this.camera.stand(x, y, DEPTH.tile + houseDepth(height, LOW), [0, 0, 0]);
+      const [right, down] = seen([dx, dy, height]);
+      return { x: at.x + right * at.scale, y: at.y + (down - lifted) * at.scale, scale: at.scale };
+    });
+    hover(settlementShadow(), 0);
+    hover(settlementShapes(this.ghostColor), up);
+  }
+
+  /** Paint flat shapes, each point where `place` puts it on the screen. */
+  private shapes(c: CanvasRenderingContext2D, shapes: Shape[], place: (point: Shape['points'][number]) => Point) {
     c.lineJoin = 'round';
     for (const { points, fill, stroke, width = 0 } of shapes) {
       c.beginPath();
-      points.forEach(([dx, dy, z], i) => {
-        const base = this.camera.project(x, y, 0, rests + z);
-        const px = base.x + dx * scale, py = base.y + (dy - up) * scale;
-        i ? c.lineTo(px, py) : c.moveTo(px, py);
+      let scale = 0;
+      points.forEach((point, i) => {
+        const p = place(point);
+        scale = p.scale;
+        i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y);
       });
       c.closePath();
       if (fill) { c.fillStyle = fill; c.fill(); }
@@ -500,7 +520,7 @@ export class Renderer {
     if (this.ghost?.kind === 'vertex') {
       const v = board.vertices[this.ghost.id]!;
       const type = buildings[this.ghost.id] ? 'city' : 'settlement';
-      if (type === 'settlement' && illustrated()) this.veil(0.85, (l) => this.settlement(v.x, v.y, this.ghostColor, 0.15, l));
+      if (type === 'settlement' && illustrated()) this.veil(0.85, (l) => this.tentative(l, v.x, v.y, 0.15));
       else this.sprite(type, v.x, v.y + 0.12, this.ghostColor, 0.15, 0.85, DEPTH.ghost);
     }
   }

@@ -9,18 +9,29 @@ The simple look stays as it is. The brick roads and floating settlement houses a
 
 | # | Asset | Where it stands |
 |---|---|---|
-| 1 | Settlements and cities | Built settlements are in: a house with a wing. Cities not started |
+| 1 | Settlements and cities | Built settlements are in: a house with a wing, angled and sized by where it stands. Cities not started |
 | 2 | Trails (roads) | Brick roads are in: on the ground once built, floating while you choose one |
 | 3 | Raider | Not started |
 | 4 | Trees and mountains | Not started |
 | 5 | Other props | Not started |
 | 6 | Land tiles | The 3D sheep on pastures are in (illustrated look); floor, grass and the rest not started |
-| 7 | Sea, beach, piers and boats | The harbor boats are in; sea, beach and piers not started |
+| 7 | Sea, beach, piers and boats | The harbor boats are in, angled and sized by where they float; sea, beach and piers not started |
 | 8 | Number tokens | Not started |
 | 9 | Dice | Not started |
 | 10 | Spot markers | The floating house for new settlements is in |
 | 11 | Buttons | Low dotted buttons are in |
 | 12 | Cards, panels and pop-ups | Not started |
+
+### 3D models and the board camera
+
+A 3D model that stands or floats on the board is drawn through the game's camera (`src/render/camera.ts`), point by
+point. The angle is not set by hand: it follows from where the model is, from about 46° above the ground at the far
+edge to 70° at the near edge, and far ones come out smaller, like the tiles. This holds on the flat board and in
+stereo. Build new models the same way: give their points as [x, y, height] in the world, and hide far faces using
+`camera.towards(x, y)`.
+
+The exception is what hovers while you choose a spot: the floating houses and the chosen settlement look the same
+everywhere.
 
 ### Mockup viewing angle
 
@@ -32,8 +43,9 @@ This was picked for the harbor boats on 2026-12-23; use it for new mockups.
 | `const TILT` (how much the ground is foreshortened) | `0.72`, about 36° above the board | `0.5`, about 27° above the board |
 | `depth.perUnit` (how far things pop out in stereo) | `0.024` | `0.015` |
 
-The degrees are `atan(TILT)`. In the game, the 3D boats and floating houses are drawn at the picked angle. The game's own camera (`src/render/camera.ts`) is separate and unchanged: it looks
-down from much higher, about 56°.
+The degrees are `atan(TILT)`. In the game, only what hovers is drawn at the picked angle; what stands or floats on the
+board follows the game's camera (see "3D models and the board camera" above), which looks down from much higher,
+about 56° in the middle of the board.
 
 The boat pages also flatten the pop-out of tall parts: `depth: { perUnit: 0.015, floor: 0.45, above: 0.25 }`.
 B1 from `mockups/boats-b.html` is in the game. Kept for later: A (sloop), C (longship) and D (cargo barge) in

@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { boatShadow, boatShapes } from '../src/render/boat.ts';
 
-const drawn = (time: number, phase = 0) => JSON.stringify(boatShapes(time, '#3c7040', phase));
+const VIEW: [number, number, number] = [0, 0.6, 0.8];
+const drawn = (time: number, phase = 0) => JSON.stringify(boatShapes(time, '#3c7040', VIEW, phase));
 
 test('the harbor boat bobs, and boats with another phase are out of step', () => {
   assert.equal(drawn(1), drawn(1));
@@ -11,20 +12,24 @@ test('the harbor boat bobs, and boats with another phase are out of step', () =>
 });
 
 test('foam is painted before the boat, so it cannot show through', () => {
-  const shapes = boatShapes(0.7, '#3c7040');
+  const shapes = boatShapes(0.7, '#3c7040', VIEW);
   const foam = shapes.findIndex((s) => s.fill === '#cdeaf7');
   assert.equal(foam, 3, 'three waves, then the foam at the hull');
   assert.ok(shapes.slice(foam + 1).every((s) => s.fill?.startsWith('rgb(')));
 });
 
-test('nothing of the boat goes under the water, and tall parts pop out only a little', () => {
+test('nothing of the boat goes under the water', () => {
   for (let time = 0; time < 4; time += 0.25) {
-    for (const { points } of boatShapes(time, '#3c7040')) {
-      for (const [x, y, z] of points) {
-        assert.ok(Number.isFinite(x + y + z));
-        assert.ok(z >= 0 && z < 0.12, `stands out ${z}`);
+    for (const { points } of boatShapes(time, '#3c7040', VIEW)) {
+      for (const [x, y, up] of points) {
+        assert.ok(Number.isFinite(x + y + up));
+        assert.ok(up >= 0, `is at ${up}`);
       }
     }
   }
-  assert.ok(boatShadow().points.every(([, , z]) => z === 0));
+  assert.ok(boatShadow().points.every(([, , up]) => up === 0));
+});
+
+test('a boat shows the sides that face its camera', () => {
+  assert.notEqual(drawn(1), JSON.stringify(boatShapes(1, '#3c7040', [0.6, 0, 0.8], 0)));
 });

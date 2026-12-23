@@ -45,6 +45,13 @@ export class Camera {
     return { x: x / depth, y: (y * COS - h * SIN) / depth, scale: 1 / depth };
   }
 
+  /** The direction, of length 1, from a place on the ground to the camera. */
+  towards(x: number, y: number): [x: number, y: number, h: number] {
+    const [dx, dy, h] = [EYE[0] - x, EYE[1] - y, EYE[2]];
+    const long = Math.hypot(dx, dy, h);
+    return [dx / long, dy / long, h / long];
+  }
+
   /** Scale and centre so the given points (x, y and optional height) all fit in the canvas. */
   fit(width: number, height: number, points: [number, number, number?][], padding = 6) {
     const p = points.map(([x, y, h]) => this.raw(x, y, h));
