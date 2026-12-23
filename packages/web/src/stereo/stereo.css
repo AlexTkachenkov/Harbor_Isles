@@ -1,0 +1,35 @@
+/*
+ * The side-by-side stereogram menu (stereo/menu.ts). Every raised part has class z and a depth --z.
+ * --way turns depth into a sideways move, opposite in the two copies; --k grows it with their size.
+ */
+#menu.stereo { --w: 250px; --k: 1; flex-direction: column; align-items: stretch; justify-content: flex-start; height: 100dvh; }
+.stereo-view { flex: 1; min-height: 0; overflow: auto; display: flex; }
+.eyes { display: flex; gap: 12px; margin: auto; padding: 8px 0; }
+.eye { --way: .5; position: relative; width: var(--w); display: flex; flex-direction: column; gap: .7em; padding: 0 .9em .9em; font-size: calc(var(--w) / 19); background: var(--panel); border: 2px solid var(--line); border-radius: 1em; }
+.eye[data-side="1"] { --way: -.5; }
+.cross .eye[data-side="0"] { --way: -.5; }
+.cross .eye[data-side="1"] { --way: .5; }
+.z { transform: translateX(calc(var(--z, 0) * var(--way) * var(--k) * 1px)); }
+/* Look through the screen until these two look like three. */
+.focus-dot { display: block; align-self: center; flex: none; width: 14px; height: 14px; margin-top: 10px; border-radius: 50%; background: var(--ink); }
+.stereo-logo svg { display: block; width: 100%; height: auto; overflow: visible; }
+.opts { display: flex; flex-direction: column; gap: .7em; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: .6em; }
+.line { display: flex; align-items: center; justify-content: center; gap: .6em; }
+.eye .caption { --z: 4; flex: 1.4; color: var(--muted); font-weight: 700; }
+.eye button { --z: 7; min-width: 0; min-height: 2.7em; padding: .2em .3em; font-size: 1em; line-height: 1.15; border-radius: .7em; box-shadow: 0 .25em .5em rgba(0, 0, 0, .25); }
+.eye button > span { --z: 4; display: block; }
+.line > button { flex: 1; }
+.eye button.lit, .eye button.focused { --z: 10; border-color: var(--accent); }
+.eye button.on { --z: 14; }
+.eye button.primary { --z: 13; font-size: 1.15em; }
+.eye input { --z: 7; width: 100%; min-width: 0; min-height: 2.5em; padding: .3em .6em; font-size: 1em; background: var(--panel); border: 1.5px solid var(--line); border-left: .45em solid var(--c); border-radius: .6em; -webkit-user-select: text; user-select: text; }
+.eye input.focused { --z: 10; border-top-color: var(--accent); border-right-color: var(--accent); border-bottom-color: var(--accent); }
+.swatches { gap: 1em; }
+.eye .swatches button.swatch { flex: none; width: 2.5em; height: 2.5em; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: var(--c); }
+.eye .swatches button.swatch.on { outline: 3px solid var(--ink); outline-offset: 2px; }
+.eye .swatches button.swatch.focused:not(.on) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ghost { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: #fff; border: 2px solid #000; pointer-events: none; z-index: 2; }
+.stereo-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 10px; padding: 6px 8px; background: var(--panel); font-size: 13px; color: var(--muted); }
+.stereo-bar button { min-height: 32px; padding: 3px 10px; font-size: 13px; color: var(--ink); }

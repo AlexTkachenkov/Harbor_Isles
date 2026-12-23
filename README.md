@@ -52,6 +52,12 @@ refused if all are in use. A lobby nobody starts is dropped after an hour. The g
 
 Without Docker: `npm ci && npm run build && npm start`.
 
+## Stereogram edition
+
+`/stereo/` under the same address (locally `packages/web/dist/stereo/index.html`) has the main menu in
+side-by-side 3D: look through the screen until the two dots become three. Games there run on this device
+only, with their own saved game. The game screen itself is still flat.
+
 ## GitHub Pages
 
 `.github/workflows/pages.yml` tests, builds and publishes the game on every push to `main`. Turn it on once in
