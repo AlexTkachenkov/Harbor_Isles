@@ -10,7 +10,7 @@ import { Renderer, type Highlights, type Spot } from '../render/renderer.ts';
 import { createStage } from '../stage.ts';
 import type { PairedBoard } from '../ui.ts';
 import { illustrated } from '../visuals.ts';
-import { depthAt, dress, undress } from './faces.ts';
+import { depthAt, dress, ground, undress } from './faces.ts';
 import { seeded, twin } from './pair.ts';
 import { attachPointer } from './pointer.ts';
 
@@ -21,8 +21,8 @@ const ZOOM_KEY = 'harbor-isles.stereo.zoom';
 const ZOOM = { max: 3.5, step: 1.4 };
 /** A press that moves further than this is a drag, not a tap. */
 const DRAG = 8;
-/** How much further a fully raised button stands out, in pixels between the copies at the usual size. */
-const BUTTON_RISE = 9;
+/** How far a fully raised button stands out, in pixels between the copies at the usual size. */
+const BUTTON_RISE = 1.4;
 /** The parts GameUI writes, repeated in the right-hand copy. */
 const COPIED = ['players', 'prompt', 'hand', 'actions', 'modal'];
 
@@ -79,9 +79,19 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
   const scale = () => left.offsetWidth / SIZE.usual;
   /** How far a fully raised point of a button moves in one copy, in pixels. */
   const buttonShift = (side: number) => (side ? -1 : 1) * (cross ? -0.5 : 0.5) * BUTTON_RISE * scale();
-  /** The illustrated look has rounded buttons; the simple one keeps the ordinary ones. */
+  const dark = matchMedia('(prefers-color-scheme: dark)');
+  let floor: ReturnType<typeof ground> | undefined;
+  dark.addEventListener('change', () => { floor = undefined; dressButtons(); });
+  /** The illustrated look has low dotted buttons on dotted ground; the simple one the ordinary ones. */
   function dressButtons() {
     eyes.forEach((eye, side) => {
+      const dock = within(eye, 'actions');
+      dock.classList.toggle('dotted', illustrated());
+      if (illustrated()) {
+        floor ??= ground(dark.matches);
+        dock.style.backgroundImage = floor.image;
+        dock.style.backgroundSize = `${floor.width}px ${floor.height}px`;
+      } else dock.style.backgroundImage = '';
       for (const button of eye.querySelectorAll<HTMLButtonElement>('#actions button')) {
         if (illustrated()) dress(button, buttonShift(side), scale());
         else undress(button);
