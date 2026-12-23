@@ -9,12 +9,17 @@ import { t } from '../i18n/index.ts';
 import { Renderer, type Highlights, type Spot } from '../render/renderer.ts';
 import { createStage } from '../stage.ts';
 import type { PairedBoard } from '../ui.ts';
+import { DESIGNS, type Design } from './designs.ts';
+import { depthAt, dress } from './faces.ts';
 import { seeded, twin } from './pair.ts';
 import { attachPointer } from './pointer.ts';
 
 const SIZE = { usual: 250, min: 160, max: 430, step: 20 };
 const GAP = 12;
 const SIZE_KEY = 'harbor-isles.stereo.size';
+const DESIGN_KEY = 'harbor-isles.stereo.designs';
+/** How much further a fully raised button stands out, in pixels between the copies at the usual size. */
+const BUTTON_RISE = 9;
 /** The parts GameUI writes, repeated in the right-hand copy. */
 const COPIED = ['players', 'prompt', 'hand', 'actions', 'modal'];
 
@@ -45,6 +50,10 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
       <button data-size="-1">− ${t('stereo.smaller')}</button>
       <button data-size="1">+ ${t('stereo.bigger')}</button>
       <button data-cross>${t('stereo.cross')}</button>
+      ${(['buttons', 'spots'] as const).map((what) => `
+        <span class="designs" role="group" aria-label="${t(`stereo.${what}`)}">${t(`stereo.${what}`)}
+          ${DESIGNS.map((id) => `<button data-${what}="${id}">${t(`stereo.design.${id}`)}</button>`).join('')}
+        </span>`).join('')}
     </div>`;
   const pair = game.querySelector<HTMLElement>('.eyes')!;
   pair.append(left, right);
@@ -55,6 +64,17 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
   let renderers: Renderer[] = [];
   /** Which copy the last tap was on, so it is matched against that board. */
   let tapped = 0;
+  /** The shapes being compared. */
+  const designs: { buttons: Design; spots: Design } = { buttons: 'current', spots: 'current' };
+  try { Object.assign(designs, JSON.parse(localStorage.getItem(DESIGN_KEY) ?? '{}')); } catch { /* keep the current ones */ }
+
+  /** How far a fully raised point of a button moves in one copy, in pixels. */
+  const buttonShift = (side: number) => (side ? -1 : 1) * (cross ? -0.5 : 0.5) * BUTTON_RISE * (left.offsetWidth / SIZE.usual);
+  function dressButtons() {
+    eyes.forEach((eye, side) => {
+      for (const button of eye.querySelectorAll<HTMLButtonElement>('#actions button')) dress(button, designs.buttons, buttonShift(side));
+    });
+  }
 
   /** The menu owns the parallel or cross-eyed choice; the renderers need to know it. */
   function draw(state?: { s: GameState; highlights: Highlights; ghost: Spot | null }) {
@@ -76,13 +96,16 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
         tapped = side;
         onTap(e.clientX - box.left, e.clientY - box.top);
       });
-      return new Renderer(canvas, side ? -way : way);
+      const renderer = new Renderer(canvas, side ? -way : way);
+      renderer.spotStyle = designs.spots;
+      return renderer;
     });
     const button = game.querySelector<HTMLElement>('[data-cross]')!;
     button.classList.toggle('on', cross);
     button.setAttribute('aria-pressed', String(cross));
     game.querySelector('.hint')!.textContent = t(cross ? 'stereo.hintCross' : 'stereo.hint');
     draw(last);
+    dressButtons();
   }
 
   let size = SIZE.usual;
@@ -94,6 +117,32 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
     game.style.setProperty('--k', String(width / SIZE.usual));
   }
   new ResizeObserver(fit).observe(view);
+  // The button pictures are made to measure, so remake them when the copies change size.
+  new ResizeObserver(dressButtons).observe(within(left, 'actions'));
+
+  function showDesigns() {
+    for (const what of ['buttons', 'spots'] as const) {
+      for (const button of game.querySelectorAll<HTMLButtonElement>(`[data-${what}]`)) {
+        const on = button.dataset[what] === designs[what];
+        button.classList.toggle('on', on);
+        button.setAttribute('aria-pressed', String(on));
+      }
+    }
+  }
+  for (const what of ['buttons', 'spots'] as const) {
+    for (const button of game.querySelectorAll<HTMLButtonElement>(`[data-${what}]`)) {
+      button.onclick = () => {
+        designs[what] = button.dataset[what] as Design;
+        try { localStorage.setItem(DESIGN_KEY, JSON.stringify(designs)); } catch { /* private browsing */ }
+        showDesigns();
+        for (const renderer of renderers) {
+          renderer.spotStyle = designs.spots;
+          renderer.redraw();
+        }
+        dressButtons();
+      };
+    }
+  }
 
   for (const button of game.querySelectorAll<HTMLButtonElement>('[data-size]')) {
     button.onclick = () => {
@@ -117,9 +166,19 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
     }, true);
   }
 
+  showDesigns();
   setEyes(menu.classList.contains('cross'));
   // The board's depth is drawn inside the canvas, so the pointer has to ask the renderer about it.
-  const pointer = attachPointer(pair, (hit, side, _other, _x, y) => {
+  const pointer = attachPointer(pair, (hit, side, other, x, y) => {
+    // Over a shaped button the pointer rides on its surface.
+    const button = hit.closest<HTMLButtonElement>('button.dressed');
+    if (button) {
+      const from = button.getBoundingClientRect(), box = eyes[side]!.getBoundingClientRect();
+      const inX = x - (from.left - box.left), inY = y - (from.top - box.top);
+      const twinOf = eyes[other]!.querySelectorAll('#actions button')[[...eyes[side]!.querySelectorAll('#actions button')].indexOf(button)]!;
+      const apart = twinOf.getBoundingClientRect().left - eyes[other]!.getBoundingClientRect().left - (from.left - box.left);
+      return apart + (buttonShift(other) - buttonShift(side)) * depthAt(designs.buttons, button, inX, inY);
+    }
     if (!(hit instanceof HTMLCanvasElement)) return undefined;
     return renderers[side]!.apart(y - (hit.getBoundingClientRect().top - eyes[side]!.getBoundingClientRect().top));
   });
@@ -143,6 +202,7 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
         for (const button of to.querySelectorAll('button')) button.tabIndex = -1;
       }
       draw(last);
+      dressButtons();
       // The right copy was rebuilt, perhaps under a still pointer.
       pointer.refresh();
     },

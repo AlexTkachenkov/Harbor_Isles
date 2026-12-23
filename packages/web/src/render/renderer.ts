@@ -16,9 +16,15 @@ const SEA_RADIUS = 5.35;
  * How far each layer stands out from the sea in the stereo pair, in board units. The flat board
  * ignores these. Keep the total small, or the two copies get hard to merge.
  */
-const DEPTH = { shallows: 0.03, beach: 0.05, tile: 0.1, pier: 0.12, token: 0.18, trail: 0.2, marker: 0.24, label: 0.28, ghost: 0.34 };
-/** How much nearer the top of a standing piece is than its foot, per unit of its height. */
+const DEPTH = { shallows: 0.03, beach: 0.05, tile: 0.1, pier: 0.12, piece: 0.16, token: 0.18, trail: 0.2, ghost: 0.22, marker: 0.24, label: 0.28 };
+/** How much nearer the top of a standing picture is than its foot, per unit of its height. */
 const RISE = 0.6;
+/** Less for houses and the raider, whose tops otherwise float well off the board. */
+const PIECE_RISE = 0.18;
+const PIECES: readonly SpriteName[] = ['settlement', 'city', 'raider'];
+
+/** How the markers on legal spots are built up in the stereo pair. */
+export type SpotStyle = 'current' | 'rounded' | 'trapezoid' | 'dish' | 'floating';
 
 export class Renderer {
   private ctx: CanvasRenderingContext2D;
@@ -33,6 +39,8 @@ export class Renderer {
   private raiderMove: { from: number; start: number } | null = null;
   private glow: { edges: number[]; start: number; color: string } | null = null;
   private frame = 0;
+  /** Only the stereo pair changes this; the flat board has no depth to shape. */
+  spotStyle: SpotStyle = 'current';
 
   /** `eye`: 0 draws the flat board, +0.5 or -0.5 one copy of a stereo pair (see camera.ts). */
   constructor(readonly canvas: HTMLCanvasElement, private eye = 0) {
@@ -164,7 +172,8 @@ export class Renderer {
     c.drawImage(s.shadow, -w / 2, -h, w, h);
     c.restore();
     // In stereo the picture leans a little, so its top stands out further than its foot.
-    const lean = this.camera.project(x, y, 0, z + s.height * RISE).x - base.x;
+    const rise = PIECES.includes(name) ? PIECE_RISE : RISE;
+    const lean = this.camera.project(x, y, 0, z + s.height * rise).x - base.x;
     c.save();
     c.translate(base.x, base.y);
     c.transform(1, 0, -lean / h, 1, 0, 0);
@@ -315,7 +324,7 @@ export class Renderer {
       const k = start === undefined ? 1 : progress(start, 550);
       standing.push({ y: v.y + 0.05, draw: () => {
         if (k < 1) this.disc(v.x, v.y, 0.15 + k * 0.5, `rgba(255,255,255,${0.5 * (1 - k)})`, 0, DEPTH.tile);
-        this.sprite(b.type, v.x, v.y + 0.12, PLAYER_COLORS[b.player], (1 - ease(k)) * 1.4, 1, DEPTH.trail);
+        this.sprite(b.type, v.x, v.y + 0.12, PLAYER_COLORS[b.player], (1 - ease(k)) * 1.4, 1, DEPTH.piece);
       } });
     });
     {
@@ -329,7 +338,7 @@ export class Renderer {
         lift = Math.sin(k * Math.PI) * 1.2;
         if (k === 1) this.raiderMove = null;
       }
-      standing.push({ y, draw: () => this.sprite('raider', x + 0.22, y, undefined, lift, 1, DEPTH.token) });
+      standing.push({ y, draw: () => this.sprite('raider', x + 0.22, y, undefined, lift, 1, DEPTH.piece) });
     }
     standing.sort((a, b) => a.y - b.y).forEach((item) => item.draw());
     labels.forEach((draw) => draw());
@@ -349,9 +358,44 @@ export class Renderer {
     if (busy) this.redraw();
   }
 
+  /**
+   * A legal spot. Apart from 'current', each style is a stack of rings whose depths trace its
+   * shape: in stereo the sideways step from ring to ring reads as height.
+   */
   private marker(x: number, y: number) {
-    this.disc(x, y, 0.19, 'rgba(255,255,255,.85)', 0, DEPTH.marker);
-    this.disc(x, y, 0.1, this.ghostColor, 0, DEPTH.marker);
+    const color = this.ghostColor;
+    const ring = (radius: number, z: number, fill: string, h = 0) => this.disc(x, y, radius, fill, h, z);
+    const base = DEPTH.tile, tall = 0.22;
+    switch (this.spotStyle) {
+      case 'rounded': // a dome, lit towards the top
+        for (let i = 0; i < 7; i++) {
+          const t = 1 - i / 7;
+          ring(0.24 * t, base + tall * (1 - t * t), shade(color, -0.25 + i * 0.16));
+        }
+        break;
+      case 'trapezoid': // sloped sides up to a flat top
+        for (let i = 0; i < 5; i++) ring(0.25 - i * 0.022, base + (tall * i) / 4, shade(color, -0.45 + i * 0.07));
+        ring(0.15, base + tall, '#ffffff');
+        ring(0.07, base + tall, color);
+        break;
+      case 'dish': // a socket sunk into the board
+        ring(0.25, base + 0.08, '#ffffff');
+        for (let i = 0; i < 5; i++) {
+          const t = 0.82 - i * 0.15;
+          ring(0.24 * t, base + 0.08 - tall * (1 - t * t), shade(color, -0.05 - i * 0.12));
+        }
+        break;
+      case 'floating': // a ring on the ground with a bead hovering over it
+        ring(0.24, base, 'rgba(255,255,255,.9)');
+        ring(0.17, base, shade(color, -0.3));
+        ring(0.12, base, 'rgba(255,255,255,.9)');
+        ring(0.13, base + tall + 0.08, color, 0.2);
+        ring(0.05, base + tall + 0.1, shade(color, 0.6), 0.22);
+        break;
+      default:
+        ring(0.19, DEPTH.marker, 'rgba(255,255,255,.85)');
+        ring(0.1, DEPTH.marker, color);
+    }
   }
 }
 
