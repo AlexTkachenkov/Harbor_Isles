@@ -13,6 +13,7 @@ import { seeded } from './pair.ts';
 export function dress(button: HTMLButtonElement, design: Design, shift: number) {
   button.querySelector(':scope > canvas.face')?.remove();
   button.classList.remove('dressed');
+  delete button.dataset.face;
   if (design === 'current') return;
   const width = button.offsetWidth, tall = button.offsetHeight;
   if (!width || !tall) return;
@@ -21,6 +22,7 @@ export function dress(button: HTMLButtonElement, design: Design, shift: number) 
   const paint = {
     fill: style.backgroundColor, ink: style.color, edge: style.borderTopColor,
     accent: style.getPropertyValue('--accent').trim(), on: button.classList.contains('on'),
+    corner: parseFloat(style.borderTopLeftRadius) || 0,
     font: `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`, size: parseFloat(style.fontSize),
   };
   // Drawn finer than the screen, or moving points by fractions of a pixel smears the lettering.
@@ -32,6 +34,7 @@ export function dress(button: HTMLButtonElement, design: Design, shift: number) 
   Object.assign(canvas.style, { width: `${width}px`, height: `${tall}px`, left: `${-button.clientLeft}px`, top: `${-button.clientTop}px` });
   const label = button.textContent!.trim();
   button.classList.add('dressed');
+  button.dataset.face = design;
   button.append(canvas);
 
   const c = canvas.getContext('2d', { willReadFrequently: true })!;
@@ -47,23 +50,26 @@ export function dress(button: HTMLButtonElement, design: Design, shift: number) 
   }
 }
 
-interface Paint { fill: string; ink: string; edge: string; accent: string; on: boolean; font: string; size: number }
+interface Paint { fill: string; ink: string; edge: string; accent: string; on: boolean; corner: number; font: string; size: number }
 
-/** The face without its label: background, the shading that suits the shape, and speckle. */
+/**
+ * The face without its label: background, shading for the shapes that have it, and speckle. The
+ * rounded one has no shading and keeps the button's own corners: it is round only in depth.
+ */
 function plate(c: CanvasRenderingContext2D, w: number, h: number, design: Design, label: string, paint: Paint) {
+  const corner = design === 'trapezoid' ? 3 : paint.corner;
   c.save();
   c.beginPath();
-  c.roundRect(0.75, 0.75, w - 1.5, h - 1.5, design === 'trapezoid' ? 3 : Math.min(h / 2.6, 12));
+  c.roundRect(0.75, 0.75, w - 1.5, h - 1.5, corner);
   c.clip();
   c.fillStyle = paint.fill;
   c.fillRect(0, 0, w, h);
-  if (design === 'rounded' || design === 'dish') {
-    // Lit from above: a dome is bright on top and dark below, a dish the other way round.
+  if (design === 'dish') {
+    // Lit from above, a dish is dark at the top and bright at the bottom.
     const light = c.createLinearGradient(0, 0, 0, h);
-    const [top, bottom] = design === 'rounded' ? ['rgba(255,255,255,.4)', 'rgba(0,0,0,.28)'] : ['rgba(0,0,0,.3)', 'rgba(255,255,255,.3)'];
-    light.addColorStop(0, top);
+    light.addColorStop(0, 'rgba(0,0,0,.3)');
     light.addColorStop(0.5, 'rgba(128,128,128,0)');
-    light.addColorStop(1, bottom);
+    light.addColorStop(1, 'rgba(255,255,255,.3)');
     c.fillStyle = light;
     c.fillRect(0, 0, w, h);
   }
@@ -92,7 +98,7 @@ function plate(c: CanvasRenderingContext2D, w: number, h: number, design: Design
   }
   c.restore();
   c.beginPath();
-  c.roundRect(1, 1, w - 2, h - 2, design === 'trapezoid' ? 3 : Math.min(h / 2.6, 12));
+  c.roundRect(0.75, 0.75, w - 1.5, h - 1.5, corner);
   c.strokeStyle = paint.on ? paint.accent : paint.edge;
   c.lineWidth = paint.on ? 3 : 1.25;
   if (paint.on || !paint.edge.endsWith(', 0)')) c.stroke();
