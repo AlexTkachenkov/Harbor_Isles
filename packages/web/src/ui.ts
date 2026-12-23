@@ -8,7 +8,9 @@ import { t } from './i18n/index.ts';
 import type { Highlights, Renderer, Spot } from './render/renderer.ts';
 import type { Session } from './session/session.ts';
 import { createStage } from './stage.ts';
-import { PLAYER_COLORS, RESOURCE_ICONS } from './theme.ts';
+import { resourceIcon } from './render/icons.ts';
+import { PLAYER_COLORS, RESOURCE_COLORS } from './theme.ts';
+import { showVisuals, toggleVisuals, visuals, type Visuals } from './visuals.ts';
 
 type Mode = 'trail' | 'settlement' | 'city' | null;
 type Dialog = 'trade' | 'cards' | 'corner' | 'windfall' | 'log' | 'menu' | 'leave' | null;
@@ -27,6 +29,7 @@ export interface PairedBoard extends Pick<Renderer, 'update' | 'hit'> {
 type Counts = Record<Resource, number>;
 /** What a screen has open and picked, beyond what the game says. A second phone on the seat copies it. */
 export interface Shared {
+  visuals: Visuals;
   mode: Mode; dialog: Dialog; ghost: Spot | null; tab: 'bank' | 'players';
   give: Counts; want: Counts; bankGive: Resource | null; counterFor: number | null; seenSeat: number | null;
   log: string[];
@@ -65,11 +68,12 @@ export class GameUI {
 
   share(): Shared {
     const { mode, dialog, ghost, tab, give, want, bankGive, counterFor, seenSeat } = this;
-    return { mode, dialog, ghost, tab, give, want, bankGive, counterFor, seenSeat, log: this.log.slice(-40) };
+    return { visuals: visuals(), mode, dialog, ghost, tab, give, want, bankGive, counterFor, seenSeat, log: this.log.slice(-40) };
   }
 
   /** Show what another screen on this seat is showing. */
   adopt(shared: Shared) {
+    showVisuals(shared.visuals);
     this.mode = shared.mode;
     this.dialog = shared.dialog;
     this.ghost = shared.ghost;
@@ -149,6 +153,7 @@ export class GameUI {
       case 'buy': await this.send({ type: 'buyCard', player }); break;
       case 'end': this.mode = null; this.dialog = null; await this.send({ type: 'endTurn', player }); break;
       case 'open': this.dialog = arg as Dialog; this.resetPickers(); this.mode = null; break;
+      case 'visuals': toggleVisuals(); break;
       case 'close': this.dialog = null; this.counterFor = null; break;
       case 'tab': this.tab = arg as 'bank' | 'players'; this.resetPickers(); break;
       case 'ready': this.seenSeat = player; break;
@@ -259,8 +264,8 @@ export class GameUI {
     $('prompt').innerHTML = `<span>${prompt}</span>${dice}`;
 
     $('hand').innerHTML = RESOURCES.map((r) => `
-      <div class="res" style="--c:${RESOURCE_ICONS[r].color}">
-        <span class="res-icon">${RESOURCE_ICONS[r].icon}</span>
+      <div class="res" style="--c:${RESOURCE_COLORS[r]}">
+        <span class="res-icon">${resourceIcon(r)}</span>
         <b>${covered ? '?' : me.resources[r]}</b>
         <small>${t(`res.${r}`)}</small>
       </div>`).join('');
@@ -312,8 +317,8 @@ export class GameUI {
   private stepper(which: 'give' | 'want', label: string, max: (r: Resource) => number, cap = Infinity) {
     const chosen = total(this[which]);
     return `<div class="picker"><h3>${label}</h3><div class="picker-row">${RESOURCES.map((r) => `
-      <div class="pick" style="--c:${RESOURCE_ICONS[r].color}">
-        <span title="${t(`res.${r}`)}">${RESOURCE_ICONS[r].icon}</span>
+      <div class="pick" style="--c:${RESOURCE_COLORS[r]}">
+        <span title="${t(`res.${r}`)}">${resourceIcon(r)}</span>
         <button data-act="step" data-arg="${which}:${r}:1" ${this[which][r] >= max(r) || chosen >= cap ? 'disabled' : ''}>+</button>
         <b>${this[which][r]}</b>
         <button data-act="step" data-arg="${which}:${r}:-1" ${this[which][r] ? '' : 'disabled'}>−</button>
@@ -333,6 +338,7 @@ export class GameUI {
     } else if (this.dialog === 'menu') {
       body = `<h2>${t('menu.title')}</h2>
         <button class="primary" data-act="close">${t('menu.keep')}</button>
+        <button data-act="visuals">${t(`visuals.${visuals()}`)}</button>
         <button data-act="mainMenu">${t('menu.main')}</button>
         ${this.role === 'local' ? `<p class="note">${t('menu.saved')}</p>` : `<button class="danger" data-act="askLeave">${t('menu.leave')}</button>`}`;
     } else if (this.dialog === 'leave' && this.role !== 'local') {
@@ -357,7 +363,7 @@ export class GameUI {
         ${c === 'landmark' ? '' : fresh ? `<small>${t('new.card')}</small>` : `<button data-act="play" data-arg="${c}" ${canPlay(s, seat, c) ? '' : 'disabled'}>${t('action.play')}</button>`}</div>`).join('')}</div>${close}`;
     } else if (this.dialog === 'corner') {
       body = `<h2>${t('corner.title')}</h2><div class="row">${RESOURCES.map((r) =>
-        `<button data-act="corner" data-arg="${r}">${RESOURCE_ICONS[r].icon} ${t(`res.${r}`)}</button>`).join('')}</div>${close}`;
+        `<button data-act="corner" data-arg="${r}">${resourceIcon(r)} ${t(`res.${r}`)}</button>`).join('')}</div>${close}`;
     } else if (this.dialog === 'windfall') {
       const n = Math.min(2, total(s.bank));
       body = `<h2>${t('windfall.title')}</h2>${this.stepper('want', '', (r) => s.bank[r], n)}
@@ -381,16 +387,16 @@ export class GameUI {
     const tabs = `<div class="row tabs">${(['bank', 'players'] as const).map((k) =>
       `<button data-act="tab" data-arg="${k}" class="${this.tab === k ? 'on' : ''}">${t(`trade.${k}`)}</button>`).join('')}
       <button data-act="close">${t('action.close')}</button></div>`;
-    const amounts = (r: Partial<Resources>) => RESOURCES.filter((k) => r[k]).map((k) => `${r[k]}${RESOURCE_ICONS[k].icon}`).join(' ');
+    const amounts = (r: Partial<Resources>) => RESOURCES.filter((k) => r[k]).map((k) => `${r[k]}${resourceIcon(k)}`).join(' ');
 
     const mine = s.turn.player === seat;
     if (mine && this.tab === 'bank') {
       const legal = this.session.legal().filter((a) => a.type === 'bankTrade');
       return `${tabs}<h3>${t('trade.give')}</h3><div class="row">${RESOURCES.map((r) => {
         const ratio = tradeRatio(s, seat, r);
-        return `<button data-act="bankGive" data-arg="${r}" class="${this.bankGive === r ? 'on' : ''}" ${me.resources[r] >= ratio ? '' : 'disabled'}>${ratio}${RESOURCE_ICONS[r].icon}</button>`;
+        return `<button data-act="bankGive" data-arg="${r}" class="${this.bankGive === r ? 'on' : ''}" ${me.resources[r] >= ratio ? '' : 'disabled'}>${ratio}${resourceIcon(r)}</button>`;
       }).join('')}</div><h3>${t('trade.get')}</h3><div class="row">${RESOURCES.map((r) =>
-        `<button data-act="bankGet" data-arg="${r}" ${legal.some((a) => a.type === 'bankTrade' && a.give === this.bankGive && a.receive === r) ? '' : 'disabled'}>1${RESOURCE_ICONS[r].icon}</button>`).join('')}</div>`;
+        `<button data-act="bankGet" data-arg="${r}" ${legal.some((a) => a.type === 'bankTrade' && a.give === this.bankGive && a.receive === r) ? '' : 'disabled'}>1${resourceIcon(r)}</button>`).join('')}</div>`;
     }
 
     if (this.counterFor !== null) {

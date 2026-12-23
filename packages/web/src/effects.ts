@@ -5,7 +5,7 @@
  */
 import { RESOURCES, type Card, type GameEvent, type Resource, type Resources } from '../../engine/src/index.ts';
 import { t } from './i18n/index.ts';
-import { RESOURCE_ICONS } from './theme.ts';
+import { resourceIcon as icon } from './render/icons.ts';
 
 export type Anchor = { player: number } | { hex: number } | 'bank';
 
@@ -13,6 +13,7 @@ export type Anchor = { player: number } | { hex: number } | 'bank';
 export interface Stage {
   name(player: number): string;
   color(player: number): string;
+  /** icon: a character or our own SVG markup, never anything a player typed. */
   fly(from: Anchor, to: Anchor, icon: string, count?: number): void;
   banner(text: string, color?: string): void;
   toast(text: string): void;
@@ -33,7 +34,6 @@ interface Effect<E> {
 
 const list = (r: Partial<Resources>) => RESOURCES.filter((k) => r[k]).map((k) => `${r[k]} ${t(`res.${k}`)}`).join(', ');
 const names = (rs: Resource[]) => rs.map((r) => t(`res.${r}`)).join(', ');
-const icon = (r: Resource) => RESOURCE_ICONS[r].icon;
 const cardName = (c: Card) => t(`card.${c}`);
 const eachResource = (r: Partial<Resources>, f: (k: Resource, n: number) => void) =>
   RESOURCES.forEach((k) => r[k] && f(k, r[k]!));

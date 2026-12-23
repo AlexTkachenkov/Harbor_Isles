@@ -6,7 +6,7 @@ import { moment, readFrame, readSettings, readTap, unplayed, type Screen } from 
 const screen = (): Screen => ({
   game: 1, names: ['A <b>', 'AI 1'], seat: 0, solo: true, hide: false, color: 0,
   view: viewFor(createGame({ players: 2, seed: 'duo' }), 0),
-  ui: { mode: null, dialog: null, ghost: null, tab: 'bank', give: { timber: 0, clay: 0, wool: 0, grain: 0, ore: 0 },
+  ui: { visuals: 'illustrated', mode: null, dialog: null, ghost: null, tab: 'bank', give: { timber: 0, clay: 0, wool: 0, grain: 0, ore: 0 },
     want: { timber: 0, clay: 0, wool: 0, grain: 0, ore: 0 }, bankGive: null, counterFor: null, seenSeat: null, log: ["A's turn <i>"] },
   effects: [{ n: 4, events: [{ type: 'turnStarted', player: 0 }] }, { n: 7, events: [] }],
 });

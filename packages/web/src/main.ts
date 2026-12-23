@@ -10,6 +10,7 @@ import { serverAvailable } from './session/remote.ts';
 import { COLOR_CHOICES, setFirstColor } from './theme.ts';
 import type { Session } from './session/session.ts';
 import { GameUI } from './ui.ts';
+import { toggleVisuals, visuals } from './visuals.ts';
 
 const KEY = 'harbor-isles.game.v1';
 const $ = (id: string) => document.getElementById(id)!;
@@ -96,6 +97,7 @@ function menu() {
     <div class="sheet">
       <h1 class="logo">${logoSvg(t('app.title'))}</h1>
       <p>${t('app.tagline')}</p>
+      <button id="visuals"></button>
       <div class="row modes">
         <button id="modeAi">${t('setup.mode.ai')}</button><button id="modeShared">${t('setup.mode.shared')}</button>
       </div>
@@ -114,6 +116,9 @@ function menu() {
       <button class="primary" id="start">${t('setup.start')}</button>
       ${resumable ? `<button id="resume">${t('setup.resume')}</button>` : ''}
     </div>`;
+  const showLook = () => ($('visuals').textContent = t(`visuals.${visuals()}`));
+  $('visuals').onclick = () => { toggleVisuals(); showLook(); };
+  showLook();
   const count = $('count') as HTMLSelectElement;
   const refresh = () => {
     [0, 1, 2, 3].forEach((i) => ($(`name${i}`).hidden = i >= (solo ? 1 : Number(count.value))));
@@ -213,7 +218,7 @@ function addOnlineControls(backend: OnlineBackend) {
       value="${linkedCode()}">
     <button id="enter" class="primary"></button>
     <small id="onlineError"></small><h3>${t('online.local')}</h3>`;
-  document.querySelector('#menu .sheet p')!.after(box);
+  $('visuals').after(box);
   const value = (id: string) => ($(id) as HTMLInputElement).value.trim();
   const button = $('enter') as HTMLButtonElement;
   // One button: an empty code box makes a new game, a filled one joins it.

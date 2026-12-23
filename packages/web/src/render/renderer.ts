@@ -1,7 +1,9 @@
-import type { GameState, HarborType } from '../../../engine/src/index.ts';
-import { PLAYER_COLORS, RESOURCE_ICONS, TERRAIN_COLORS } from '../theme.ts';
+import { RESOURCES, type GameState, type HarborType } from '../../../engine/src/index.ts';
+import { PLAYER_COLORS, RESOURCE_COLORS, TERRAIN_COLORS } from '../theme.ts';
 import { getSprite, shade, type SpriteName } from './art.ts';
 import { Camera, type Point } from './camera.ts';
+import { illustrated } from '../visuals.ts';
+import { RESOURCE_EMOJI, resourceImage } from './icons.ts';
 
 export interface Highlights { vertices: number[]; edges: number[]; hexes: number[] }
 export type Spot = { kind: 'vertex' | 'edge' | 'hex'; id: number };
@@ -41,6 +43,7 @@ export class Renderer {
     this.camera = new Camera(eye);
     this.ctx = canvas.getContext('2d')!;
     new ResizeObserver(() => this.resize()).observe(canvas);
+    for (const r of RESOURCES) resourceImage(r).addEventListener('load', () => this.redraw());
   }
 
   private resize() {
@@ -264,14 +267,17 @@ export class Renderer {
       this.sprite('boat', x, y, harborColor(harbor.type), 0, 1, DEPTH.shallows);
       labels.push(() => {
         const p = this.camera.project(x, y + 0.3, 0, DEPTH.label);
-        const text = harbor.type === 'any' ? '3:1' : `2:1 ${RESOURCE_ICONS[harbor.type].icon}`;
+        const icon = harbor.type !== 'any' && illustrated() ? resourceImage(harbor.type) : null;
+        const text = harbor.type === 'any' ? '3:1' : icon ? '2:1' : `2:1 ${RESOURCE_EMOJI[harbor.type]}`;
         const size = Math.max(9, p.scale * 0.24);
         c.font = `600 ${size}px system-ui, sans-serif`;
-        const w = c.measureText(text).width + size * 0.8;
+        const side = icon ? size * 1.35 : 0, gap = icon ? size * 0.2 : 0;
+        const w = c.measureText(text).width + gap + side + size * 0.8;
         c.fillStyle = '#fdf8ea';
         c.beginPath(); c.roundRect(p.x - w / 2, p.y - size * 0.7, w, size * 1.4, size * 0.5); c.fill();
         c.fillStyle = '#26333d'; c.textAlign = 'center'; c.textBaseline = 'middle';
-        c.fillText(text, p.x, p.y + 1);
+        c.fillText(text, p.x - (gap + side) / 2, p.y + 1);
+        if (icon?.complete) c.drawImage(icon, p.x + w / 2 - size * 0.4 - side, p.y - side / 2, side, side);
       });
     }
 
@@ -366,4 +372,4 @@ export class Renderer {
 }
 
 const ease = (k: number) => (k < 0.75 ? (k / 0.75) ** 2 : 1 - Math.sin(((k - 0.75) / 0.25) * Math.PI) * 0.08);
-const harborColor = (type: HarborType) => (type === 'any' ? '#d8d2c4' : RESOURCE_ICONS[type].color);
+const harborColor = (type: HarborType) => (type === 'any' ? '#d8d2c4' : RESOURCE_COLORS[type]);
