@@ -12,6 +12,15 @@ near edge of the board. Open the pages straight from disk. Not in the game yet.
   the rest now and then (tulip, lavender, bluebell, pink clover, buttercup, forget-me-not, pink and yellow blossoms).
   Dropped after the options page: sunflower, poppy, cornflower, marigold, white daisy. Whole tile is about 4,365 faces
   per view.
+- `mountain.html`: mountain, approved 2026-12-24 (option A of the options page). One sculpted massif: main crest with the
+  high summit, a saddle and a second summit, spurs, ridges behind; snow on the flatter faces above the snow line, bare rock
+  on steep faces, rock banded by height; a tan trail up to a ledge with the ore mine (timber frame round a dark opening, no
+  light), rails, ore cart, blue ore and copper piles, wheelbarrow. Stones are depth-sorted with the terrain (a ridge hides
+  the ones behind it); the ground between is plain flat floor, no mesh lines. Far edge, middle and near edge of the board.
+- `mountain-options.html`: the mountain options at the middle of the board, kept for later. A is the approved one; B is a
+  horseshoe of peaks round a basin with a frozen tarn, a glacier tongue and a hut; C is terraced benches with a switchback
+  road (like the clay quarry); D is one great horn with a base camp. Earlier ideas that were dropped (cones with a snow
+  cap standing on a grid, faceted crags, stepped strata) are not saved.
 - `clay.html`: clay, the stepped quarry (B in the options), picked 2026-12-24.
 - `clay-options.html`: all three clay ideas, kept for later: A mine in the clay hills, B stepped quarry, C brickworks
   with a smoking kiln. Shown at the middle of the board, with the woodland for comparison.
