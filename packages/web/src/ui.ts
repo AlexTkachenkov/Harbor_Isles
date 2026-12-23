@@ -10,6 +10,7 @@ import type { Session } from './session/session.ts';
 import { createStage } from './stage.ts';
 import { resourceIcon } from './render/icons.ts';
 import { PLAYER_COLORS, RESOURCE_COLORS } from './theme.ts';
+import { cursor, setCursor, type Cursor } from './cursor.ts';
 import { animations, setAnimations, showAnimations } from './motion.ts';
 import { setVisuals, showVisuals, toggleVisuals, visuals, type Visuals } from './visuals.ts';
 
@@ -160,6 +161,7 @@ export class GameUI {
       case 'visuals': toggleVisuals(); break;
       case 'look': setVisuals(arg as Visuals); break;
       case 'motion': setAnimations(arg === 'on'); break;
+      case 'pointer': setCursor(arg as Cursor); break;
       case 'close': this.dialog = null; this.counterFor = null; break;
       case 'tab': this.tab = arg as 'bank' | 'players'; this.resetPickers(); break;
       case 'ready': this.seenSeat = player; break;
@@ -358,6 +360,8 @@ export class GameUI {
           choice('look', v, t(`settings.${v}`), visuals() === v)).join('')}</div>
         <h3>${t('settings.animations')}</h3><div class="row">${[true, false].map((on) =>
           choice('motion', on ? 'on' : 'off', t(on ? 'settings.on' : 'settings.off'), animations() === on)).join('')}</div>
+        <h3>${t('settings.pointer')}</h3><div class="row">${(['dot', 'mouse'] as const).map((c) =>
+          choice('pointer', c, t(`settings.${c}`), cursor() === c)).join('')}</div>
         <button data-act="open" data-arg="menu">${t('settings.back')}</button>`;
     } else if (this.dialog === 'leave' && this.role !== 'local') {
       body = `<h2>${t('menu.leave')}?</h2><p class="note">${t(`menu.leave.${this.role}`)}</p>
