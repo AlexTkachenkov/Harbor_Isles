@@ -7,7 +7,7 @@ import { DIFFICULTIES, type Difficulty } from '../../ai/src/index.ts';
 import type { OnlineBackend, OnlineRoom, RoomEvents } from './online/backend.ts';
 import { serverBackend } from './online/server.ts';
 import { serverAvailable } from './session/remote.ts';
-import { PLAYER_COLORS } from './theme.ts';
+import { COLOR_CHOICES, setFirstColor } from './theme.ts';
 import type { Session } from './session/session.ts';
 import { GameUI } from './ui.ts';
 
@@ -19,6 +19,7 @@ let ui: GameUI | null = null;
 let current: Saved | null = null;
 let local: LocalSession | null = null;
 let solo = true;
+let myColor = 0;
 const renderer = new Renderer($('canvas') as HTMLCanvasElement);
 
 function load(): Saved | null {
@@ -37,6 +38,7 @@ function begin(session: Session, hide: boolean) {
   $('game').hidden = false;
   $('fx').innerHTML = '';
   $('log').innerHTML = '';
+  setFirstColor(session instanceof LocalSession ? session.color : 0);
   const role = session instanceof LocalSession ? 'local' : session.seat() === 0 ? 'host' : 'guest';
   // Local games are saved, so the main menu can simply replace them. Online games keep running behind it.
   ui = new GameUI(session, renderer, hide, role, { menu: role === 'local' ? menu : pause, leave: menu });
@@ -101,7 +103,9 @@ function menu() {
         <select id="count">${[2, 3, 4].map((n) => `<option ${n === 4 ? 'selected' : ''}>${n}</option>`).join('')}</select>
       </label>
       <div id="names">${[0, 1, 2, 3].map((i) =>
-        `<input id="name${i}" maxlength="14" style="--c:${PLAYER_COLORS[i]}" value="${t('setup.name', { n: i + 1 })}">`).join('')}</div>
+        `<input id="name${i}" maxlength="14" style="--c:${COLOR_CHOICES[i]}" value="${t('setup.name', { n: i + 1 })}">`).join('')}</div>
+      <div id="colorRow" class="colors" role="group" aria-label="${t('setup.color')}">${COLOR_CHOICES.map((c, i) =>
+        `<button id="color${i}" style="--c:${c}" aria-label="${t(`color.${i}`)}"></button>`).join('')}</div>
       <label id="hideRow" class="check"><input type="checkbox" id="hide" checked> ${t('setup.hide')}</label>
       <label id="levelRow">${t('setup.difficulty')}
         <select id="level">${DIFFICULTIES.map((d) => `<option value="${d}">${t(`setup.${d}`)}</option>`).join('')}</select>
@@ -114,11 +118,18 @@ function menu() {
   const refresh = () => {
     [0, 1, 2, 3].forEach((i) => ($(`name${i}`).hidden = i >= (solo ? 1 : Number(count.value))));
     $('hideRow').hidden = solo;
+    $('colorRow').hidden = !solo;
+    $('name0').style.setProperty('--c', COLOR_CHOICES[solo ? myColor : 0]!);
+    COLOR_CHOICES.forEach((_, i) => {
+      $(`color${i}`).classList.toggle('on', i === myColor);
+      $(`color${i}`).setAttribute('aria-pressed', String(i === myColor));
+    });
     $('levelRow').hidden = $('levelNote').hidden = !solo;
     $('modeAi').classList.toggle('on', solo);
     $('modeShared').classList.toggle('on', !solo);
   };
   count.onchange = refresh;
+  COLOR_CHOICES.forEach((_, i) => ($(`color${i}`).onclick = () => { myColor = i; refresh(); }));
   $('modeAi').onclick = () => { solo = true; refresh(); };
   $('modeShared').onclick = () => { solo = false; refresh(); };
   refresh();
@@ -126,7 +137,7 @@ function menu() {
     const names = Array.from({ length: Number(count.value) }, (_, i) =>
       solo && i ? t('setup.botName', { n: i }) : ($(`name${i}`) as HTMLInputElement).value.trim() || t('setup.name', { n: i + 1 }));
     const difficulty = ($('level') as HTMLSelectElement).value as Difficulty;
-    play(LocalSession.create(names, solo ? { hide: false, difficulty } : { hide: ($('hide') as HTMLInputElement).checked }, save));
+    play(LocalSession.create(names, solo ? { hide: false, difficulty, color: myColor } : { hide: ($('hide') as HTMLInputElement).checked }, save));
   };
   if (resumable) $('resume').onclick = () => play(new LocalSession(resumable, save));
   if (online) addOnlineControls(online);
@@ -169,7 +180,7 @@ const roomEvents: RoomEvents = {
     $('menu').innerHTML = `<div class="sheet">
       <div class="code-row"><h1 class="code">${lobby.code}</h1><button id="copy">🔗 ${t('online.copy')}</button></div>
       <p>${t('online.share')}</p>
-      <div class="lobby">${lobby.names.map((n, i) => `<div style="--c:${PLAYER_COLORS[i]}">${n.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)}</div>`).join('')}</div>
+      <div class="lobby">${lobby.names.map((n, i) => `<div style="--c:${COLOR_CHOICES[i]}">${n.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)}</div>`).join('')}</div>
       ${lobby.seat === 0 ? `<button class="primary" id="go" ${lobby.names.length < 2 ? 'disabled' : ''}>${t('online.start')}</button>` : `<p>${t('online.wait')}</p>`}
       <small id="onlineError"></small><button id="back">${t('online.leave')}</button></div>`;
     $('back').onclick = menu;
