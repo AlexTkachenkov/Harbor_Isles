@@ -32,7 +32,7 @@ This was picked for the harbor boats on 2026-12-23; use it for new mockups.
 | `const TILT` (how much the ground is foreshortened) | `0.72`, about 36° above the board | `0.5`, about 27° above the board |
 | `depth.perUnit` (how far things pop out in stereo) | `0.024` | `0.015` |
 
-The degrees are `atan(TILT)`. The game's own camera (`src/render/camera.ts`) is separate and unchanged: it looks
+The degrees are `atan(TILT)`. In the game, the 3D boats and floating houses are drawn at the picked angle. The game's own camera (`src/render/camera.ts`) is separate and unchanged: it looks
 down from much higher, about 56°.
 
 The boat pages also flatten the pop-out of tall parts: `depth: { perUnit: 0.015, floor: 0.45, above: 0.25 }`.

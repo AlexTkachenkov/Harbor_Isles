@@ -1,7 +1,8 @@
 /**
  * The floating house that marks a place for a settlement in the illustrated look: a
  * small gabled house in three dimensions that hovers and bobs.
- * It is drawn in parallel projection (Camera.stand), so every one is seen from the same angle. Shape and depth only, so it can be
+ * It is seen from lower than
+ * the board is (see README, "Mockup viewing angle"), in parallel projection, so every one looks alike. Shape and depth only, so it can be
  * tested alone; renderer.ts draws it. Sizes are in board units, where a tile's side is 1.
  */
 
@@ -25,13 +26,18 @@ export const HOVER: Hover = { size: 0.7, height: 0.2, travel: 0.077, speed: 0.28
 
 /** At size 1: half its length and width, and its wall and ridge heights. Then how far it is turned. */
 const HALF_LONG = 0.19, HALF_WIDE = 0.14, WALL = 0.19, RIDGE = 0.27, TURN = 0.6;
+/** How much the ground under the house is foreshortened: seen from about 27 degrees above it. */
+const SEEN = 0.5;
 /** Towards the viewer and towards the light, for hiding far faces and shading the rest. */
-const VIEW: Vec = [0, 1, 0.83];
+const VIEW: Vec = [0, 1, SEEN];
 const LIGHT: Vec = [-0.6, 0.55, 0.58];
 
 /** How high it floats at this time in milliseconds. */
 export const lift = (time: number, { height, travel, speed }: Hover = HOVER) =>
   height + travel * Math.sin((time / 1000) * speed * 2 * Math.PI);
+
+/** A point of the house, from its spot on the ground, to [right, down] on screen, in board units. */
+export const seen = ([dx, dy, up]: Vec): [number, number] => [dx, dy * SEEN - up];
 
 /**
  * How far out of the board a point at this height stands in stereo. Less than its true height, and
