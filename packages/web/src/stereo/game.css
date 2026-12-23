@@ -1,0 +1,51 @@
+/*
+ * The game screen as a side-by-side pair (stereo/game.ts). The board's depth comes from its two
+ * renderers; here the controls get theirs, with the same --way and --k as the menu. Everything is
+ * sized from the copy's width, and these selectors outrank the wide-window layout in style.css.
+ */
+#game.stereo { display: flex; flex-direction: column; height: 100dvh; --w: 250px; --k: 1; }
+#game.stereo .eyes { max-height: 100%; }
+#game.stereo .eye { padding: 0 0 .3em; gap: .35em; font-size: calc(var(--w) / 22); overflow: hidden; background: var(--bg); }
+#game.stereo .focus-dot { margin-top: 6px; width: 12px; height: 12px; }
+#game.stereo #players { display: flex; flex-direction: row; gap: .3em; padding: 0 .5em; }
+#game.stereo .chip { flex: 1; padding: .2em .35em; border-left-width: 0; border-top: .35em solid var(--c); }
+#game.stereo .chip-stats { font-size: .82em; column-gap: .4em; }
+#game.stereo #board { flex: 0 1 calc(var(--w) * .82); min-height: 90px; }
+#game.stereo #panel { flex: none; display: flex; flex-direction: column; gap: .35em; padding: 0 .6em; overflow: visible; }
+#game.stereo #prompt { min-height: 2.4em; gap: .4em; }
+#game.stereo .dice { font-size: 2em; letter-spacing: 1px; }
+#game.stereo #hand { gap: .25em; }
+#game.stereo .res { padding: .2em; column-gap: .2em; }
+#game.stereo .res b { font-size: 1.2em; }
+#game.stereo .res small { display: block; font-size: .72em; }
+#game.stereo #actions { gap: .3em; }
+#game.stereo #actions button { min-height: 2.6em; padding: .2em .1em; font-size: .88em; }
+#game.stereo .info { font-size: .78em; }
+#game.stereo #log { display: none; }
+#game.stereo #modal { position: absolute; }
+#game.stereo .sheet { width: calc(100% - .8em); max-height: calc(100% - 1em); padding: .8em; gap: .6em; }
+#game.stereo .sheet h2 { font-size: 1.2em; }
+#game.stereo .sheet h3, #game.stereo .note, #game.stereo .card p { font-size: .9em; }
+#game.stereo .picker-row { gap: .25em; }
+#game.stereo .pick button { min-height: 2.4em; }
+#game.stereo .roll { font-size: 5em; }
+#game.stereo .flyer { font-size: 1.7em; }
+/* Depth: a bigger --z stands out further. */
+#game.stereo .chip, #game.stereo #prompt > *, #game.stereo .res, #game.stereo #actions button, #game.stereo .info,
+#game.stereo .sheet, #game.stereo .sheet button, #game.stereo #fx { transform: translateX(calc(var(--z, 0) * var(--way) * var(--k) * 1px)); }
+#game.stereo .info { --z: 3; }
+#game.stereo #prompt > * { --z: 4; }
+#game.stereo .chip { --z: 5; }
+#game.stereo .res { --z: 6; }
+#game.stereo .chip.active { --z: 9; }
+#game.stereo #actions button { --z: 7; }
+#game.stereo #actions button:disabled { --z: 3; }
+#game.stereo #actions button.primary { --z: 11; }
+#game.stereo #actions button.on { --z: 13; }
+/* A button inside the sheet moves relative to the sheet. */
+#game.stereo .sheet { --z: 8; }
+#game.stereo .sheet button { --z: 4; }
+#game.stereo .sheet button.on { --z: 7; }
+/* Banners, dice and flying tokens pass over the board, nearer than anything on it. */
+#game.stereo #fx { --z: 12; }
+#game.stereo .pointer { z-index: 6; }

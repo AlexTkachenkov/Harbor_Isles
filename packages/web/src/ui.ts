@@ -20,6 +20,10 @@ export interface Exits {
   /** Give the game up. */
   leave(): void;
 }
+/** A board that brings its own effects layer: the stereo pair, which draws everything twice. */
+export interface PairedBoard extends Pick<Renderer, 'update' | 'hit'> {
+  createStage(names: () => string[], view: () => GameState): Stage;
+}
 type Counts = Record<Resource, number>;
 const zero = (): Counts => ({ timber: 0, clay: 0, wool: 0, grain: 0, ore: 0 });
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -41,8 +45,9 @@ export class GameUI {
 
   private suspended = false;
 
-  constructor(private session: Session, private renderer: Renderer, private hideHands: boolean, readonly role: Role, private exits: Exits) {
-    this.stage = createStage($('fx'), renderer, () => session.names, () => session.view());
+  constructor(private session: Session, private renderer: Renderer | PairedBoard, private hideHands: boolean, readonly role: Role, private exits: Exits) {
+    const names = () => session.names, view = () => session.view();
+    this.stage = 'createStage' in renderer ? renderer.createStage(names, view) : createStage($('fx'), renderer, names, view);
     session.subscribe((events) => {
       this.ghost = null;
       this.render();
