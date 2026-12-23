@@ -6,6 +6,7 @@
 import { DIFFICULTIES, type Difficulty } from '../../../ai/src/index.ts';
 import { t } from '../i18n/index.ts';
 import { logoSvg } from '../render/logo.ts';
+import { cursor, setCursor } from '../cursor.ts';
 import { animations, setAnimations } from '../motion.ts';
 import { COLOR_CHOICES } from '../theme.ts';
 import { setVisuals, visuals } from '../visuals.ts';
@@ -69,6 +70,8 @@ export function createMenu(root: HTMLElement, choices: Choices, actions: MenuAct
         <div class="pair">${(['simple', 'illustrated'] as const).map((v) => button(`look-${v}`, t(`settings.${v}`), visuals() === v)).join('')}</div>
         ${caption(t('settings.animations'))}
         <div class="pair">${button('motion-on', t('settings.on'), animations())}${button('motion-off', t('settings.off'), !animations())}</div>
+        ${caption(t('settings.pointer'))}
+        <div class="pair">${(['dot', 'mouse'] as const).map((c) => button(`pointer-${c}`, t(`settings.${c}`), cursor() === c)).join('')}</div>
         <div class="line">${button('back', t('settings.back'))}</div>
       </div>`;
     const setup = `
@@ -116,6 +119,7 @@ export function createMenu(root: HTMLElement, choices: Choices, actions: MenuAct
     if (id === 'settings' || id === 'back') settings = id === 'settings';
     else if (id.startsWith('look-')) setVisuals(id === 'look-simple' ? 'simple' : 'illustrated');
     else if (id.startsWith('motion-')) setAnimations(id === 'motion-on');
+    else if (id.startsWith('pointer-')) setCursor(id === 'pointer-mouse' ? 'mouse' : 'dot');
     else if (id === 'modeAi') choices.solo = true;
     else if (id === 'modeShared') choices.solo = false;
     else if (id === 'hide') choices.hide = !choices.hide;
