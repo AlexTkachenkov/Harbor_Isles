@@ -7,7 +7,7 @@ import { DIFFICULTIES, type Difficulty } from '../../../ai/src/index.ts';
 import { t } from '../i18n/index.ts';
 import { logoSvg } from '../render/logo.ts';
 import { COLOR_CHOICES } from '../theme.ts';
-import { attachPointer, onPointerChange, POINTER_STYLES, setPointer, type AttachedPointer, type PointerStyle } from './pointer.ts';
+import { attachPointer, type AttachedPointer } from './pointer.ts';
 
 export interface Choices {
   solo: boolean;
@@ -28,6 +28,7 @@ const LOGO_SHIFT = 1.4;
 const SIZE = { usual: 250, min: 160, max: 430, step: 20 };
 const GAP = 12;
 const SIZE_KEY = 'harbor-isles.stereo.size';
+
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 export function createMenu(root: HTMLElement, choices: Choices, actions: MenuActions) {
@@ -39,17 +40,12 @@ export function createMenu(root: HTMLElement, choices: Choices, actions: MenuAct
       <button id="smaller">− ${t('stereo.smaller')}</button>
       <button id="bigger">+ ${t('stereo.bigger')}</button>
       <button id="cross" aria-pressed="false">${t('stereo.cross')}</button>
-      <span class="styles" role="group" aria-label="${t('stereo.pointer')}">${t('stereo.pointer')}
-        ${POINTER_STYLES.map((id) => `<button data-style="${id}">${t(`stereo.pointer.${id}`)}</button>`).join('')}
-        <span class="imitate"><input type="color" id="pointerColor" aria-label="${t('stereo.pointerColor')}">
-          <input type="range" id="pointerSize" min="0.8" max="3" step="0.1" aria-label="${t('stereo.pointerSize')}"></span>
-      </span>
     </div>`;
   const view = root.querySelector<HTMLElement>('.stereo-view')!;
   const eyes = [...root.querySelectorAll<HTMLElement>('.eye')];
   let resumable = false;
   let cross = false;
-  let arrows: AttachedPointer | null = null;
+  let pointer: AttachedPointer | null = null;
   let size = SIZE.usual;
   try { size = Number(localStorage.getItem(SIZE_KEY)) || SIZE.usual; } catch { /* private browsing */ }
 
@@ -95,7 +91,7 @@ export function createMenu(root: HTMLElement, choices: Choices, actions: MenuAct
     if (focused) eyes[focused.side]?.querySelector<HTMLElement>(`[data-id="${focused.id}"]`)?.focus();
     fit();
     // The copies were rebuilt under a still pointer, so put its markers back.
-    arrows?.refresh();
+    pointer?.refresh();
   }
 
   function press(id: string) {
@@ -138,7 +134,7 @@ export function createMenu(root: HTMLElement, choices: Choices, actions: MenuAct
   pair.addEventListener('pointermove', (e) => mark('lit', target(e)?.dataset.id));
   pair.addEventListener('pointerleave', () => mark('lit', undefined));
   // After the line above, so a control is measured where hovering has raised it.
-  arrows = attachPointer(pair);
+  pointer = attachPointer(pair);
 
   const control = (id: string) => root.querySelector<HTMLButtonElement>(`#${id}`)!;
   const resize = (by: number) => {
@@ -158,30 +154,13 @@ export function createMenu(root: HTMLElement, choices: Choices, actions: MenuAct
     render();
   };
 
-  const styleButtons = [...root.querySelectorAll<HTMLButtonElement>('[data-style]')];
-  for (const button of styleButtons) button.onclick = () => setPointer({ style: button.dataset.style as PointerStyle });
-  const color = root.querySelector<HTMLInputElement>('#pointerColor')!;
-  const scale = root.querySelector<HTMLInputElement>('#pointerSize')!;
-  color.oninput = () => setPointer({ color: color.value });
-  scale.oninput = () => setPointer({ size: Number(scale.value) });
-  onPointerChange((pointer) => {
-    for (const button of styleButtons) {
-      const on = button.dataset.style === pointer.style;
-      button.classList.toggle('on', on);
-      button.setAttribute('aria-pressed', String(on));
-    }
-    color.value = pointer.color;
-    scale.value = String(pointer.size);
-    root.querySelector<HTMLElement>('.imitate')!.hidden = pointer.style !== 'system';
-  });
-
   new ResizeObserver(fit).observe(view);
 
   return {
     /** Call each time the menu comes on screen. */
     show(canResume: boolean) {
       resumable = canResume;
-      arrows?.hide();
+      pointer?.hide();
       render();
     },
   };
