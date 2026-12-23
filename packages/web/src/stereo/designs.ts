@@ -28,6 +28,12 @@ export function height(design: Design, u: number, v: number): number {
  */
 export function flatX(design: Design, x: number, v: number, width: number, shift: number): number {
   let from = x;
-  for (let i = 0; i < 8; i++) from = x - shift * height(design, Math.min(1, Math.max(0, from / width)), v);
+  // Steep sides close in on the answer slowly, so go on until it stops moving.
+  for (let i = 0; i < 30; i++) {
+    const next = x - shift * height(design, Math.min(1, Math.max(0, from / width)), v);
+    const moved = Math.abs(next - from);
+    from = next;
+    if (moved < 0.01) break;
+  }
   return from;
 }
