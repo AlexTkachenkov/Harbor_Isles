@@ -29,6 +29,28 @@ test('the pointer finds the same spot of the board in the other copy', () => {
   assert.ok(Math.abs(right.apart(b.y, 0.2) - (a.x - b.x)) < 1e-9);
 });
 
+test('zoom enlarges the board about its middle, stops at its edges and keeps depth mild', () => {
+  const flat = fitted(0);
+  const before = flat.project(1, 2);
+  flat.look(2, 0, 0);
+  const after = flat.project(1, 2);
+  assert.ok(Math.abs(after.x - 200 - 2 * (before.x - 200)) < 1e-9);
+  assert.ok(Math.abs(after.y - 150 - 2 * (before.y - 150)) < 1e-9);
+  const far = flat.look(2, 1e6, -1e6);
+  assert.ok(far.x > 0 && far.x < 400 && far.y < 0 && far.y > -300);
+  assert.deepEqual(flat.look(1, 50, 50), { x: 0, y: 0 });
+  assert.deepEqual(flat.project(1, 2), before);
+
+  const left = fitted(0.5), right = fitted(-0.5);
+  const apart = () => left.project(1, 0, 0, 0.3).x - right.project(1, 0, 0, 0.3).x;
+  const plain = apart();
+  left.look(3, 40, 30);
+  right.look(3, 40, 30);
+  assert.ok(apart() > plain && apart() < plain * 2, 'three times the size, less than twice the depth');
+  const a = left.project(1, 2, 0, 0.2), b = right.project(1, 2, 0, 0.2);
+  assert.ok(Math.abs(left.apart(a.y, 0.2) - (b.x - a.x)) < 1e-9);
+});
+
 test('button shapes meet the board at their edges and warp without folding over', () => {
   for (const design of DESIGNS) {
     for (const [u, v] of [[0, 0.5], [1, 0.5]] as const) assert.equal(Math.abs(height(design, u, v)), 0);

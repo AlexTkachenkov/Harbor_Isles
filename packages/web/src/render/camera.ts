@@ -13,6 +13,19 @@ export class Camera {
   private f = 1;
   private cx = 0;
   private cy = 0;
+  // The window the board is seen through, and the size the whole board takes in it.
+  private width = 0;
+  private height = 0;
+  private boardWidth = 0;
+  private boardHeight = 0;
+  /** What was asked for by look(), and the drag that is possible of it. */
+  private zoom = 1;
+  private wantX = 0;
+  private wantY = 0;
+  private panX = 0;
+  private panY = 0;
+  /** Stereo depth is counted from the ground in the middle of the window. */
+  private middle = 0;
 
   private eye: number;
 
@@ -38,6 +51,45 @@ export class Camera {
     this.f = Math.min((width - padding * 2) / (maxX - minX), (height - padding * 2) / (maxY - minY));
     this.cx = width / 2 - (this.f * (minX + maxX)) / 2;
     this.cy = height / 2 - (this.f * (minY + maxY)) / 2;
+    this.width = width;
+    this.height = height;
+    this.boardWidth = this.f * (maxX - minX) + padding * 2;
+    this.boardHeight = this.f * (maxY - minY) + padding * 2;
+    this.settle();
+  }
+
+  /**
+   * Zoom in, where 1 shows the whole board, and drag it by some pixels. The board can't be dragged
+   * further than its edges; the drag that was possible is returned.
+   */
+  look(zoom: number, panX: number, panY: number): { x: number; y: number } {
+    this.zoom = Math.max(1, zoom);
+    this.wantX = panX;
+    this.wantY = panY;
+    this.settle();
+    return { x: this.panX, y: this.panY };
+  }
+
+  private settle() {
+    const within = (want: number, board: number, window: number) => {
+      const room = Math.max(0, (board * this.zoom - window) / 2);
+      return Math.min(room, Math.max(-room, want));
+    };
+    this.panX = within(this.wantX, this.boardWidth, this.width);
+    this.panY = within(this.wantY, this.boardHeight, this.height);
+    const half = this.height / 2;
+    this.middle = this.zoom === 1 ? 0 : this.ground(half - this.panY / this.zoom) - this.ground(half);
+  }
+
+  /** The distance down the board of what shows at this height, before any zoom. */
+  private ground(screenY: number): number {
+    const v = (screenY - this.cy) / this.f;
+    return (v * DISTANCE) / (COS + v * SIN);
+  }
+
+  /** Sideways move in one copy. It grows more slowly than the zoom, so depth stays comfortable. */
+  private aside(y: number, depthScale: number, z: number): number {
+    return this.eye * this.f * Math.sqrt(this.zoom) * depthScale * (z + (y - this.middle) * SLOPE);
   }
 
   /**
@@ -46,9 +98,12 @@ export class Camera {
    */
   project(x: number, y: number, h = 0, z = 0): Point {
     const q = this.raw(x, y, h);
-    const scale = this.f * q.scale;
-    const aside = this.eye * scale * (z + h * 0.5 + y * SLOPE);
-    return { x: this.cx + this.f * q.x + aside, y: this.cy + this.f * q.y, scale };
+    const zoomed = (flat: number, half: number, pan: number) => half + this.zoom * (flat - half) + pan;
+    return {
+      x: zoomed(this.cx + this.f * q.x, this.width / 2, this.panX) + this.aside(y, q.scale, z + h * 0.5),
+      y: zoomed(this.cy + this.f * q.y, this.height / 2, this.panY),
+      scale: this.zoom * this.f * q.scale,
+    };
   }
 
   /**
@@ -56,8 +111,8 @@ export class Camera {
    * other copy. `z` is how far that ground stands out.
    */
   apart(screenY: number, z = 0): number {
-    const v = (screenY - this.cy) / this.f;
-    const y = (v * DISTANCE) / (COS + v * SIN);
-    return -2 * this.eye * (this.f / (DISTANCE - y * SIN)) * (z + y * SLOPE);
+    const half = this.height / 2;
+    const y = this.ground(half + (screenY - half - this.panY) / this.zoom);
+    return -2 * this.aside(y, 1 / (DISTANCE - y * SIN), z);
   }
 }
