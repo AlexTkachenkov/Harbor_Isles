@@ -15,7 +15,7 @@ The simple look stays as it is. The brick roads and floating settlement houses a
 | 4 | Trees and mountains | Not started |
 | 5 | Other props | Not started |
 | 6 | Land tiles | Not started |
-| 7 | Sea, beach, piers and boats | Not started |
+| 7 | Sea, beach, piers and boats | The harbor boats are in; sea, beach and piers not started |
 | 8 | Number tokens | Not started |
 | 9 | Dice | Not started |
 | 10 | Spot markers | The floating house for new settlements is in |
@@ -46,7 +46,7 @@ B1 from `mockups/boats-b.html` is in the game. Kept for later: A (sloop), C (lon
 | `packages/engine` | The rules. Pure TypeScript, no screen, no network. |
 | `packages/ai` | Computer opponents. They see only what a player sees; new difficulty ranks plug into `BOTS`. |
 | `packages/server` | Self-hosted referee for online play: join by code, hidden hands stay on the server. |
-| `packages/web` | The browser game. `src/effects.ts` maps every rule event to its animation and log line; `src/render/art.ts` holds the board art, `art/icons` the resource icons; `src/i18n` the texts. `src/visuals.ts` is the switch between the simple and the illustrated look, and `src/render/paving.ts` holds the brick roads and the settings of the wave they float on while being chosen. |
+| `packages/web` | The browser game. `src/effects.ts` maps every rule event to its animation and log line; `src/render/art.ts` holds the board art, `src/render/boat.ts` the 3D harbor boat, `art/icons` the resource icons; `src/i18n` the texts. `src/visuals.ts` is the switch between the simple and the illustrated look, and `src/render/paving.ts` holds the brick roads and the settings of the wave they float on while being chosen. |
 | `docs/RULES.md` | The rules the engine follows. |
 
 ## Develop

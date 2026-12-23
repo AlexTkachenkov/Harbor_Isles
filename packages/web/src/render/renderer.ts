@@ -1,6 +1,7 @@
 import { RESOURCES, type GameState, type HarborType } from '../../../engine/src/index.ts';
 import { PLAYER_COLORS, RESOURCE_COLORS, TERRAIN_COLORS } from '../theme.ts';
 import { getSprite, shade, type SpriteName } from './art.ts';
+import { boatShadow, boatShapes, type Shape } from './boat.ts';
 import { Camera, type Point } from './camera.ts';
 import { HOVER, houseFaces, houseDepth, lift, tint } from './house.ts';
 import { illustrated } from '../visuals.ts';
@@ -45,13 +46,15 @@ export class Renderer {
   private raiderMove: { from: number; start: number } | null = null;
   private glow: { edges: number[]; start: number; color: string } | null = null;
   private frame = 0;
-  /* For what floats (houses and roads): the board without it, a layer to see it through, and its clock. */
+  /* For what floats (boats, houses and roads): the board without it, a layer to see it through, and its clock. */
   private below: HTMLCanvasElement | null = null;
   private layer: HTMLCanvasElement | null = null;
   private ticking = 0;
   private step = 0;
   /* Set by each full drawing where roads float: the pieces that stand over them. */
   private over: (() => void)[] = [];
+  /* Set by each full drawing: the harbors' labels, which in the illustrated look follow the boats. */
+  private labels: (() => void)[] = [];
   /** `eye`: 0 draws the flat board, +0.5 or -0.5 one copy of a stereo pair (see camera.ts). */
   constructor(readonly canvas: HTMLCanvasElement, private eye = 0) {
     this.camera = new Camera(eye);
@@ -76,7 +79,8 @@ export class Renderer {
     const points: [number, number, number?][] = this.seaOutline();
     for (const harbor of this.state?.board.harbors ?? []) {
       const [x, y] = this.harborSpot(harbor.edge);
-      points.push([x, y, 0.75], [x - 0.65, y + 0.55], [x + 0.65, y + 0.55]);
+      // The 3D boat's mast reaches higher than the picture of the simple look.
+      points.push([x, y, illustrated() ? 1.05 : 0.75], [x - 0.65, y + 0.55], [x + 0.65, y + 0.55]);
     }
     // A stereo copy needs a little room at the sides for what moves there.
     this.camera.fit(this.width, this.height, points, this.eye ? 12 : 6);
@@ -269,8 +273,9 @@ export class Renderer {
       }
     }
 
-    // Harbors: two piers and a boat with the rate.
-    const labels: (() => void)[] = [];
+    // Harbors: two piers and a boat with the rate. The 3D boats bob, so they are drawn with what moves.
+    const boats = illustrated();
+    this.labels = [];
     for (const harbor of board.harbors) {
       const e = board.edges[harbor.edge]!;
       const a = board.vertices[e.a]!, b = board.vertices[e.b]!;
@@ -280,9 +285,9 @@ export class Renderer {
         c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(q.x, q.y);
         c.strokeStyle = '#8a6236'; c.lineWidth = p.scale * 0.09; c.stroke();
       }
-      this.sprite('boat', x, y, harborColor(harbor.type), 0, 1, DEPTH.shallows);
-      labels.push(() => {
-        const p = this.camera.project(x, y + 0.3, 0, DEPTH.label);
+      if (!boats) this.sprite('boat', x, y, harborColor(harbor.type), 0, 1, DEPTH.shallows);
+      this.labels.push(() => {
+        const p = this.camera.project(x, y + (boats ? 0.56 : 0.3), 0, DEPTH.label);
         const icon = harbor.type !== 'any' && illustrated() ? resourceImage(harbor.type) : null;
         const text = harbor.type === 'any' ? '3:1' : icon ? '2:1' : `2:1 ${RESOURCE_EMOJI[harbor.type]}`;
         const size = Math.max(9, p.scale * 0.24);
@@ -382,7 +387,7 @@ export class Renderer {
       standing.push({ y, draw: () => this.sprite('raider', x + 0.22, y, undefined, lift, 1, DEPTH.piece) });
     }
     standing.sort((a, b) => a.y - b.y).forEach((item) => item.draw());
-    labels.forEach((draw) => draw());
+    if (!boats) this.labels.forEach((draw) => draw());
 
     this.step = Math.floor(now / BOB_STEP);
     if (this.moving() && !still()) {
@@ -394,8 +399,38 @@ export class Renderer {
     if (busy) this.redraw();
   }
 
-  /** Legal spots and the tentative piece. */
+  /** The harbors' boats on their water, far to near, and then the rates. */
+  private boats() {
+    const time = still() ? 0 : (this.step * BOB_STEP) / 1000;
+    this.state!.board.harbors
+      .map((harbor, i) => ({ at: this.harborSpot(harbor.edge), colour: boatColor(harbor.type), phase: i * 1.7 }))
+      .sort((a, b) => a.at[1] - b.at[1])
+      .forEach(({ at: [x, y], colour, phase }) => {
+        this.shapes(x, y, [boatShadow(), ...boatShapes(time, colour, phase)]);
+      });
+    this.labels.forEach((draw) => draw());
+  }
+
+  /** Paint the flat shapes of something that stands on the sea at a place on the map. */
+  private shapes(x: number, y: number, shapes: Shape[]) {
+    const c = this.ctx;
+    const { scale } = this.camera.stand(x, y, 0, [0, 0, 0]);
+    c.lineJoin = 'round';
+    for (const { points, fill, stroke, width = 0 } of shapes) {
+      c.beginPath();
+      points.forEach(([dx, dy, z], i) => {
+        const base = this.camera.project(x, y, 0, DEPTH.shallows + z);
+        i ? c.lineTo(base.x + dx * scale, base.y + dy * scale) : c.moveTo(base.x + dx * scale, base.y + dy * scale);
+      });
+      c.closePath();
+      if (fill) { c.fillStyle = fill; c.fill(); }
+      if (stroke) { c.strokeStyle = stroke; c.lineWidth = Math.max(0.5, width * scale); c.stroke(); }
+    }
+  }
+
+  /** What is drawn over the still board: the 3D boats, legal spots and the tentative piece. */
   private spots() {
+    if (illustrated()) this.boats();
     const { board, buildings } = this.state!;
     const floating = this.floating();
     const paved = this.paved();
@@ -421,6 +456,8 @@ export class Renderer {
   private paved() { return illustrated(); }
 
   private moving() {
+    // The boats of the illustrated look are always afloat.
+    if (illustrated() && this.state?.board.harbors.length) return true;
     if (this.floating().length) return true;
     return this.paved() && (this.highlights.edges.length > 0 || this.ghost?.kind === 'edge');
   }
@@ -599,3 +636,5 @@ function copy(into: HTMLCanvasElement | null, like: HTMLCanvasElement, picture =
 
 const ease = (k: number) => (k < 0.75 ? (k / 0.75) ** 2 : 1 - Math.sin(((k - 0.75) / 0.25) * Math.PI) * 0.08);
 const harborColor = (type: HarborType) => (type === 'any' ? '#d8d2c4' : RESOURCE_COLORS[type]);
+/** On the 3D boat the any-resource harbor is darker, to stand apart from the cream stripes. */
+const boatColor = (type: HarborType) => (type === 'any' ? '#a49c8b' : harborColor(type));
