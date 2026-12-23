@@ -8,7 +8,7 @@ export type Design = SpotStyle;
 export const DESIGNS: readonly Design[] = ['current', 'rounded', 'trapezoid', 'dish', 'floating'];
 
 /** Where the sloped sides of the trapezoid end, as a share of the width and of the height. */
-export const BEVEL = { x: 0.2, y: 0.26 };
+export const BEVEL = { x: 0.12, y: 0.24 };
 
 /** Height at (u, v), both 0 to 1 across the face. Every shape meets the board at its edges. */
 export function height(design: Design, u: number, v: number): number {
