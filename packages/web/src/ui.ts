@@ -1,0 +1,342 @@
+/** Panels, buttons and dialogs. Reads the session's view and legal actions; holds no rules of its own. */
+import {
+  RESOURCES, canPlay, cardCount, handCount, publicPoints, total, totalPoints, tradeRatio,
+  type Action, type Card, type GameState, type Resource, type Resources,
+} from '../../engine/src/index.ts';
+import { runEffects, type Stage } from './effects.ts';
+import { t } from './i18n/index.ts';
+import type { Highlights, Renderer, Spot } from './render/renderer.ts';
+import type { Session } from './session/session.ts';
+import { createStage } from './stage.ts';
+import { PLAYER_COLORS, RESOURCE_ICONS } from './theme.ts';
+
+type Mode = 'trail' | 'settlement' | 'city' | null;
+type Dialog = 'trade' | 'cards' | 'corner' | 'windfall' | 'log' | null;
+type Counts = Record<Resource, number>;
+const zero = (): Counts => ({ timber: 0, clay: 0, wool: 0, grain: 0, ore: 0 });
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const $ = (id: string) => document.getElementById(id)!;
+
+export class GameUI {
+  private mode: Mode = null;
+  private dialog: Dialog = null;
+  private ghost: Spot | null = null;
+  private tab: 'bank' | 'players' = 'bank';
+  private give = zero();
+  private want = zero();
+  private bankGive: Resource | null = null;
+  private counterFor: number | null = null;
+  private seenSeat: number | null = null;
+  private stage: Stage;
+  private log: string[] = [];
+  private busy = false;
+
+  constructor(private session: Session, private renderer: Renderer, private hideHands: boolean, private onQuit: () => void) {
+    this.stage = createStage($('fx'), renderer, () => session.names, () => session.view());
+    session.subscribe((events) => {
+      this.ghost = null;
+      this.render();
+      runEffects(events, this.stage, this.log);
+      this.renderLog();
+    });
+    this.render();
+  }
+
+  private async send(action: Action): Promise<boolean> {
+    if (this.busy) return false;
+    this.busy = true;
+    const error = await this.session.send(action);
+    this.busy = false;
+    if (error) {
+      const text = t(`error.${error}`);
+      this.stage.toast(text.startsWith('error.') ? t('error.generic') : text);
+    }
+    return !error;
+  }
+
+  /* ---------- board taps ---------- */
+
+  private highlights(s: GameState): Highlights {
+    const out: Highlights = { vertices: [], edges: [], hexes: [] };
+    if (this.covered(s)) return out;
+    const phase = s.turn.phase;
+    for (const a of this.session.legal()) {
+      if (a.type === 'placeSettlement' && (phase === 'setupSettlement' || this.mode === 'settlement')) out.vertices.push(a.vertex);
+      if (a.type === 'upgradeToCity' && this.mode === 'city') out.vertices.push(a.vertex);
+      if (a.type === 'placeTrail' && (phase !== 'main' || this.mode === 'trail')) out.edges.push(a.edge);
+      if (a.type === 'moveRaider') out.hexes.push(a.hex);
+    }
+    return out;
+  }
+
+  /** First tap previews, second tap on the same spot confirms. */
+  tap(x: number, y: number) {
+    const s = this.session.view();
+    const spot = this.renderer.hit(x, y);
+    if (!spot) {
+      this.ghost = null;
+      return this.render();
+    }
+    if (this.ghost?.kind !== spot.kind || this.ghost.id !== spot.id) {
+      this.ghost = spot;
+      return this.render();
+    }
+    const player = this.session.seat();
+    const action: Action =
+      spot.kind === 'hex' ? { type: 'moveRaider', player, hex: spot.id }
+      : spot.kind === 'edge' ? { type: 'placeTrail', player, edge: spot.id }
+      : this.mode === 'city' && s.turn.phase === 'main' ? { type: 'upgradeToCity', player, vertex: spot.id }
+      : { type: 'placeSettlement', player, vertex: spot.id };
+    this.ghost = null;
+    this.mode = null;
+    void this.send(action);
+  }
+
+  /* ---------- buttons ---------- */
+
+  async click(el: HTMLElement) {
+    const { act, arg = '' } = el.dataset;
+    const s = this.session.view();
+    const player = this.session.seat();
+    switch (act) {
+      case 'roll': await this.send({ type: 'rollDice', player }); break;
+      case 'mode': this.mode = this.mode === arg ? null : (arg as Mode); this.ghost = null; break;
+      case 'buy': await this.send({ type: 'buyCard', player }); break;
+      case 'end': this.mode = null; this.dialog = null; await this.send({ type: 'endTurn', player }); break;
+      case 'open': this.dialog = arg as Dialog; this.resetPickers(); this.mode = null; break;
+      case 'close': this.dialog = null; this.counterFor = null; break;
+      case 'tab': this.tab = arg as 'bank' | 'players'; this.resetPickers(); break;
+      case 'ready': this.seenSeat = player; break;
+      case 'quit': return this.onQuit();
+      case 'play': {
+        const card = arg as Card;
+        this.dialog = null;
+        if (card === 'guard') await this.send({ type: 'playGuard', player });
+        if (card === 'trailblazing') await this.send({ type: 'playTrailblazing', player });
+        if (card === 'windfall' || card === 'corner') { this.resetPickers(); this.dialog = card; }
+        break;
+      }
+      case 'corner': this.dialog = null; await this.send({ type: 'playCorner', player, resource: arg as Resource }); break;
+      case 'windfall': {
+        const picked = RESOURCES.flatMap((r) => Array<Resource>(this.want[r]).fill(r));
+        if (await this.send({ type: 'playWindfall', player, resources: picked })) this.dialog = null;
+        break;
+      }
+      case 'step': {
+        const [which, resource, delta] = arg.split(':') as ['give' | 'want', Resource, string];
+        this[which][resource] = Math.max(0, this[which][resource] + Number(delta));
+        break;
+      }
+      case 'discard': if (await this.send({ type: 'discard', player, resources: this.give })) this.resetPickers(); break;
+      case 'steal': await this.send({ type: 'steal', player, victim: Number(arg) }); break;
+      case 'bankGive': this.bankGive = arg as Resource; break;
+      case 'bankGet':
+        if (this.bankGive) await this.send({ type: 'bankTrade', player, give: this.bankGive, receive: arg as Resource });
+        break;
+      case 'offer':
+        if (await this.send({ type: 'offerTrade', player: s.turn.player, give: nonZero(this.give), want: nonZero(this.want) })) this.resetPickers();
+        break;
+      case 'respond': {
+        const [who, response] = arg.split(':') as [string, 'accept' | 'decline'];
+        await this.send({ type: 'respondTrade', player: Number(who), response });
+        break;
+      }
+      case 'endCounter': this.counterFor = null; this.resetPickers(); break;
+      case 'counter': this.resetPickers(); this.counterFor = Number(arg); break;
+      case 'sendCounter': {
+        // The pickers are the responder's side; terms are stored from the turn player's side.
+        const response = { give: nonZero(this.want), want: nonZero(this.give) };
+        if (await this.send({ type: 'respondTrade', player: this.counterFor!, response })) { this.counterFor = null; this.resetPickers(); }
+        break;
+      }
+      case 'confirm':
+        if (await this.send({ type: 'confirmTrade', player, partner: Number(arg) })) this.dialog = null;
+        break;
+      case 'cancelTrade': await this.send({ type: 'cancelTrade', player }); break;
+    }
+    this.render();
+  }
+
+  private resetPickers() {
+    this.give = zero();
+    this.want = zero();
+    this.bankGive = null;
+  }
+
+  /* ---------- drawing ---------- */
+
+  private covered(s: GameState): boolean {
+    const phase = s.turn.phase;
+    return this.hideHands && s.winner === null && phase !== 'setupSettlement' && phase !== 'setupTrail'
+      && this.seenSeat !== this.session.seat();
+  }
+
+  render() {
+    const s = this.session.view();
+    const seat = this.session.seat();
+    const covered = this.covered(s);
+    if (s.turn.phase !== 'main') this.mode = null;
+    if (s.turn.player !== seat) this.dialog = this.dialog === 'log' ? 'log' : null;
+    this.renderPlayers(s);
+    this.renderPanel(s, seat, covered);
+    this.renderModal(s, seat, covered);
+    this.renderer.update(s, this.highlights(s), this.ghost);
+  }
+
+  private renderPlayers(s: GameState) {
+    $('players').innerHTML = s.players.map((_, i) => `
+      <div class="chip ${i === s.turn.player ? 'active' : ''}" data-player="${i}" style="--c:${PLAYER_COLORS[i]}">
+        <div class="chip-name">${esc(this.session.names[i]!)}</div>
+        <div class="chip-stats">
+          <b>${t('points', { n: this.session.controls(i) && i === this.session.seat() && !this.covered(s) ? totalPoints(s, i) : publicPoints(s, i) })}</b>
+          <span title="${t('hand', { n: handCount(s, i) })}">✋${handCount(s, i)}</span>
+          <span>🂠${cardCount(s, i)}</span>
+          ${s.players[i]!.guardsPlayed ? `<span>⚔${s.players[i]!.guardsPlayed}</span>` : ''}
+          ${s.awards.longestTrail === i ? `<span title="${t('award.longestTrail')}">🛤</span>` : ''}
+          ${s.awards.strongestGuard === i ? `<span title="${t('award.strongestGuard')}">🛡</span>` : ''}
+        </div>
+      </div>`).join('');
+  }
+
+  private renderPanel(s: GameState, seat: number, covered: boolean) {
+    const me = s.players[seat]!;
+    const name = esc(this.session.names[s.turn.phase === 'discard' ? seat : s.turn.player]!);
+    const prompt = this.ghost ? t('prompt.confirm')
+      : this.mode ? t('prompt.pick')
+      : t(`prompt.${s.turn.phase}`, { name: s.winner === null ? name : esc(this.session.names[s.winner]!), n: s.turn.phase === 'discard' ? s.discards[seat] ?? 0 : s.freeTrails });
+    const dice = s.turn.dice ? `<span class="dice">${s.turn.dice.map((v) => '⚀⚁⚂⚃⚄⚅'[v - 1]).join('')}</span>` : '';
+    $('prompt').innerHTML = `<span>${prompt}</span>${dice}`;
+
+    $('hand').innerHTML = RESOURCES.map((r) => `
+      <div class="res" style="--c:${RESOURCE_ICONS[r].color}">
+        <span class="res-icon">${RESOURCE_ICONS[r].icon}</span>
+        <b>${covered ? '?' : me.resources[r]}</b>
+        <small>${t(`res.${r}`)}</small>
+      </div>`).join('');
+
+    const legal = covered ? [] : this.session.legal();
+    const can = (type: Action['type']) => legal.some((a) => a.type === type);
+    const button = (act: string, label: string, enabled: boolean, arg = '', extra = '') =>
+      `<button data-act="${act}" data-arg="${arg}" ${enabled ? '' : 'disabled'} class="${extra}">${label}</button>`;
+    const main = s.turn.phase === 'main' && !covered && s.turn.player === seat;
+    const held = me.cards.length + me.newCards.length;
+    $('actions').innerHTML = [
+      s.turn.phase === 'preRoll'
+        ? button('roll', `🎲 ${t('action.roll')}`, can('rollDice'), '', 'primary')
+        : button('end', t('action.end'), can('endTurn'), '', 'primary'),
+      button('mode', t('action.trail'), main && can('placeTrail'), 'trail', this.mode === 'trail' ? 'on' : ''),
+      button('mode', t('action.settlement'), main && can('placeSettlement'), 'settlement', this.mode === 'settlement' ? 'on' : ''),
+      button('mode', t('action.city'), main && can('upgradeToCity'), 'city', this.mode === 'city' ? 'on' : ''),
+      button('buy', t('action.buy'), can('buyCard')),
+      button('open', t('action.cards', { n: covered ? '?' : held }), !covered && held > 0, 'cards'),
+      button('open', t('action.trade'), main, 'trade'),
+      button('open', t('action.log'), true, 'log', 'small'),
+      `<button data-act="quit" class="small">${t('action.quit')}</button>`,
+    ].join('');
+  }
+
+  private renderLog() {
+    $('log').innerHTML = this.log.slice(-40).reverse().map((l) => `<div>${esc(l)}</div>`).join('');
+  }
+
+  private stepper(which: 'give' | 'want', label: string, max: (r: Resource) => number, cap = Infinity) {
+    const chosen = total(this[which]);
+    return `<div class="picker"><h3>${label}</h3><div class="picker-row">${RESOURCES.map((r) => `
+      <div class="pick" style="--c:${RESOURCE_ICONS[r].color}">
+        <span title="${t(`res.${r}`)}">${RESOURCE_ICONS[r].icon}</span>
+        <button data-act="step" data-arg="${which}:${r}:1" ${this[which][r] >= max(r) || chosen >= cap ? 'disabled' : ''}>+</button>
+        <b>${this[which][r]}</b>
+        <button data-act="step" data-arg="${which}:${r}:-1" ${this[which][r] ? '' : 'disabled'}>−</button>
+      </div>`).join('')}</div></div>`;
+  }
+
+  private renderModal(s: GameState, seat: number, covered: boolean) {
+    const names = this.session.names.map(esc);
+    const me = s.players[seat]!;
+    const close = `<button data-act="close">${t('action.close')}</button>`;
+    let body = '';
+    let sheet = true;
+
+    if (s.winner !== null) {
+      body = `<h2>${t('win.title', { name: names[s.winner]!, n: totalPoints(s, s.winner) })}</h2>
+        <button class="primary" data-act="quit">${t('action.ok')}</button>`;
+    } else if (covered) {
+      body = `<h2>${t('pass.title', { name: names[seat]! })}</h2>
+        <button class="primary" data-act="ready" style="background:${PLAYER_COLORS[seat]}">${t('pass.ready', { name: names[seat]! })}</button>`;
+    } else if (s.turn.phase === 'discard') {
+      const n = s.discards[seat] ?? 0;
+      body = `<h2>${t('discard.title', { name: names[seat]!, n })}</h2>
+        ${this.stepper('give', '', (r) => me.resources[r], n)}
+        <button class="primary" data-act="discard" ${total(this.give) === n ? '' : 'disabled'}>${t('discard.confirm', { n })}</button>`;
+    } else if (s.turn.phase === 'steal') {
+      body = `<h2>${t('steal.title')}</h2>${s.victims.map((v) =>
+        `<button data-act="steal" data-arg="${v}" style="border-color:${PLAYER_COLORS[v]}">${names[v]} (✋${handCount(s, v)})</button>`).join('')}`;
+    } else if (this.dialog === 'cards') {
+      const rows = [...me.cards.map((c) => [c, false] as const), ...me.newCards.map((c) => [c, true] as const)];
+      body = `<div class="cards">${rows.map(([c, fresh]) => `
+        <div class="card"><b>${t(`card.${c}`)}</b><p>${t(`card.${c}.text`)}</p>
+        ${c === 'landmark' ? '' : fresh ? `<small>${t('new.card')}</small>` : `<button data-act="play" data-arg="${c}" ${canPlay(s, seat, c) ? '' : 'disabled'}>${t('action.play')}</button>`}</div>`).join('')}</div>${close}`;
+    } else if (this.dialog === 'corner') {
+      body = `<h2>${t('corner.title')}</h2><div class="row">${RESOURCES.map((r) =>
+        `<button data-act="corner" data-arg="${r}">${RESOURCE_ICONS[r].icon} ${t(`res.${r}`)}</button>`).join('')}</div>${close}`;
+    } else if (this.dialog === 'windfall') {
+      const n = Math.min(2, total(s.bank));
+      body = `<h2>${t('windfall.title')}</h2>${this.stepper('want', '', (r) => s.bank[r], n)}
+        <div class="row">${close}<button class="primary" data-act="windfall" ${total(this.want) === n ? '' : 'disabled'}>${t('action.ok')}</button></div>`;
+    } else if (this.dialog === 'log') {
+      body = `<div class="log-full">${this.log.slice().reverse().map((l) => `<div>${esc(l)}</div>`).join('')}</div>${close}`;
+    } else if (this.dialog === 'trade' && s.turn.phase === 'main') {
+      body = this.tradeBody(s, seat, names);
+    } else sheet = false;
+
+    const modal = $('modal');
+    modal.hidden = !sheet;
+    modal.className = covered ? 'cover' : '';
+    modal.innerHTML = sheet ? `<div class="sheet">${body}</div>` : '';
+  }
+
+  private tradeBody(s: GameState, seat: number, names: string[]): string {
+    const me = s.players[seat]!;
+    const tabs = `<div class="row tabs">${(['bank', 'players'] as const).map((k) =>
+      `<button data-act="tab" data-arg="${k}" class="${this.tab === k ? 'on' : ''}">${t(`trade.${k}`)}</button>`).join('')}
+      <button data-act="close">${t('action.close')}</button></div>`;
+    const amounts = (r: Partial<Resources>) => RESOURCES.filter((k) => r[k]).map((k) => `${r[k]}${RESOURCE_ICONS[k].icon}`).join(' ');
+
+    if (this.tab === 'bank') {
+      const legal = this.session.legal().filter((a) => a.type === 'bankTrade');
+      return `${tabs}<h3>${t('trade.give')}</h3><div class="row">${RESOURCES.map((r) => {
+        const ratio = tradeRatio(s, seat, r);
+        return `<button data-act="bankGive" data-arg="${r}" class="${this.bankGive === r ? 'on' : ''}" ${me.resources[r] >= ratio ? '' : 'disabled'}>${ratio}${RESOURCE_ICONS[r].icon}</button>`;
+      }).join('')}</div><h3>${t('trade.get')}</h3><div class="row">${RESOURCES.map((r) =>
+        `<button data-act="bankGet" data-arg="${r}" ${legal.some((a) => a.type === 'bankTrade' && a.give === this.bankGive && a.receive === r) ? '' : 'disabled'}>1${RESOURCE_ICONS[r].icon}</button>`).join('')}</div>`;
+    }
+
+    if (this.counterFor !== null) {
+      return `<h2 style="color:${PLAYER_COLORS[this.counterFor]}">${names[this.counterFor]}</h2>
+        ${this.stepper('give', t('trade.give'), () => 19)}${this.stepper('want', t('trade.get'), () => 19)}
+        <div class="row"><button data-act="endCounter">${t('action.cancel')}</button><button class="primary" data-act="sendCounter">${t('trade.send')}</button></div>`;
+    }
+
+    const offer = s.trade;
+    if (!offer) {
+      return `${tabs}${this.stepper('give', t('trade.give'), (r) => me.resources[r])}${this.stepper('want', t('trade.get'), () => 19)}
+        <button class="primary" data-act="offer" ${total(this.give) && total(this.want) ? '' : 'disabled'}>${t('trade.offer')}</button>`;
+    }
+    const rows = s.players.map((_, i) => {
+      if (i === s.turn.player) return '';
+      const answer = offer.responses[i];
+      const status = !answer ? t('trade.waiting') : answer === 'accept' ? t('trade.accepted') : answer === 'decline' ? t('trade.declined')
+        : t('trade.countered', { give: amounts(answer.give), get: amounts(answer.want) });
+      const reply = this.session.controls(i) ? `
+        <button data-act="respond" data-arg="${i}:accept">${t('trade.accept')}</button>
+        <button data-act="respond" data-arg="${i}:decline">${t('trade.decline')}</button>
+        <button data-act="counter" data-arg="${i}">${t('trade.counter')}</button>` : '';
+      const confirm = answer && answer !== 'decline' ? `<button class="primary" data-act="confirm" data-arg="${i}">${t('trade.confirm')}</button>` : '';
+      return `<div class="answer" style="--c:${PLAYER_COLORS[i]}"><div><b>${names[i]}</b> ${status}</div><div class="row">${reply}${confirm}</div></div>`;
+    }).join('');
+    return `${tabs}<p>${t('trade.give')} ${amounts(offer.give)} · ${t('trade.get')} ${amounts(offer.want)}</p>${rows}
+      <button data-act="cancelTrade">${t('trade.withdraw')}</button>`;
+  }
+}
+
+const nonZero = (c: Counts): Partial<Resources> => Object.fromEntries(Object.entries(c).filter(([, n]) => n > 0));

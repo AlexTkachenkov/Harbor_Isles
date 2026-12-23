@@ -1,0 +1,35 @@
+/** A camera tilted a little from straight above. World: board units on the ground, h = height. */
+const TILT = (34 * Math.PI) / 180;
+const DISTANCE = 17;
+const COS = Math.cos(TILT);
+const SIN = Math.sin(TILT);
+
+export interface Point { x: number; y: number; scale: number }
+
+export class Camera {
+  private f = 1;
+  private cx = 0;
+  private cy = 0;
+
+  private raw(x: number, y: number, h = 0) {
+    const depth = DISTANCE - y * SIN - h * COS;
+    return { x: x / depth, y: (y * COS - h * SIN) / depth, scale: 1 / depth };
+  }
+
+  /** Scale and centre so the given ground points fill the canvas. */
+  fit(width: number, height: number, points: [number, number][], padding = 6) {
+    const p = points.map(([x, y]) => this.raw(x, y));
+    const xs = p.map((q) => q.x);
+    const ys = p.map((q) => q.y);
+    const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+    this.f = Math.min((width - padding * 2) / (maxX - minX), (height - padding * 2) / (maxY - minY));
+    this.cx = width / 2 - (this.f * (minX + maxX)) / 2;
+    this.cy = height / 2 - (this.f * (minY + maxY)) / 2;
+  }
+
+  /** scale = pixels per board unit at that depth. */
+  project(x: number, y: number, h = 0): Point {
+    const q = this.raw(x, y, h);
+    return { x: this.cx + this.f * q.x, y: this.cy + this.f * q.y, scale: this.f * q.scale };
+  }
+}

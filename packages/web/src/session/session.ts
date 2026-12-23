@@ -1,0 +1,20 @@
+/**
+ * The UI only talks to a Session. Pass-and-play (local.ts) runs the engine in this browser;
+ * online sessions (self-hosted server, later Firebase) implement the same interface and send
+ * only this seat's redacted view.
+ */
+import type { Action, GameEvent, GameState, PlayerId } from '../../../engine/src/index.ts';
+
+export interface Session {
+  readonly names: string[];
+  /** The seat this screen is acting for right now. */
+  seat(): PlayerId;
+  /** True if this screen may act for that seat. */
+  controls(player: PlayerId): boolean;
+  /** The game as this seat may see it. */
+  view(): GameState;
+  legal(): Action[];
+  /** Resolves to an error code, or null when accepted. */
+  send(action: Action): Promise<string | null>;
+  subscribe(listener: (events: GameEvent[]) => void): void;
+}
