@@ -169,5 +169,7 @@
   "stereo.design.rounded": "Rounded",
   "stereo.design.trapezoid": "Trapezoid",
   "stereo.design.dish": "Dish",
-  "stereo.design.floating": "Floating"
+  "stereo.design.floating": "Floating",
+  "stereo.zoomIn": "Zoom in",
+  "stereo.zoomOut": "Zoom out"
 }

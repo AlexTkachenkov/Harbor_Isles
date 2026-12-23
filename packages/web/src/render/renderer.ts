@@ -101,6 +101,13 @@ export class Renderer {
   moveRaider(from: number) { this.raiderMove = { from, start: performance.now() }; this.redraw(); }
   glowEdges(edges: number[], color: string) { this.glow = { edges, color, start: performance.now() }; this.redraw(); }
 
+  /** Zoom and drag the board (see Camera.look). */
+  look(zoom: number, panX: number, panY: number): { x: number; y: number } {
+    const got = this.camera.look(zoom, panX, panY);
+    this.redraw();
+    return got;
+  }
+
   /** Screen position (CSS pixels inside the canvas) of a board feature. */
   screen(spot: Spot): Point {
     const board = this.state!.board;

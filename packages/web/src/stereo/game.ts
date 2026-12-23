@@ -18,6 +18,10 @@ const SIZE = { usual: 250, min: 160, max: 430, step: 20 };
 const GAP = 12;
 const SIZE_KEY = 'harbor-isles.stereo.size';
 const DESIGN_KEY = 'harbor-isles.stereo.designs';
+const ZOOM_KEY = 'harbor-isles.stereo.zoom';
+const ZOOM = { max: 3.5, step: 1.4 };
+/** A press that moves further than this is a drag, not a tap. */
+const DRAG = 8;
 /** How much further a fully raised button stands out, in pixels between the copies at the usual size. */
 const BUTTON_RISE = 9;
 /** The parts GameUI writes, repeated in the right-hand copy. */
@@ -35,6 +39,9 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
   left.className = 'eye';
   left.innerHTML = '<i class="focus-dot"></i>';
   left.append(find('players'), find('board'), find('panel'), find('modal'));
+  left.querySelector('#board')!.insertAdjacentHTML('beforeend', `<div class="zoom">
+    <button data-zoom="-1" aria-label="${t('stereo.zoomOut')}">−</button>
+    <button data-zoom="1" aria-label="${t('stereo.zoomIn')}">+</button></div>`);
   left.insertAdjacentHTML('beforeend', '<i class="pointer" hidden></i>');
   const right = left.cloneNode(true) as HTMLElement;
   right.setAttribute('aria-hidden', 'true');
@@ -76,6 +83,79 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
     });
   }
 
+  /** Both boards are zoomed and dragged alike. */
+  const seen = { zoom: 1, x: 0, y: 0 };
+  function look(zoom: number, x: number, y: number) {
+    seen.zoom = Math.min(ZOOM.max, Math.max(1, zoom));
+    // A zoomed board gets a taller window.
+    game.classList.toggle('zoomed', seen.zoom > 1);
+    for (const renderer of renderers) ({ x: seen.x, y: seen.y } = renderer.look(seen.zoom, x, y));
+    for (const button of game.querySelectorAll<HTMLButtonElement>('[data-zoom]')) {
+      button.disabled = button.dataset.zoom === '1' ? seen.zoom >= ZOOM.max : seen.zoom <= 1;
+      if (button.closest('[data-side="1"]')) button.tabIndex = -1;
+    }
+    try { localStorage.setItem(ZOOM_KEY, String(seen.zoom)); } catch { /* private browsing */ }
+  }
+  /** Zoom by a factor, keeping what is at (px, py), measured from the window's middle, in place. */
+  function zoomBy(factor: number, px = 0, py = 0) {
+    const zoom = Math.min(ZOOM.max, Math.max(1, seen.zoom * factor));
+    const k = zoom / seen.zoom;
+    look(zoom, px - (px - seen.x) * k, py - (py - seen.y) * k);
+  }
+
+  /** A tap picks a spot, a drag moves the zoomed board, two fingers or the wheel zoom it. */
+  function listen(canvas: HTMLCanvasElement, side: number) {
+    const fingers = new Map<number, { x: number; y: number }>();
+    let start: { x: number; y: number; panX: number; panY: number } | null = null;
+    let dragged = false;
+    const at = (e: MouseEvent) => {
+      const box = canvas.getBoundingClientRect();
+      return { x: e.clientX - box.left, y: e.clientY - box.top };
+    };
+    const fromMiddle = (p: { x: number; y: number }) => [p.x - canvas.clientWidth / 2, p.y - canvas.clientHeight / 2] as const;
+    canvas.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      try { canvas.setPointerCapture(e.pointerId); } catch { /* the pointer has already gone */ }
+      fingers.set(e.pointerId, at(e));
+      dragged = fingers.size > 1;
+      if (!dragged) start = { ...at(e), panX: seen.x, panY: seen.y };
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      const before = fingers.get(e.pointerId);
+      if (!before || !start) return;
+      const now = at(e);
+      const other = [...fingers].find(([id]) => id !== e.pointerId)?.[1];
+      fingers.set(e.pointerId, now);
+      if (other) {
+        const was = Math.hypot(before.x - other.x, before.y - other.y);
+        const is = Math.hypot(now.x - other.x, now.y - other.y);
+        if (was > 0) zoomBy(is / was, ...fromMiddle({ x: (now.x + other.x) / 2, y: (now.y + other.y) / 2 }));
+        return;
+      }
+      if (!dragged && Math.hypot(now.x - start.x, now.y - start.y) < DRAG) return;
+      dragged = true;
+      if (seen.zoom > 1) look(seen.zoom, start.panX + now.x - start.x, start.panY + now.y - start.y);
+    });
+    const lift = (e: PointerEvent, tap: boolean) => {
+      if (!fingers.delete(e.pointerId)) return;
+      if (fingers.size) {
+        start = { ...[...fingers.values()][0]!, panX: seen.x, panY: seen.y };
+        return;
+      }
+      if (tap && !dragged && start) {
+        tapped = side;
+        onTap(start.x, start.y);
+      }
+      start = null;
+    };
+    canvas.addEventListener('pointerup', (e) => lift(e, true));
+    canvas.addEventListener('pointercancel', (e) => lift(e, false));
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      zoomBy(Math.exp(-e.deltaY * 0.0015), ...fromMiddle(at(e)));
+    }, { passive: false });
+  }
+
   /** The menu owns the parallel or cross-eyed choice; the renderers need to know it. */
   function draw(state?: { s: GameState; highlights: Highlights; ghost: Spot | null }) {
     renderers.forEach((r) => state && r.update(state.s, state.highlights, state.ghost));
@@ -91,11 +171,7 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
       const old = within<HTMLCanvasElement>(eye, 'canvas');
       const canvas = old.cloneNode() as HTMLCanvasElement;
       old.replaceWith(canvas);
-      canvas.addEventListener('pointerdown', (e) => {
-        const box = canvas.getBoundingClientRect();
-        tapped = side;
-        onTap(e.clientX - box.left, e.clientY - box.top);
-      });
+      listen(canvas, side);
       const renderer = new Renderer(canvas, side ? -way : way);
       renderer.spotStyle = designs.spots;
       return renderer;
@@ -105,6 +181,7 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
     button.setAttribute('aria-pressed', String(cross));
     game.querySelector('.hint')!.textContent = t(cross ? 'stereo.hintCross' : 'stereo.hint');
     draw(last);
+    look(seen.zoom, seen.x, seen.y);
     dressButtons();
   }
 
@@ -157,6 +234,16 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
     setEyes(menu.classList.contains('cross'));
   };
 
+  for (const button of game.querySelectorAll<HTMLButtonElement>('[data-zoom]')) {
+    button.onclick = () => zoomBy(ZOOM.step ** Number(button.dataset.zoom));
+  }
+  document.addEventListener('keydown', (e) => {
+    if (game.hidden || e.ctrlKey || e.metaKey || e.altKey || e.target instanceof HTMLInputElement) return;
+    if (e.key === '+' || e.key === '=') zoomBy(ZOOM.step);
+    else if (e.key === '-') zoomBy(1 / ZOOM.step);
+    else if (e.key === '0') look(1, 0, 0);
+  });
+
   // A long dialog scrolled in one copy scrolls in the other, or the eyes see two different things.
   for (const eye of eyes) {
     eye.addEventListener('scroll', (e) => {
@@ -191,6 +278,9 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
       last = undefined;
       pointer.hide();
       fit();
+      let zoom = 1;
+      try { zoom = Number(localStorage.getItem(ZOOM_KEY)) || 1; } catch { /* private browsing */ }
+      look(zoom, 0, 0);
     },
     update(s, highlights, ghost) {
       last = { s, highlights, ghost };
