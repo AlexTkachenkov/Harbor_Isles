@@ -7,6 +7,7 @@ import { HOVER, houseFaces, houseDepth, lift, seen, tint } from './house.ts';
 import { settlementShadow, settlementShapes } from './settlement.ts';
 import { illustrated } from '../visuals.ts';
 import { RESOURCE_EMOJI, resourceImage } from './icons.ts';
+import { isDark } from '../appearance.ts';
 import { animations } from '../motion.ts';
 import { FLOAT, THICK, TOP_LIGHT, paving, waveHeight } from './paving.ts';
 
@@ -246,14 +247,15 @@ export class Renderer {
 
     // Sea, shallows, beach.
     this.path(this.seaOutline());
-    c.fillStyle = '#3f9ccb';
+    const night = isDark();
+    c.fillStyle = night ? '#1d5b82' : '#3f9ccb';
     c.fill();
     c.lineWidth = 3;
-    c.strokeStyle = '#2b7fae';
+    c.strokeStyle = night ? '#154566' : '#2b7fae';
     c.stroke();
-    c.fillStyle = '#6fc0dc';
+    c.fillStyle = night ? '#2a7399' : '#6fc0dc';
     for (const h of board.hexes) { this.path(this.hexPoints(h.x, h.y, 1.3), 0, DEPTH.shallows); c.fill(); }
-    for (const h of board.hexes) { this.path(this.hexPoints(h.x, h.y, 1.12), 0, DEPTH.beach); c.fillStyle = '#efdca6'; c.fill(); }
+    for (const h of board.hexes) { this.path(this.hexPoints(h.x, h.y, 1.12), 0, DEPTH.beach); c.fillStyle = night ? '#cbb985' : '#efdca6'; c.fill(); }
 
     // Tiles.
     for (const h of board.hexes) {

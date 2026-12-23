@@ -1,6 +1,6 @@
-:root { --bg: #dcecf2; --panel: #fbf7ec; --ink: #23313c; --muted: #66757f; --line: #d8cfb8; --accent: #1d6f8f; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg: #10232e; --panel: #1b303c; --ink: #eef3f5; --muted: #9db0ba; --line: #35505e; --accent: #3aa0c4; } }
-:root[data-theme="dark"] { --bg: #10232e; --panel: #1b303c; --ink: #eef3f5; --muted: #9db0ba; --line: #35505e; --accent: #3aa0c4; }
+:root { color-scheme: light; --bg: #dcecf2; --panel: #fbf7ec; --ink: #23313c; --muted: #66757f; --line: #d8cfb8; --accent: #1d6f8f; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { color-scheme: dark; --bg: #10232e; --panel: #1b303c; --ink: #eef3f5; --muted: #9db0ba; --line: #35505e; --accent: #3aa0c4; } }
+:root[data-theme="dark"] { color-scheme: dark; --bg: #10232e; --panel: #1b303c; --ink: #eef3f5; --muted: #9db0ba; --line: #35505e; --accent: #3aa0c4; }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { height: 100%; }
 body { background: var(--bg); color: var(--ink); font: 15px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
