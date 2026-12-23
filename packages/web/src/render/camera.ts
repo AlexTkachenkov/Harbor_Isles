@@ -50,4 +50,14 @@ export class Camera {
     const aside = this.eye * scale * (z + h * 0.5 + y * SLOPE);
     return { x: this.cx + this.f * q.x + aside, y: this.cy + this.f * q.y, scale };
   }
+
+  /**
+   * For the stereo pointer: how much further right the ground at this screen height appears in the
+   * other copy. `z` is how far that ground stands out.
+   */
+  apart(screenY: number, z = 0): number {
+    const v = (screenY - this.cy) / this.f;
+    const y = (v * DISTANCE) / (COS + v * SIN);
+    return -2 * this.eye * (this.f / (DISTANCE - y * SIN)) * (z + y * SLOPE);
+  }
 }

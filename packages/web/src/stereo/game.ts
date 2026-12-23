@@ -10,6 +10,7 @@ import { Renderer, type Highlights, type Spot } from '../render/renderer.ts';
 import { createStage } from '../stage.ts';
 import type { PairedBoard } from '../ui.ts';
 import { seeded, twin } from './pair.ts';
+import { attachPointer } from './pointer.ts';
 
 const SIZE = { usual: 250, min: 160, max: 430, step: 20 };
 const GAP = 12;
@@ -45,7 +46,8 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
       <button data-size="1">+ ${t('stereo.bigger')}</button>
       <button data-cross>${t('stereo.cross')}</button>
     </div>`;
-  game.querySelector('.eyes')!.append(left, right);
+  const pair = game.querySelector<HTMLElement>('.eyes')!;
+  pair.append(left, right);
   const view = game.querySelector<HTMLElement>('.stereo-view')!;
 
   const within = <T extends HTMLElement>(eye: HTMLElement, id: string) => eye.querySelector<T>(`#${id}`)!;
@@ -116,6 +118,11 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
   }
 
   setEyes(menu.classList.contains('cross'));
+  // The board's depth is drawn inside the canvas, so the pointer has to ask the renderer about it.
+  const pointer = attachPointer(pair, (hit, side, _other, _x, y) => {
+    if (!(hit instanceof HTMLCanvasElement)) return undefined;
+    return renderers[side]!.apart(y - (hit.getBoundingClientRect().top - eyes[side]!.getBoundingClientRect().top));
+  });
 
   return {
     show() {
@@ -123,6 +130,7 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
       if (menu.classList.contains('cross') !== cross) setEyes(!cross);
       for (const eye of eyes) within(eye, 'fx').innerHTML = '';
       last = undefined;
+      pointer.hide();
       fit();
     },
     update(s, highlights, ghost) {
@@ -135,6 +143,8 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
         for (const button of to.querySelectorAll('button')) button.tabIndex = -1;
       }
       draw(last);
+      // The right copy was rebuilt, perhaps under a still pointer.
+      pointer.refresh();
     },
     hit: (x, y) => renderers[tapped]!.hit(x, y),
     createStage(names, state): Stage {
