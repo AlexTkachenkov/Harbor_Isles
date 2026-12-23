@@ -1,4 +1,5 @@
 import { t } from './i18n/index.ts';
+import { logoSvg } from './render/logo.ts';
 import { Renderer } from './render/renderer.ts';
 import { LocalSession, type Saved } from './session/local.ts';
 import { DIFFICULTIES, type Difficulty } from '../../ai/src/index.ts';
@@ -55,7 +56,7 @@ function menu() {
   const resumable = saved && saved.state.winner === null ? saved : null;
   $('menu').innerHTML = `
     <div class="sheet">
-      <h1>${t('app.title')}</h1>
+      <h1 class="logo">${logoSvg(t('app.title'))}</h1>
       <p>${t('app.tagline')}</p>
       <div class="row modes">
         <button id="modeAi">${t('setup.mode.ai')}</button><button id="modeShared">${t('setup.mode.shared')}</button>

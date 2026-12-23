@@ -64,6 +64,8 @@ button.on { outline: 3px solid var(--accent); outline-offset: -1px; }
 .log-full { max-height: 55dvh; overflow: auto; }
 #menu { height: 100%; display: flex; align-items: center; justify-content: center; }
 #menu h1 { font: 700 34px Georgia, serif; text-align: center; }
+#menu h1.logo { flex: none; line-height: 0; }
+.logo svg { width: 100%; height: auto; max-height: max(120px, 28dvh); }
 #menu p { text-align: center; color: var(--muted); }
 #menu label { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 #menu label.check { justify-content: flex-start; }
