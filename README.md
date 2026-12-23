@@ -9,7 +9,7 @@ A browser settlement-and-trade board game for 2 to 4 players. Own name, art and 
 | `packages/engine` | The rules. Pure TypeScript, no screen, no network. |
 | `packages/ai` | Computer opponents. They see only what a player sees; new difficulty ranks plug into `BOTS`. |
 | `packages/server` | Self-hosted referee for online play: join by code, hidden hands stay on the server. |
-| `packages/web` | The browser game. `src/effects.ts` maps every rule event to its animation and log line; `src/render/art.ts` holds the art; `src/i18n` the texts. |
+| `packages/web` | The browser game. `src/effects.ts` maps every rule event to its animation and log line; `src/render/art.ts` holds the board art, `art/icons` the resource icons; `src/i18n` the texts. `src/visuals.ts` is the switch between the simple and the illustrated look. |
 | `docs/RULES.md` | The rules the engine follows. |
 
 ## Develop

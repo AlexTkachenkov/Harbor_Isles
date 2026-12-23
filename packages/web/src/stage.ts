@@ -42,7 +42,8 @@ export function createStage(
       for (let i = 0; i < Math.min(count, 6); i++) {
         const a = point(from), b = point(to);
         const wait = (delay += 70) - 70;
-        const el = spawn('flyer', icon, 900 + wait);
+        const el = spawn('flyer', '', 900 + wait);
+        el.innerHTML = icon;
         el.animate(
           [
             { transform: `translate(${a.x}px, ${a.y}px) scale(.4)`, opacity: 0 },

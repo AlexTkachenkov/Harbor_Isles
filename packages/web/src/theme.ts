@@ -17,10 +17,6 @@ export const TERRAIN_COLORS: Record<Terrain, [string, string]> = {
   mountain: ['#a7adb8', '#878d9a'],
   wasteland: ['#e4d3a6', '#d0bb88'],
 };
-export const RESOURCE_ICONS: Record<Resource, { icon: string; color: string }> = {
-  timber: { icon: '🪵', color: '#3c7040' },
-  clay: { icon: '🧱', color: '#bd6f45' },
-  wool: { icon: '🐑', color: '#8cc05a' },
-  grain: { icon: '🌾', color: '#dcb23f' },
-  ore: { icon: '🪨', color: '#878d9a' },
+export const RESOURCE_COLORS: Record<Resource, string> = {
+  timber: '#3c7040', clay: '#bd6f45', wool: '#8cc05a', grain: '#dcb23f', ore: '#878d9a',
 };

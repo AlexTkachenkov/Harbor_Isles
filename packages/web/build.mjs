@@ -6,8 +6,11 @@ import { fileURLToPath } from 'node:url';
 const at = (p) => fileURLToPath(new URL(p, import.meta.url));
 const read = (p) => readFileSync(at(p), 'utf8');
 
+/** Drawings go into the script as text. */
+const loader = { '.svg': 'text' };
+
 async function page(entry, styles, out) {
-  const bundle = await build({ entryPoints: [at(entry)], bundle: true, write: false, format: 'esm', target: 'es2022', charset: 'utf8' });
+  const bundle = await build({ entryPoints: [at(entry)], bundle: true, write: false, format: 'esm', target: 'es2022', charset: 'utf8', loader });
   const script = bundle.outputFiles[0].text.replaceAll('</script', '<\\/script');
   const html = read('src/index.html')
     .replace('/*STYLE*/', () => styles.map(read).join(''))
