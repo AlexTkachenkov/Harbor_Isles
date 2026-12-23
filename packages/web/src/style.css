@@ -9,6 +9,7 @@ button, select, input { font: inherit; color: inherit; }
 button { min-height: 40px; padding: 6px 12px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--panel); cursor: pointer; font-weight: 600; }
 button:disabled { opacity: .38; cursor: default; }
 button.primary { background: var(--accent); border-color: transparent; color: #fff; }
+.link { -webkit-user-select: all; user-select: all; overflow-wrap: anywhere; }
 button.danger { color: #c8434f; border-color: #c8434f; }
 .note { font-size: 13px; color: var(--muted); text-align: center; }
 button.on { outline: 3px solid var(--accent); outline-offset: -1px; }
