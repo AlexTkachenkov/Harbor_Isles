@@ -355,7 +355,12 @@ function hull(s, at, deck, high, colour, { keel = 0.62, top = '#c99a62', sheer =
 }
 
 /** A flat sheet seen from either side. */
-const sheet = (s, pts, colour) => s.solid(pts, [pts.map((_, i) => i), pts.map((_, i) => pts.length - 1 - i)], colour);
+const sheet = (s, pts, colour) => {
+  const u = sub(pts[1], pts[0]), v = sub(pts[pts.length - 1], pts[0]);
+  let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+  if (dot(n, VIEW) < 0) n = n.map((q) => -q);
+  s.solid(pts, [pts.map((_, i) => i)], colour, { inside: sub(centroid(pts), n), both: true });
+};
 const box = (s, at, u0, u1, v0, v1, z0, z1, colour) => {
   const a = [at(u0, v0, z0), at(u1, v0, z0), at(u1, v1, z0), at(u0, v1, z0), at(u0, v0, z1), at(u1, v0, z1), at(u1, v1, z1), at(u0, v1, z1)];
   s.solid(a, [[0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7], [4, 5, 6, 7]], colour);
@@ -476,8 +481,8 @@ const HULL = '#7d5130', TRIM = '#4f331c', DECK = '#c99a62', GOLD = '#e8b64c';
 const oct = (u, v, r) => Array.from({ length: 8 }, (_, i) => [u + r * Math.cos((i + 0.5) * Math.PI / 4), v + r * Math.sin((i + 0.5) * Math.PI / 4)]);
 
 /** A full hull in two courses: up to a belly that swells outwards, then in again to the deck. */
-function deepHull(s, at, deck, high, { keel = 0.6, belly = 1.14, sheer = () => 0, lower = HULL, upper = TRIM } = {}) {
-  const n = deck.length, mid = high * 0.55;
+function deepHull(s, at, deck, high, { keel = 0.6, belly = 1.14, sheer = () => 0, lower = HULL, upper = TRIM, mid = high * 0.55 } = {}) {
+  const n = deck.length;
   const bellyRing = deck.map(([u, v]) => ({ u: u * 0.98, v: v * belly, up: mid }));
   const line = deck.map(([u, v], i) => {
     const water = at.water(i), f = Math.min(1, Math.max(0, (water - at.z(0)) / (at.z(mid) - at.z(0))));
@@ -496,77 +501,90 @@ function deepHull(s, at, deck, high, { keel = 0.6, belly = 1.14, sheer = () => 0
 function rail(s, at, deck, high, sheer = () => 0, tall = 0.09, colour = TRIM) {
   const edges = deck.map((a, i) => [a, deck[(i + 1) % deck.length]]);
   const depth = ([a, b]) => at((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 0)[1] - at(0, 0, 0)[1];
+  // The outline runs with the deck on its left, so this is how far the outer side turns to the viewer.
+  const facing = ([a, b]) => at(b[1] - a[1], a[0] - b[0], 0)[1] - at(0, 0, 0)[1];
   const draw = (list) => list.sort((p, q) => depth(p) - depth(q)).forEach(([a, b]) => s.see(1, () => sheet(s, [
     at(a[0], a[1], high + sheer(a[0])), at(b[0], b[1], high + sheer(b[0])),
     at(b[0], b[1], high + sheer(b[0]) + tall), at(a[0], a[1], high + sheer(a[0]) + tall)], colour)));
-  draw(edges.filter((e) => depth(e) < 0));
-  return () => draw(edges.filter((e) => depth(e) >= 0));
+  draw(edges.filter((e) => facing(e) <= 0));
+  return () => draw(edges.filter((e) => facing(e) > 0));
 }
 
-const rig = (s, at, colour, deck) => s.see(1, () => {
-  mast(s, at, 0, deck, 1.5);
-  box(s, at, -0.025, 0.025, -0.54, 0.54, 1.33, 1.39, DARK);
-  squareSail(s, at, 0.03, 0.5, 0.72, 1.33, [colour, CREAM, colour, CREAM, colour], 0.22);
+const rig = (s, at, colour, deck, drop = 0) => s.see(1, () => {
+  mast(s, at, 0, deck, 1.5 - drop);
+  box(s, at, -0.025, 0.025, -0.54, 0.54, 1.33 - drop, 1.39 - drop, DARK);
+  squareSail(s, at, 0.03, 0.5, 0.72 - drop, 1.33 - drop, [colour, CREAM, colour, CREAM, colour], 0.22);
 });
 const slab = (s, at, u0, u1, v, z0, z1, colour) => s.see(1, () => box(s, at, u0, u1, -v, v, z0, z1, colour));
 
 /** B1: round belly and a rail. Front: a bowsprit with a small foresail. */
 const bowsprit = (s, at, colour) => {
   const deck = [[0.92, 0], [0.66, 0.3], [0.2, 0.43], [-0.45, 0.4], [-0.82, 0.22], [-0.82, -0.22], [-0.45, -0.4], [0.2, -0.43], [0.66, -0.3]];
-  deepHull(s, at, deck, 0.42);
-  const near = rail(s, at, deck, 0.42);
-  slab(s, at, -0.74, -0.42, 0.24, 0.42, 0.66, TRIM);
-  slab(s, at, -0.78, -0.38, 0.28, 0.66, 0.71, colour);
-  rig(s, at, colour, 0.42);
+  // The deck sits low: the upper course is half as tall as on the other drafts.
+  const high = 0.325, drop = 0.095;
+  deepHull(s, at, deck, high, { keel: 0.45, belly: 1.02, mid: 0.231 });
+  const near = rail(s, at, deck, high);
+  slab(s, at, -0.74, -0.42, 0.24, high, 0.66 - drop, TRIM);
+  slab(s, at, -0.78, -0.38, 0.28, 0.66 - drop, 0.71 - drop, colour);
+  rig(s, at, colour, high, drop);
   near();
   s.see(1, () => {
     const spar = (u, z, d) => [at(u, -d, z), at(u, d, z), at(u, d, z + 2 * d), at(u, -d, z + 2 * d)];
-    s.solid([...spar(0.82, 0.46, 0.028), ...spar(1.45, 0.72, 0.02)], [[0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7], [4, 5, 6, 7]], DARK);
-    sheet(s, [at(1.4, 0, 0.76), at(0.5, 0, 1.08), at(0.86, 0.05, 0.64)], CREAM);
+    s.solid([...spar(0.82, 0.46 - drop, 0.028), ...spar(1.45, 0.72 - drop, 0.02)], [[0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7], [4, 5, 6, 7]], DARK);
+    sheet(s, [at(1.4, 0, 0.76 - drop), at(0.5, 0, 1.08 - drop), at(0.86, 0.05, 0.64 - drop)], CREAM);
   });
 };
+
+/** For what stands on a lowered deck: the same boat, with every height moved down. */
+const lowered = (at, drop) => (u, v, up) => at(u, v, up - drop);
 
 /** B2: raised decks fore and aft. Front: a carved swan. */
 const swan = (s, at, colour) => {
   const deck = [[0.95, 0], [0.7, 0.32], [-0.6, 0.38], [-0.88, 0.18], [-0.88, -0.18], [-0.6, -0.38], [0.7, -0.32]];
-  deepHull(s, at, deck, 0.36, { belly: 1.1 });
-  const near = rail(s, at, deck, 0.36);
-  slab(s, at, -0.82, -0.4, 0.3, 0.36, 0.62, HULL);
-  slab(s, at, -0.86, -0.36, 0.33, 0.62, 0.68, DECK);
-  rig(s, at, colour, 0.36);
-  slab(s, at, 0.46, 0.76, 0.22, 0.36, 0.5, HULL);
+  // Hull 20% lower above the water.
+  deepHull(s, at, deck, 0.318, { belly: 1.1, mid: 0.188 });
+  const on = lowered(at, 0.36 - 0.318);
+  const near = rail(s, on, deck, 0.36);
+  slab(s, on, -0.68, -0.36, 0.23, 0.36, 0.62, HULL);
+  slab(s, on, -0.72, -0.32, 0.26, 0.62, 0.68, DECK);
+  rig(s, on, colour, 0.36);
+  slab(s, on, 0.46, 0.76, 0.22, 0.36, 0.5, HULL);
   near();
-  s.see(1, () => box(s, at, 0.84, 0.99, -0.07, 0.07, 0.34, 0.66, CREAM));
-  s.see(1, () => box(s, at, 0.9, 1.04, -0.065, 0.065, 0.66, 0.88, CREAM));
-  s.see(1, () => box(s, at, 0.9, 1.14, -0.075, 0.075, 0.88, 1.02, CREAM));
-  s.see(1, () => box(s, at, 1.14, 1.27, -0.035, 0.035, 0.89, 0.95, GOLD));
+  s.see(1, () => box(s, on, 0.84, 0.99, -0.07, 0.07, 0.34, 0.66, CREAM));
+  s.see(1, () => box(s, on, 0.9, 1.04, -0.065, 0.065, 0.66, 0.88, CREAM));
+  s.see(1, () => box(s, on, 0.9, 1.14, -0.075, 0.075, 0.88, 1.02, CREAM));
+  s.see(1, () => box(s, on, 1.14, 1.27, -0.035, 0.035, 0.89, 0.95, GOLD));
 };
 
 /** B3: long hull with a painted stripe in the harbour's colour. Front: a big lantern. */
 const lantern = (s, at, colour) => {
   const deck = [[1.04, 0], [0.62, 0.33], [-0.62, 0.36], [-0.94, 0.14], [-0.94, -0.14], [-0.62, -0.36], [0.62, -0.33]];
-  deepHull(s, at, deck, 0.4, { belly: 1.08, upper: colour });
-  const near = rail(s, at, deck, 0.4, () => 0, 0.06, CREAM);
-  slab(s, at, -0.76, -0.4, 0.22, 0.4, 0.6, DECK);
-  slab(s, at, -0.82, -0.34, 0.26, 0.6, 0.66, TRIM);
-  rig(s, at, colour, 0.4);
+  // Hull 30% lower above the water.
+  deepHull(s, at, deck, 0.324, { belly: 1.08, upper: colour, mid: 0.198 });
+  const on = lowered(at, 0.4 - 0.324);
+  const near = rail(s, on, deck, 0.4, () => 0, 0.06, CREAM);
+  slab(s, on, -0.76, -0.4, 0.22, 0.4, 0.6, DECK);
+  slab(s, on, -0.82, -0.34, 0.26, 0.6, 0.66, TRIM);
+  rig(s, on, colour, 0.4);
   near();
-  slab(s, at, 0.73, 0.79, 0.03, 0.4, 0.82, DARK);
-  slab(s, at, 0.66, 0.86, 0.1, 0.82, 1.04, '#ffd75e');
-  slab(s, at, 0.63, 0.89, 0.13, 1.04, 1.1, DARK);
+  slab(s, on, 0.73, 0.79, 0.03, 0.4, 0.82, DARK);
+  slab(s, on, 0.66, 0.86, 0.1, 0.82, 1.04, '#ffd75e');
+  slab(s, on, 0.63, 0.89, 0.13, 1.04, 1.1, DARK);
 };
 
 /** B4: ends that sweep up. Front: barrels of goods. */
 const barrels = (s, at, colour) => {
   const deck = [[1.0, 0], [0.66, 0.31], [0.22, 0.42], [-0.3, 0.42], [-0.68, 0.31], [-0.98, 0], [-0.68, -0.31], [-0.3, -0.42], [0.22, -0.42], [0.66, -0.31]];
   const sheer = (u) => 0.15 * u * u * u * u;
-  deepHull(s, at, deck, 0.34, { belly: 1.18, sheer });
-  const near = rail(s, at, deck, 0.34, sheer);
-  rig(s, at, colour, 0.34);
-  for (const [u, v, up] of [[0.42, -0.16, 0.34], [0.42, 0.16, 0.34], [0.66, 0, 0.34]]) {
+  // Upper course half as tall, like B1.
+  deepHull(s, at, deck, 0.263, { belly: 1.18, sheer, mid: 0.187 });
+  const on = lowered(at, 0.34 - 0.263);
+  const near = rail(s, on, deck, 0.34, sheer);
+  rig(s, on, colour, 0.34);
+  for (const [u, v, up] of [[0.26, -0.13, 0.34], [0.26, 0.13, 0.34], [0.49, 0, 0.34]]) {
     s.see(1, () => {
-      s.prism(oct(u, v, 0.135).map(([a, b]) => at(a, b, 0)), at(u, v, up)[2], at(u, v, up + 0.27)[2], '#a86a38');
-      for (const band of [0.05, 0.19]) s.prism(oct(u, v, 0.145).map(([a, b]) => at(a, b, 0)), at(u, v, up + band)[2], at(u, v, up + band + 0.035)[2], colour);
+      s.prism(oct(u, v, 0.105).map(([a, b]) => on(a, b, 0)), on(u, v, up)[2], on(u, v, up + 0.2)[2], '#a86a38');
+      for (const band of [0.035, 0.135]) s.prism(oct(u, v, 0.113).map(([a, b]) => on(a, b, 0)), on(u, v, up + band)[2], on(u, v, up + band + 0.035)[2], colour);
     });
   }
   near();
@@ -577,7 +595,7 @@ bowsprit.sink = swan.sink = lantern.sink = barrels.sink = 0.13;
 stereoAB({
   title: 'The round-hulled boat again: B1, B2, B3 or B4',
   note: 'Same sail on all four, so compare the hull and what is at the front. You can mix, for example the hull of B2 with the front of B3.',
-  depth: { perUnit: 0.015 },
+  depth: { perUnit: 0.015, floor: 0.45, above: 0.25 },
   units: 3.6, aspect: 0.95, middle: [0.5, 0.58], background: '#3f9ccb',
   variants: [
     { id: 'B1', name: 'Round belly; front: bowsprit and foresail', draw: (s) => harbor(s, bowsprit) },

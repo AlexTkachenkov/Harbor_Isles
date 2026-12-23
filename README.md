@@ -33,7 +33,11 @@ This was picked for the harbor boats on 2026-12-23; use it for new mockups.
 | `depth.perUnit` (how far things pop out in stereo) | `0.024` | `0.015` |
 
 The degrees are `atan(TILT)`. The game's own camera (`src/render/camera.ts`) is separate and unchanged: it looks
-down from much higher, about 56°. Boat options so far: `mockups/boats-b.html`.
+down from much higher, about 56°.
+
+The boat pages also flatten the pop-out of tall parts: `depth: { perUnit: 0.015, floor: 0.45, above: 0.25 }`.
+B1 from `mockups/boats-b.html` is in the game. Kept for later: A (sloop), C (longship) and D (cargo barge) in
+`mockups/boats.html`, and B2 to B4 in `mockups/boats-b.html`.
 
 ## Layout
 
