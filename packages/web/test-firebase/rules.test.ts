@@ -63,3 +63,19 @@ test('each player reads only their own hand; only the host referees', async () =
   await update(ref(host.db), { [room]: null, [`secrets/${code}`]: null });
   assert.equal((await get(at(ben, `${room}/meta`))).val(), null);
 });
+
+test('one player cannot take several seats at once', async () => {
+  const host = await player('host2'), eve = await player('eve2');
+  const code = `U${String(Date.now()).replace(/[01]/g, '2').slice(-5)}`;
+  const room = `rooms/${code}`;
+  await update(ref(host.db, room), { meta: { host: host.uid, started: false, at: serverTimestamp() }, 'seats/0': { uid: host.uid, name: 'Ann' } });
+  const seat = { uid: eve.uid, name: 'Eve' };
+  await denied(update(ref(eve.db, room), { 'seats/1': seat, 'seats/2': seat, 'seats/3': seat }), 'three seats in one write');
+  await denied(update(ref(eve.db, room), { 'seats/2': seat, 'seats/3': seat }), 'two seats in one write');
+  await denied(update(ref(eve.db), { [`${room}/seats/1/uid`]: eve.uid, [`${room}/seats/1/name`]: 'Eve', [`${room}/seats/3`]: seat }), 'field by field');
+  await set(ref(eve.db, `${room}/seats/1`), seat);
+  await denied(set(ref(eve.db, `${room}/seats/2`), seat), 'a second seat later');
+  // Moving to another seat in one write is still one seat.
+  await update(ref(eve.db, room), { 'seats/1': null, 'seats/2': seat });
+  await update(ref(host.db), { [room]: null });
+});
