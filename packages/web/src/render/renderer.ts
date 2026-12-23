@@ -562,7 +562,7 @@ export class Renderer {
       c.lineWidth = 1.5;
       c.stroke();
     }
-    this.veil(0.55, (l) => {
+    this.veil(HOVER.opacity, (l) => {
       l.lineJoin = 'round';
       l.strokeStyle = '#fff';
       for (const { x, y } of [...at].sort((a, b) => a.y - b.y)) {

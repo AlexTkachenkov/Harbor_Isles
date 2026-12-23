@@ -7,7 +7,7 @@ test('the floating house shows its near faces and bobs a little', () => {
   const faces = houseFaces();
   assert.ok(faces.length >= 3 && faces.length < 6, 'far faces are left out');
   for (const time of [0, 500, 1000, 1500]) assert.ok(lift(time) >= 0.123 - 1e-9 && lift(time) <= 0.277 + 1e-9);
-  assert.ok(Math.abs(lift(0) - lift(2500)) < 1e-9);
+  assert.ok(Math.abs(lift(0) - lift(1000 / HOVER.speed)) < 1e-9);
 });
 
 test('in stereo the roof of the floating house pops far less than its height', () => {

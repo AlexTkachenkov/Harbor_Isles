@@ -17,9 +17,11 @@ export interface Hover {
   travel: number;
   /** Bobs in a second. */
   speed: number;
+  /** How solid it is: 0 is invisible, 1 hides the board behind it. */
+  opacity: number;
 }
 
-export const HOVER: Hover = { size: 0.7, height: 0.2, travel: 0.077, speed: 0.4 };
+export const HOVER: Hover = { size: 0.7, height: 0.2, travel: 0.077, speed: 0.28, opacity: 0.64 };
 
 /** At size 1: half its length and width, and its wall and ridge heights. Then how far it is turned. */
 const HALF_LONG = 0.19, HALF_WIDE = 0.14, WALL = 0.19, RIDGE = 0.27, TURN = 0.6;
