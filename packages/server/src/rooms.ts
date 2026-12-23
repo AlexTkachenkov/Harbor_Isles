@@ -5,7 +5,7 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { apply, createGame, eventsFor, viewFor, type Action, type GameEvent, type GameState } from '../../engine/src/index.ts';
+import { apply, createGame, eventsFor, viewFor, type Action, type GameEvent, type GameState, type RngState } from '../../engine/src/index.ts';
 
 interface Member { name: string; token: string }
 export interface Room { code: string; members: Member[]; state: GameState | null; touched: number; owner: string }
@@ -18,12 +18,17 @@ const MAX_PER_VISITOR = 5;
 const IDLE_LIMIT = 24 * 60 * 60 * 1000;
 /** A lobby nobody started is dropped much sooner. */
 const LOBBY_LIMIT = 60 * 60 * 1000;
+/** Live update streams one seat may hold open, for a few tabs and reconnects. */
+const MAX_STREAMS_PER_SEAT = 3;
+
+/** Fresh random state for the whole generator, so dice and cards cannot be worked out. */
+const freshRng = (): RngState => [randomInt(2 ** 32), randomInt(2 ** 32), randomInt(2 ** 32), randomInt(2 ** 32)];
 
 export class RoomError extends Error {}
 
 export class Rooms {
   private rooms = new Map<string, Room>();
-  private listeners = new Map<string, Set<{ seat: number; send: (s: Snapshot) => void }>>();
+  private listeners = new Map<string, Set<{ seat: number; send: (s: Snapshot) => void; close: () => void }>>();
   private file: string | null;
 
   /** file: where rooms are kept across restarts, or null to keep them in memory only. */
@@ -109,7 +114,7 @@ export class Rooms {
     if (this.seatOf(room, token) !== 0) throw new RoomError('hostOnly');
     if (room.state) throw new RoomError('alreadyStarted');
     if (room.members.length < 2) throw new RoomError('needPlayers');
-    room.state = createGame({ players: room.members.length, seed: randomBytes(16).toString('hex') });
+    room.state = createGame({ players: room.members.length, seed: freshRng() });
     this.changed(room, []);
   }
 
@@ -118,7 +123,8 @@ export class Rooms {
     const room = this.get(code);
     const seat = this.seatOf(room, token);
     if (!room.state || typeof action !== 'object' || action === null) throw new RoomError('badAction');
-    const result = apply(room.state, { ...(action as Action), player: seat });
+    // New randomness for every action: what was seen so far says nothing about the next roll or steal.
+    const result = apply({ ...room.state, rng: freshRng() }, { ...(action as Action), player: seat });
     if (!result.ok) return result.error;
     room.state = result.state;
     this.changed(room, result.events);
@@ -137,11 +143,16 @@ export class Rooms {
     };
   }
 
-  /** Sends the current snapshot now and again after every change. Returns an unsubscribe function. */
-  watch(code: string, token: unknown, send: (s: Snapshot) => void) {
+  /**
+   * Sends the current snapshot now and again after every change. Returns an unsubscribe function.
+   * A seat holds only a few streams: opening one more calls close on its oldest.
+   */
+  watch(code: string, token: unknown, send: (s: Snapshot) => void, close: () => void = () => {}) {
     const room = this.get(code);
-    const listener = { seat: this.seatOf(room, token), send };
+    const listener = { seat: this.seatOf(room, token), send, close };
     const set = this.listeners.get(room.code) ?? new Set();
+    const mine = [...set].filter((l) => l.seat === listener.seat);
+    for (const old of mine.slice(0, mine.length - MAX_STREAMS_PER_SEAT + 1)) { set.delete(old); old.close(); }
     this.listeners.set(room.code, set.add(listener));
     send(this.seatSnapshot(room, listener.seat, []));
     return () => { set.delete(listener); };
