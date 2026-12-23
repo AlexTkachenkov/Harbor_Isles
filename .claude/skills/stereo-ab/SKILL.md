@@ -81,7 +81,7 @@ Starting points when a comparison involves them. The code wins where it differs,
   parallel projection (same angle and size anywhere on the map), seen from about 27° (`TILT` 0.5). It pops only 0.4 as much as its true height, and the part
   above its floor only 0.3 of that again. Code: `packages/web/src/render/house.ts`.
 - **Trail**: the template's variant A. Flat brick paving two bricks wide, one wave across the whole map
-  (height .22, strength .091, speed 0.96π, 1.0 radian per unit), alpha .65 built and .38 open.
+  (height .22, strength .064, speed 0.96π, 1.0 radian per unit), alpha .65 built and .38 open.
 - **Buttons**: very low, opaque white, border `#c9ccd1`, grey dots every 4px of radius 1.05, base level with
   the screen. Code for the game's rounded buttons: `packages/web/src/stereo/rounded.ts` and `faces.ts`.
 
