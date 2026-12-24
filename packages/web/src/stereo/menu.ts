@@ -8,6 +8,7 @@ import { t } from '../i18n/index.ts';
 import { logoSvg } from '../render/logo.ts';
 import { appearance, setAppearance, type Appearance } from '../appearance.ts';
 import { cursor, setCursor } from '../cursor.ts';
+import { fullButton } from '../fullscreen.ts';
 import { animations, setAnimations } from '../motion.ts';
 import type { Lobby, Profile } from '../online/backend.ts';
 import { createNameBox } from '../online/name-box.ts';
@@ -61,6 +62,7 @@ export function createMenu(root: HTMLElement, choices: Choices, actions: MenuAct
       <button id="smaller">− ${t('stereo.smaller')}</button>
       <button id="bigger">+ ${t('stereo.bigger')}</button>
       <button id="cross" aria-pressed="false">${t('stereo.cross')}</button>
+      ${fullButton()}
     </div>`;
   const view = root.querySelector<HTMLElement>('.stereo-view')!;
   const eyes = [...root.querySelectorAll<HTMLElement>('.eye')];
