@@ -40,7 +40,11 @@ The AI plays all of its own turn, trades with the bank, and accepts or declines 
 counteroffers.
 
 A game on one device is saved in that browser and can be resumed. The regular and the stereo edition share this one
-saved game, so it can be resumed on either. Only one tab plays it at a time. It does not move to another browser or device.
+saved game, so it can be resumed on either. Only one tab plays it at a time.
+
+A running game moves to another device with "Move to another device" in the game menu, on both editions. It shows a QR code
+and a 6-character code for the other device's game code box. The code works once, for 5 minutes, and only while that window is
+open. This covers games on one device and online seats, the host's included. The old device then goes back to its menu.
 
 ## 3. Layers
 
@@ -144,6 +148,13 @@ Players send actions; only the referee changes the game, and each player receive
 - `database.rules.json` decides who may read and write what in Firebase. The rules have to be published by hand in the
   Firebase console when that file changes.
 - Two linked phones use a Firebase room as well, through the same rules.
+- Moving to another device (`online/move.ts`, `online/mover.ts`). Firebase: the two devices meet in a small room of their own,
+  and the new one gets the game through the view that only it can read. A saved game is deleted on the old device once the
+  new one has it. For a guest's seat, the referee puts the new device's user id in the place of the old one. For the host,
+  the full game and `meta/host` change hands in one write; this needs the rule on `meta/host` from 24 Dec 2026 to be
+  published, and until then the host is told so and keeps the game. Self-hosted server: the new device gets a new token and
+  the old one stops working. Codes go in the body of a request, never in an address, so they stay out of logs. A game against
+  bots on a page from the self-hosted server can't move yet, because that server only knows online rooms.
 - There is no turn timer, and nobody takes over for a player who is gone: the game waits.
 
 Planned: Google sign-in, with playing as a guest still possible. Seats belong to the Firebase user id, and sign-in has its
