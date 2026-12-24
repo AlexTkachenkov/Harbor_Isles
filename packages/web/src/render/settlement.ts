@@ -104,6 +104,12 @@ function faces(colour: string, view: Vec): Face[] {
   return all.sort((a, b) => a.near - b.near);
 }
 
+/** Whether this place, in board units from the spot, is under the house or its wing, roofs included. */
+export function underSettlement(x: number, y: number): boolean {
+  const u = (x * Math.cos(TURN) + y * Math.sin(TURN)) / SIZE, v = (-x * Math.sin(TURN) + y * Math.cos(TURN)) / SIZE, m = 0.05;
+  return (u > -0.77 - m && u < 0.67 + m && Math.abs(v) < 0.42 + m) || (Math.abs(u) < 0.36 + m && v > 0 && v < 0.83 + m);
+}
+
 /** The shadows of the house and its wing. They stay on the ground while a new settlement comes down. */
 export const settlementShadow = (): Shape[] => [area(-0.69, 0.61, -0.36, 0.36), area(-0.3, 0.3, 0.2, 0.76)]
   .map((line) => ({ points: line.map((spot) => at(...spot, 0)), fill: 'rgba(0,0,0,.24)' }));

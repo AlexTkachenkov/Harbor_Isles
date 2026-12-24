@@ -16,7 +16,7 @@ import { illustrated } from '../visuals.ts';
 import { RESOURCE_EMOJI, resourceImage } from './icons.ts';
 import { isDark } from '../appearance.ts';
 import { animations } from '../motion.ts';
-import { FLOAT, THICK, TOP_LIGHT, paving, waveHeight } from './paving.ts';
+import { FLOAT, TOP_LIGHT, causeway, roadShadow, waveHeight } from './paving.ts';
 
 export interface Highlights { vertices: number[]; edges: number[]; hexes: number[] }
 export type Spot = { kind: 'vertex' | 'edge' | 'hex'; id: number };
@@ -420,7 +420,7 @@ export class Renderer {
       else this.token(h, h.number);
     }
 
-    // In the illustrated look, built roads are bricks lying on the ground.
+    // In the illustrated look, built roads are stone causeways lying on the ground.
     const paved = this.paved();
     const laid: Road[] = [];
     this.over = [];
@@ -447,7 +447,8 @@ export class Renderer {
     }
     if (laid.length) {
       c.save();
-      this.pave(c, laid, DEPTH.tile + 0.02, (color) => tint(color, 0.3));
+      this.roadShadows(c, laid.map((road) => road.id));
+      this.pave(c, laid, DEPTH.tile + 0.02);
       c.restore();
     }
     // The windmills stand in front of the roads behind them; their sails follow with what moves.
@@ -651,50 +652,63 @@ export class Renderer {
     const chosen = this.ghost?.kind === 'edge' && trails[this.ghost.id] === null ? this.ghost.id : -1;
     const picked = chosen < 0 ? [] : [float(chosen)];
     const open = this.highlights.edges.filter((id) => id !== chosen).map(float);
-    const c = this.ctx;
-    c.lineCap = 'round';
-    c.strokeStyle = 'rgba(0,0,0,.14)';
-    for (const { id } of [...picked, ...open]) {
-      const e = board.edges[id]!;
-      const a = board.vertices[e.a]!, b = board.vertices[e.b]!;
-      const on = (k: number) => this.camera.project(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, 0, DEPTH.tile);
-      const p = on(0.16), q = on(0.84);
-      c.lineWidth = p.scale * 0.1;
-      c.beginPath();
-      c.moveTo(p.x, p.y);
-      c.lineTo(q.x, q.y);
-      c.stroke();
-    }
-    this.veil(0.65, (l) => this.pave(l, picked, DEPTH.trail, (color) => tint(color, 0.3)));
-    this.veil(0.38, (l) => this.pave(l, open, DEPTH.trail, () => '#fff'));
+    this.roadShadows(this.ctx, [...picked, ...open].map((road) => road.id));
+    this.veil(0.85, (l) => this.pave(l, picked, DEPTH.trail));
+    this.veil(0.55, (l) => this.pave(l, open, DEPTH.trail));
   }
 
-  /** Draw the bricks of some roads, at the stereo depth of what they rest on or float over. */
-  private pave(l: CanvasRenderingContext2D, roads: Road[], z: number, edge: (color: string) => string) {
+  /** Which ends of an edge hold a building, which its road stops short of. */
+  private ends(id: number): [boolean, boolean] {
+    const { board, buildings } = this.state!;
+    const e = board.edges[id]!;
+    return [Boolean(buildings[e.a]), Boolean(buildings[e.b])];
+  }
+
+  private roadShadows(c: CanvasRenderingContext2D, ids: number[]) {
     const { board } = this.state!;
-    const bricks = roads.flatMap(({ id, color, floor, shine }) => {
+    c.fillStyle = 'rgba(0,0,0,.2)';
+    for (const id of ids) {
       const e = board.edges[id]!;
-      return paving(board.vertices[e.a]!, board.vertices[e.b]!).map((brick) => ({
-        brick, color, shine, floor: floor(...brick.centre),
-      }));
+      c.beginPath();
+      roadShadow(board.vertices[e.a]!, board.vertices[e.b]!, this.ends(id)).forEach(([x, y], i) => {
+        const p = this.camera.project(x, y, 0, DEPTH.tile);
+        if (i) c.lineTo(p.x, p.y);
+        else c.moveTo(p.x, p.y);
+      });
+      c.closePath();
+      c.fill();
+    }
+  }
+
+  /** Draw the stones of some roads, at the stereo depth of what they rest on or float over. */
+  private pave(l: CanvasRenderingContext2D, roads: Road[], z: number) {
+    const { board } = this.state!;
+    const pieces = roads.flatMap(({ id, color, floor, shine }) => {
+      const e = board.edges[id]!;
+      return causeway(board.vertices[e.a]!, board.vertices[e.b]!, color, this.ends(id))
+        .map((piece) => ({ piece, shine, floor: floor(...piece.centre) }));
     });
-    bricks.sort((a, b) => a.brick.centre[1] - b.brick.centre[1]);
+    pieces.sort((a, b) => a.piece.centre[1] - b.piece.centre[1]);
     l.lineJoin = 'round';
-    for (const { brick, color, shine, floor } of bricks) {
-      const low = brick.corners.map(([x, y]) => this.aloft(x, y, floor, z, floor));
-      const high = brick.corners.map(([x, y]) => this.aloft(x, y, floor + THICK, z, floor));
-      l.strokeStyle = edge(color);
-      l.lineWidth = Math.max(0.5, low[0]!.scale * 0.013);
-      const face = (points: Point[], light: number) => {
+    l.strokeStyle = 'rgba(30,15,0,.5)';
+    for (const { piece, shine, floor } of pieces) {
+      // Only the floating height is drawn taller; the stones keep their true size.
+      const put = ([x, y, up]: [number, number, number]) => this.aloft(x, y, floor + up / TALL, z, floor);
+      const low = piece.low.map(put), high = piece.high.map(put);
+      l.lineWidth = Math.max(0.4, low[0]!.scale * 0.006);
+      const face = (points: Point[], colour: string, light: number) => {
         l.beginPath();
         points.forEach((p, i) => (i ? l.lineTo(p.x, p.y) : l.moveTo(p.x, p.y)));
         l.closePath();
-        l.fillStyle = tint(color, light + shine);
+        l.fillStyle = tint(colour, light + shine);
         l.fill();
         l.stroke();
       };
-      for (const { from, to, light } of brick.sides) face([low[from]!, low[to]!, high[to]!, high[from]!], light);
-      face(high, TOP_LIGHT);
+      for (const { from, light } of piece.sides) {
+        const to = (from + 1) % low.length;
+        face([low[from]!, low[to]!, high[to]!, high[from]!], piece.colour, light);
+      }
+      face(high, piece.top, TOP_LIGHT);
     }
   }
 
@@ -820,7 +834,7 @@ interface HousePicture { key: string; canvas: HTMLCanvasElement; left: number; t
 interface Road {
   id: number;
   color: string;
-  /** The height of the underside of its brick at a place on the map. */
+  /** The height of the underside of its stones at a place on the map. */
   floor: (x: number, y: number) => number;
   shine: number;
 }
