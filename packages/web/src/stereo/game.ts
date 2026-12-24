@@ -105,7 +105,7 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
     },
     drag: () => renderers[0]?.drag ?? { x: 0, y: 0 },
     root: game,
-    active: () => !game.hidden,
+    active: () => game.isConnected && !game.hidden,
     // The browser's own zoom would enlarge the two views and pull them apart.
     wholePage: true,
     moved: () => api.onLook?.(),
