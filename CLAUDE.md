@@ -32,6 +32,7 @@ In `packages/web/src`:
 - `main.ts` is the regular page's menu, `ui.ts` its panels and buttons. `effects.ts` maps every engine event to a log
   line and an animation (the build fails if one is missing); `stage.ts` carries them out.
 - `session/session.ts` is the interface the screen talks to. `local.ts`: one device or against bots.
+  `saves.ts`: the one saved game that both pages share, played by one tab at a time.
   `remote.ts`: self-hosted server. `online/`: picks between the server and Firebase, where the host's browser is referee
   and `database.rules.json` guards the data.
 - `render/` draws the board on a canvas: see "Drawing".
