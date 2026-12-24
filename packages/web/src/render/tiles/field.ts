@@ -80,15 +80,20 @@ function scarecrow(s: Scene, x: number, y: number, size = 0.3) {
   s.cone(x, y, 0.08 * size, 0.41 * size, 0.07 * size, 4, '#3d2b1f');
 }
 
-/** The mill without its sails, which turn. */
-function mill(s: Scene) {
+/**
+ * The mill without its sails, which turn. It is not part of the tile's picture: a road on the edge behind it is
+ * painted after the land, and the mill has to stand in front of that road.
+ */
+export const mill: Face[] = (() => {
+  const s = new Scene(0);
   const [x, y] = MILL;
   s.frustum(x, y, 0.15, 0.09, CROP, 0.1, 8, '#a79c88');
   s.frustum(x, y, 0.12, 0.07, CROP + 0.1, 0.3, 8, '#e8e0cf');
   s.cone(x, y, 0.1, CROP + 0.4, 0.1, 8, '#8a5e38');
   s.box(x, y + 0.1, 0.035, 0.012, CROP, CROP + 0.1, '#6b4a3a');
   s.post(HUB[0], HUB[1] - 0.01, 0.014, HUB[2] - 0.014, 0.03, '#4b3a28');
-}
+  return s.finish(['', '']).layers.flat();
+})();
 
 /** The four sails of the mill at this time in seconds. They face the front of the board. */
 export function sails(time: number): Face[] {
@@ -118,7 +123,6 @@ export function field(): Model {
   s.mark(disc(0, 0, 0.34, 22), CROP + 0.003, '#c9a86a', thin);
   s.mark(disc(0, 0, 0.3, 22), CROP + 0.005, '#d8bb7c', thin);
   ears(s, crop, 0.062, (x, y) => Math.hypot(x - MILL[0], (y - MILL[1]) / 0.9) < 0.28 || Math.hypot(x, y / 0.9) < 0.38);
-  mill(s);
   barn(s, 0.22, 0.66);
   silo(s, 0.52, 0.54);
   haystack(s, -0.25, 0.6, 0.6);

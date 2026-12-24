@@ -10,8 +10,3 @@ confirmed cause. File names are in `packages/web/src/render/`. When one is fixed
 5. **The raider (robber) is shown at the wrong angle.**
    Where to look: it is still a flat upright picture (`sprite()` in `renderer.ts`, `raider` in `art.ts`), not a model seen through
    the board's camera. A new model would solve this (README, "Models to revise").
-
-## Noticed while adding the land tiles
-
-6. **Windmill sails can pass over a road right beside the mill.**
-   Where to look: `mills()` in `land.ts` is drawn with the moving things, after the roads.
