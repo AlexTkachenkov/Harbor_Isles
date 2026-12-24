@@ -9,3 +9,6 @@ redrawn with the spot. One tile at a time.
   Far, middle and near edge of the board.
   Note: the tile's top face is gone (sides only), because it was painting over the flat ground shapes. In the saved
   `../revised-tiles/grassland.html` the pond is hidden for that reason.
+- `clay.html`: first draft. The three benches are pushed to the back (still half height), the water pit moved to the front
+  left, and the work yard (windlass, brick piles, wheelbarrow, barrel, spoil mounds) sits at the sides and the front.
+  The middle is swept, flat floor with a stand-in token. Far, middle and near edge of the board.
