@@ -32,7 +32,7 @@ Asked for on 2026-12-24: each of these gets a new model in the illustrated look.
 | Land tiles, with their trees, mountains and sheep | All six are in: woodland, grassland, wheat (with a turning windmill), clay, mountain and desert, each with room for its number |
 | Settlements | In: a house with a wing, angled and sized by where it stands |
 | Harbor boats | In, angled and sized by where they float, each with its rate on the water beside it |
-| Piers | In: two narrow oak piers for each boat, one from each corner, as long as it takes to reach the hull |
+| Piers | In: two narrow oak piers for each boat, one from each corner, as long as it takes to reach the hull. The boat's waves pass under them |
 | Raider (the robber) | In: a hooded thief with a lantern, angled and sized by where it stands |
 | Buttons | Low dotted buttons are in, in the stereo edition |
 | Cities | Not started |
