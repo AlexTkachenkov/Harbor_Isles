@@ -22,7 +22,7 @@
     <label><input type="checkbox" id="cross"> Cross-eyed view</label>
     <label>Zoom <input type="range" id="zoom" min="1" max="4" step="0.05" value="1"></label>
     <button id="reset" type="button">Reset view</button>
-    <label>Size <input type="range" id="size" min="140" max="420" value="300"></label>
+    <label>Size <input type="range" id="size" min="140" max="420" value="210"></label>
   </div>
   <div id="variants"></div>
 </main>
@@ -296,8 +296,7 @@ function stereoAB(options) {
     return { variant, pair, eyes };
   });
 
-  const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let running = !still, time = 0, last = 0;
+  let running = true, time = 0, last = 0;
   const label = () => { play.textContent = running ? 'Stop motion' : 'Play motion'; };
   function draw() {
     for (const { variant, pair, eyes } of rows) {
