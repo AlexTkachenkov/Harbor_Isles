@@ -22,7 +22,7 @@ Asked for on 2026-12-24: each of these gets a new model in the illustrated look.
 | Docks (the piers to the ships) | Plain brown lines from the coast to the boat |
 | Roads | Two rows of flat 3D bricks: on the ground once built, floating while you choose one |
 | Number tokens (the coins with the numbers) | Flat cream discs |
-| Floating houses (places for a new settlement) | A see-through 3D house that bobs over its shadow and a ring |
+| Floating houses (places for a new settlement) | A see-through 3D house that bobs over its shadow and a ring. How far, how high and how fast is `HOVER` in `src/render/house.ts`; `travel` was halved to 0.027 on 2026-12-24 |
 | Raider (the robber) | The flat picture of the simple look |
 | Dice (possible) | The plain dice of the page, not drawn on the board |
 

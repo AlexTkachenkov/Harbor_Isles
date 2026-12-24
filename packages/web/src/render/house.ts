@@ -22,7 +22,7 @@ export interface Hover {
   opacity: number;
 }
 
-export const HOVER: Hover = { size: 0.7, height: 0.2, travel: 0.054, speed: 0.14, opacity: 0.64 };
+export const HOVER: Hover = { size: 0.7, height: 0.2, travel: 0.027, speed: 0.14, opacity: 0.64 };
 
 /** At size 1: half its length and width, and its wall and ridge heights. Then how far it is turned. */
 const HALF_LONG = 0.19, HALF_WIDE = 0.14, WALL = 0.19, RIDGE = 0.27, TURN = 0.6;
