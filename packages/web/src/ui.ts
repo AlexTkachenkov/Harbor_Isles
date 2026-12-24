@@ -12,12 +12,13 @@ import { createStage } from './stage.ts';
 import { resourceIcon } from './render/icons.ts';
 import { PLAYER_COLORS, RESOURCE_COLORS } from './theme.ts';
 import { appearance, setAppearance, type Appearance } from './appearance.ts';
+import type { Mover } from './online/mover.ts';
 import { cursor, setCursor, type Cursor } from './cursor.ts';
 import { animations, setAnimations, showAnimations } from './motion.ts';
 import { setVisuals, showVisuals, visuals, type Visuals } from './visuals.ts';
 
 type Mode = 'trail' | 'settlement' | 'city' | null;
-type Dialog = 'trade' | 'cards' | 'corner' | 'windfall' | 'log' | 'menu' | 'settings' | 'leave' | null;
+type Dialog = 'trade' | 'cards' | 'corner' | 'windfall' | 'log' | 'menu' | 'settings' | 'leave' | 'move' | null;
 /** How this screen takes part: on this device, or hosting or joining an online game. */
 export type Role = 'local' | 'host' | 'guest';
 export interface Exits {
@@ -25,6 +26,8 @@ export interface Exits {
   menu(): void;
   /** Give the game up. */
   leave(): void;
+  /** Go on with the game on another device. */
+  move?: Mover;
 }
 /** A board that brings its own effects layer: the stereo pair, which draws everything twice. */
 export interface PairedBoard extends Pick<Renderer, 'update' | 'hit'> {
@@ -159,7 +162,7 @@ export class GameUI {
       case 'mode': this.mode = this.mode === arg ? null : (arg as Mode); this.ghost = null; break;
       case 'buy': await this.send({ type: 'buyCard', player }); break;
       case 'end': this.mode = null; this.dialog = null; await this.send({ type: 'endTurn', player }); break;
-      case 'open': this.dialog = arg as Dialog; this.resetPickers(); this.mode = null; break;
+      case 'open': this.dialog = arg as Dialog; if (arg === 'move') this.exits.move?.open(); this.resetPickers(); this.mode = null; break;
       case 'look': setVisuals(arg as Visuals); break;
       case 'motion': setAnimations(arg === 'on'); break;
       case 'appearance': setAppearance(arg as Appearance); break;
@@ -238,7 +241,7 @@ export class GameUI {
     const seat = this.session.seat();
     const covered = this.covered(s);
     if (s.turn.phase !== 'main') this.mode = null;
-    const stays = this.dialog === 'log' || this.dialog === 'menu' || this.dialog === 'settings' || this.dialog === 'leave';
+    const stays = this.dialog === 'log' || this.dialog === 'menu' || this.dialog === 'settings' || this.dialog === 'leave' || this.dialog === 'move';
     if (s.turn.player !== seat && s.turn.phase !== 'discard' && !stays) this.dialog = null;
     this.renderPlayers(s);
     this.renderPanel(s, seat, covered);
@@ -313,6 +316,8 @@ export class GameUI {
   /** True while an unfinished game is on. */
   unfinished() { return this.session.view().winner === null; }
 
+  refresh() { this.render(); }
+
   /** The main menu is showing over a game that keeps running. */
   suspend(suspended: boolean) {
     this.suspended = suspended;
@@ -341,6 +346,7 @@ export class GameUI {
     const close = `<button data-act="close">${t('action.close')}</button>`;
     let body = '';
     let sheet = true;
+    if (this.dialog !== 'move') this.exits.move?.close();
 
     if (s.winner !== null) {
       body = `<h2>${t('win.title', { name: names[s.winner]!, n: totalPoints(s, s.winner) })}</h2>
@@ -350,6 +356,7 @@ export class GameUI {
         <button class="primary" data-act="close">${t('menu.keep')}</button>
         <button data-act="open" data-arg="settings">${t('settings.title')}</button>
         <button data-act="mainMenu">${t('menu.main')}</button>
+        ${this.exits.move?.ready() ? `<button data-act="open" data-arg="move">${t('move.open')}</button>` : ''}
         ${this.role === 'local' ? `<p class="note">${t('menu.saved')}</p>` : `<button class="danger" data-act="askLeave">${t('menu.leave')}</button>`}`;
     } else if (this.dialog === 'settings') {
       const choice = (act: string, arg: string, label: string, on: boolean) =>
@@ -364,6 +371,8 @@ export class GameUI {
         <h3>${t('settings.pointer')}</h3><div class="row">${(['dot', 'mouse'] as const).map((c) =>
           choice('pointer', c, t(`settings.${c}`), cursor() === c)).join('')}</div>
         <button data-act="open" data-arg="menu">${t('settings.back')}</button>`;
+    } else if (this.dialog === 'move' && this.exits.move) {
+      body = `<h2>${t('move.open')}</h2>${this.exits.move.body()}<button data-act="open" data-arg="menu">${t('settings.back')}</button>`;
     } else if (this.dialog === 'leave' && this.role !== 'local') {
       body = `<h2>${t('menu.leave')}?</h2><p class="note">${t(`menu.leave.${this.role}`)}</p>
         <button class="primary" data-act="close">${t('menu.keep')}</button>

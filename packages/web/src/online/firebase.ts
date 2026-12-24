@@ -23,9 +23,10 @@ import {
 } from '../../../engine/src/index.ts';
 import type { Session } from '../session/session.ts';
 import { signInAsGuest } from './auth.ts';
-import { keepTicket, keptTicket, type Lobby, type OnlineBackend, type OnlineRoom, type Profile, type RoomEvents } from './backend.ts';
+import { keepTicket, keptTicket, type Lobby, type MoveEvents, type MoveOffer, type Moving, type OnlineBackend, type OnlineRoom, type Profile, type RoomEvents } from './backend.ts';
 import { firebaseConfig } from './config.ts';
 import { profileRequest, readColors, readProfileRequest, seatColors, writeColors, type Colors } from './lobby.ts';
+import { MOVE_MARK, OFFER_TIME, moveRequest, readMoveRequest, readParcel, writeParcel } from './move.ts';
 import { readSnapshot, type Snapshot } from './snapshot.ts';
 
 const app = initializeApp(firebaseConfig);
@@ -120,6 +121,8 @@ class Host implements OnlineRoom {
   /** While the first deal is being written. */
   private starting: Promise<void> | null = null;
   private secret: Secret | null = null;
+  /** Another device is the referee now. */
+  private moved = false;
   private session: FirebaseSession | null = null;
   private code: string;
   private uid: string;
@@ -230,6 +233,7 @@ class Host implements OnlineRoom {
 
   /** Apply a move for a seat. Returns an error code, or null. */
   private play(seat: number, action: Action, extra: Record<string, unknown> = {}): string | null {
+    if (this.moved) return 'hostAway';
     const secret = this.secret!;
     let result;
     try { result = apply({ ...secret.state, rng: freshRng() }, { ...action, player: seat }); }
@@ -253,6 +257,8 @@ class Host implements OnlineRoom {
     }
     const seat = this.secret.players.findIndex((p) => p.uid === uid);
     if (seat < 1) return void update(ref(db), done);
+    const to = readMoveRequest(action);
+    if (to) return this.answer(uid, id, this.reseat(seat, to, done), done);
     let error: string | null = 'badAction';
     try {
       const parsed = JSON.parse(action) as Action;
@@ -267,8 +273,48 @@ class Host implements OnlineRoom {
     void update(ref(db), error ? { ...reply, ...done } : reply);
   }
 
+  /** A guest goes on from another device: the seat and its view belong to that one from now on. */
+  private reseat(seat: number, to: string, done: Record<string, unknown>): string | null {
+    const next = this.withPlayer(seat, to);
+    if (!next) return 'badAction';
+    this.secret = next.secret;
+    void this.write(next.secret, [], { ...next.changes, ...done }).catch(() => {});
+    return null;
+  }
+
+  /** The game with one seat given to another user id, and what else changes in the room. Null when it can't be. */
+  private withPlayer(seat: number, to: string): { secret: Secret; changes: Record<string, unknown> } | null {
+    const secret = this.secret;
+    const from = secret?.players[seat]?.uid;
+    const member = this.seated.find((m) => m.uid === from);
+    if (!secret || !member || secret.players.some((p) => p.uid === to)) return null;
+    const players = secret.players.map((p, i) => (i === seat ? { ...p, uid: to } : p));
+    return {
+      secret: { ...secret, seq: secret.seq + 1, players },
+      changes: { [`rooms/${this.code}/seats/${member.seat}/uid`]: to, [`rooms/${this.code}/views/${from}`]: null },
+    };
+  }
+
+  /** The other device becomes the referee. All in one write, so there is always exactly one. */
+  async handOver(to: string) {
+    const next = this.withPlayer(0, to);
+    if (!next || this.moved) throw new Error('moveFailed');
+    this.moved = true; // no move may slip in between
+    try {
+      await this.write(next.secret, [], { ...next.changes, [`rooms/${this.code}/meta/host`]: to });
+    } catch (e) {
+      this.moved = false;
+      // The published database rules may be older than this page.
+      throw new Error(denied(e) ? 'moveRules' : 'offline');
+    }
+    this.stops.forEach((stop) => stop());
+    this.stops = [];
+    keepTicket(null);
+  }
+
   /** The game cannot go on without its referee, so leaving closes the room. */
   leave() {
+    if (this.moved) return;
     this.stops.forEach((stop) => stop());
     this.stops = [];
     keepTicket(null);
@@ -361,6 +407,13 @@ class Guest implements OnlineRoom {
 
   async start() { throw new Error('hostOnly'); }
 
+  /** The referee gives this seat to the other device. */
+  async handOver(to: string) {
+    const error = await this.send(moveRequest(to));
+    if (error) throw new Error(error === 'badAction' ? 'moveFailed' : error);
+    this.stop();
+  }
+
   private stop() {
     this.stops.forEach((stop) => stop());
     this.stops = [];
@@ -445,4 +498,116 @@ async function resume(events: RoomEvents): Promise<OnlineRoom | null> {
   } catch { return null; }
 }
 
-export const backend: OnlineBackend = { create, join, resume };
+/* ---------- moving a game to another device (move.ts) ---------- */
+
+/**
+ * The two devices meet in a room of their own, like two linked phones do (stereo/duo-link.ts), so the usual rules
+ * guard it: the new device takes the guest's seat, and the game is written to the view that only it can read.
+ */
+async function offer(what: () => Moving, events: MoveEvents): Promise<MoveOffer> {
+  const uid = await signInAsGuest(auth).catch(fail);
+  let code = '';
+  for (let attempt = 0; !code && attempt < 3; attempt++) {
+    const next = newCode();
+    try {
+      await update(room(next), { meta: { host: uid, started: false, at: serverTimestamp() }, 'seats/0': { uid, name: MOVE_MARK } });
+      code = next;
+    } catch (e) {
+      if (!denied(e)) fail(e);
+    }
+  }
+  if (!code) throw new Error('notSetUp');
+
+  let to = '';
+  let open = true;
+  const stops: Unsubscribe[] = [];
+  const close = () => {
+    if (!open) return;
+    open = false;
+    clearTimeout(timer);
+    stops.forEach((stop) => stop());
+    void update(ref(db), { [`rooms/${code}`]: null }).catch(() => {});
+  };
+  let told = false;
+  const done = () => { if (!told) { told = true; events.done(); } };
+  const failed = (error: string) => {
+    if (!open) return;
+    close();
+    if (!told) events.failed(error);
+  };
+  const timer = setTimeout(() => failed('moveExpired'), OFFER_TIME);
+  const send = async () => {
+    const moving = what();
+    let game = '';
+    if ('room' in moving) {
+      const ticket = keptTicket<Ticket>();
+      if (!ticket || !moving.room.handOver) throw new Error('moveFailed');
+      await moving.room.handOver(to);
+      game = ticket.code;
+    }
+    await set(room(code, `views/${to}`), writeParcel('saved' in moving ? moving : { room: game }));
+    // An online seat is already the other device's. A saved game stays here until that device says it has it.
+    if (game) done();
+  };
+  stops.push(
+    onValue(room(code, 'seats/1/uid'), (snapshot) => {
+      const seated = snapshot.val() as string | null;
+      if (!seated || to) return; // only the first device gets it
+      to = seated;
+      send().catch((e: Error) => failed(/^[a-zA-Z]+$/.test(e.message) ? e.message : 'offline'));
+    }),
+    // The only thing the other device ever says is that it has the game.
+    onChildAdded(room(code, 'actions'), (child) => {
+      if (!open || (child.val() as { uid: string }).uid !== to) return;
+      close();
+      done();
+    }),
+  );
+  return { code, close };
+}
+
+const CODE = /^[A-Z2-9]{6}$/;
+async function waits(rawCode: string): Promise<boolean> {
+  const code = rawCode.toUpperCase();
+  if (!CODE.test(code)) return false;
+  await signInAsGuest(auth).catch(fail);
+  return (await get(room(code, 'seats/0/name')).catch(fail)).val() === MOVE_MARK;
+}
+
+async function take(rawCode: string, events: RoomEvents): Promise<Moving> {
+  const code = rawCode.toUpperCase();
+  const uid = await signInAsGuest(auth).catch(fail);
+  const meta = (await get(room(code, 'meta')).catch(fail)).val() as { host: string } | null;
+  if (!meta) throw new Error('noRoom');
+  if (meta.host === uid) throw new Error('moveSame');
+  // Refused when another device was first.
+  await set(room(code, 'seats/1'), { uid, name: 'next' }).catch((e) => { throw new Error(denied(e) ? 'noRoom' : 'offline'); });
+  const text = await new Promise<string>((resolve, reject) => {
+    const stops: Unsubscribe[] = [];
+    const end = (then: () => void) => { clearTimeout(timer); stops.forEach((stop) => stop()); then(); };
+    const timer = setTimeout(() => end(() => reject(new Error('moveFailed'))), REPLY_WAIT * 2);
+    stops.push(
+      onValue(room(code, `views/${uid}`), (snapshot) => {
+        const value = snapshot.val() as unknown;
+        if (typeof value === 'string') end(() => resolve(value));
+      }),
+      onValue(room(code, 'meta'), (snapshot) => {
+        if (!snapshot.exists()) end(() => reject(new Error('moveFailed')));
+      }),
+    );
+  });
+  const parcel = readParcel(text);
+  if (!parcel) throw new Error('moveFailed');
+  const got = () => set(push(room(code, 'actions')), { uid, id: Date.now(), action: 'got' }).catch(() => {});
+  if ('saved' in parcel) {
+    await got();
+    return parcel;
+  }
+  keepTicket<Ticket>({ code: parcel.room, firebase: true });
+  const entered = await resume(events);
+  void got();
+  if (!entered) throw new Error('moveFailed');
+  return { room: entered };
+}
+
+export const backend: OnlineBackend = { create, join, resume, move: { offer, waits, take } };
