@@ -159,6 +159,8 @@ machine stays supported; README, "Host it", has the steps and the limits.
 - A canvas board seen through one camera. Two looks: **Simple** (flat pictures) and **Illustrated** (3D models, the default).
 - In both looks the resources, buildings and moves are the same; only the drawing differs.
 - README has the state of each model and the list of models to revise. Approved drafts are in `docs/drafts/`.
+- What a player receives shows as a "+2" beside that resource in their hand for five seconds, with or without animations
+  (`receipts.ts`). When a device is passed on, it waits until that player sees their hand.
 - Every rule event has an animation and a log line, in `packages/web/src/effects.ts`. The build fails if one is missing.
 
 ## 8. Next
