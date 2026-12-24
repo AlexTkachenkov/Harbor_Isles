@@ -3,7 +3,7 @@
  * seat only ever receives its own redacted view.
  */
 import { createHash, randomBytes, randomInt } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { apply, createGame, eventsFor, viewFor, type Action, type GameEvent, type GameState, type RngState } from '../../engine/src/index.ts';
 
@@ -20,6 +20,10 @@ const IDLE_LIMIT = 24 * 60 * 60 * 1000;
 const LOBBY_LIMIT = 60 * 60 * 1000;
 /** Live update streams one seat may hold open, for a few tabs and reconnects. */
 const MAX_STREAMS_PER_SEAT = 3;
+/** Changes are gathered and saved together this long after the first one, so a crash loses at most this much. */
+const SAVE_DELAY = 2000;
+/** After a failed save (disk full...), how long until the next try. */
+const RETRY_DELAY = 30 * 1000;
 
 /** Fresh random state for the whole generator, so dice and cards cannot be worked out. */
 const freshRng = (): RngState => [randomInt(2 ** 32), randomInt(2 ** 32), randomInt(2 ** 32), randomInt(2 ** 32)];
@@ -30,21 +34,68 @@ export class Rooms {
   private rooms = new Map<string, Room>();
   private listeners = new Map<string, Set<{ seat: number; send: (s: Snapshot) => void; close: () => void }>>();
   private file: string | null;
+  /** Set while there are unsaved changes. */
+  private saveTimer: NodeJS.Timeout | null = null;
+  private saveFailed = false;
 
   /** file: where rooms are kept across restarts, or null to keep them in memory only. */
   constructor(file: string | null = null) {
     this.file = file;
-    if (!file) return;
-    try {
-      for (const room of JSON.parse(readFileSync(file, 'utf8')) as Room[]) this.rooms.set(room.code, room);
-    } catch { /* first run */ }
+    if (file) this.load(file);
   }
 
+  private load(file: string) {
+    let text: string;
+    try {
+      text = readFileSync(file, 'utf8');
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') this.setAside(file, e);
+      return; // no file: first run
+    }
+    try { chmodSync(file, 0o600); } catch { /* someone else's file; the first save replaces it */ } // was readable by everyone
+    try {
+      const rooms = JSON.parse(text) as Room[];
+      if (!Array.isArray(rooms) || !rooms.every((r) => typeof r?.code === 'string' && Array.isArray(r.members))) throw new Error('not a list of games');
+      for (const room of rooms) this.rooms.set(room.code, room);
+    } catch (e) { this.setAside(file, e); }
+  }
+
+  /** The saved games cannot be read: keep the file for a person to look at, and start empty. */
+  private setAside(file: string, why: unknown) {
+    const copy = `${file}.unreadable-${Date.now()}`;
+    try {
+      renameSync(file, copy);
+      console.error(`Saved games could not be read; starting with none. The file was kept as ${copy}:`, why);
+    } catch (e) {
+      this.file = null; // never write over what could not be kept
+      console.error(`Saved games in ${file} could not be read or moved away; games will NOT be saved until this is fixed:`, why, e);
+    }
+  }
+
+  /** Notes that something changed; the file is written a little later. Never fails, so it cannot break a move. */
   private persist() {
-    if (!this.file) return;
-    mkdirSync(dirname(this.file), { recursive: true });
-    writeFileSync(`${this.file}.tmp`, JSON.stringify([...this.rooms.values()]));
-    renameSync(`${this.file}.tmp`, this.file);
+    if (this.file) this.saveTimer ??= setTimeout(() => this.flush(), SAVE_DELAY).unref();
+  }
+
+  /** Writes unsaved changes now, if there are any. Returns false if that failed; it is then tried again later. */
+  flush(): boolean {
+    if (!this.file || !this.saveTimer) return true;
+    clearTimeout(this.saveTimer);
+    this.saveTimer = null;
+    const tmp = `${this.file}.tmp`;
+    try {
+      mkdirSync(dirname(this.file), { recursive: true });
+      rmSync(tmp, { force: true }); // the mode below only counts for a new file
+      writeFileSync(tmp, JSON.stringify([...this.rooms.values()]), { mode: 0o600 }); // holds the seat tokens
+      renameSync(tmp, this.file);
+      if (this.saveFailed) console.log('Games are being saved again.');
+      this.saveFailed = false;
+    } catch (e) {
+      if (!this.saveFailed) console.error('Games could not be saved; play goes on and saving is retried:', e);
+      this.saveFailed = true;
+      this.saveTimer = setTimeout(() => this.flush(), RETRY_DELAY).unref();
+    }
+    return !this.saveFailed;
   }
 
   private member(name: unknown): Member {
