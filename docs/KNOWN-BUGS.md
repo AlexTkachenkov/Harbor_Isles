@@ -6,9 +6,6 @@ in the same commit. Ideas and new features are in `POSSIBLE-FEATURES.md`.
 
 ## Reported by the owner (2026-12-24)
 
-10. **In stereo, the number floats too far above its coin.** It should lie on the wood, or just about. Where to look:
-    `coin()` in `render/renderer.ts`. The coin's top, with its number and pips, is put at `DEPTH.token` (0.18) over a tile
-    at `DEPTH.tile` (0.1), while the coin itself is only `COIN_TOP` (0.034) high.
 11. **The message that you can't afford a trade is hidden behind the offer.** Answering "Accept" without the resources shows
     a short message under the offer's own panel. Wanted: "Accept" is greyed out when you don't have what is asked. Where to
     look: `tradeBody()` in `ui.ts`, where the reply buttons are never disabled. The panel (`#modal`) lies over messages.
