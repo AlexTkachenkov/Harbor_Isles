@@ -1,0 +1,136 @@
+/**
+ * Zooming and moving the board, the same on the regular page and the stereo one: the + and − buttons, the
+ * wheel, two fingers, dragging, and the + − 0 keys. What is shown is the camera's business (render/camera.ts).
+ */
+import { t } from './i18n/index.ts';
+
+const ZOOM = { max: 8, step: 1.4 };
+/** A press that moves further than this is a drag, not a tap. */
+const DRAG = 8;
+
+interface Place { x: number; y: number }
+
+export interface ZoomOptions {
+  /** Show the board like this: 1 is the whole board, and the drag is in pixels. */
+  look(zoom: number, x: number, y: number): void;
+  /** How far the board is dragged now, which its edges limit. */
+  drag(): Place;
+  /** Holds the buttons made by `zoomButtons`. */
+  root: ParentNode;
+  /** Whether the board is there to be zoomed. */
+  active(): boolean;
+  /** Take the browser's own zoom keys and gestures too, anywhere on the page. */
+  wholePage?: boolean;
+  /** The person zoomed or dragged. */
+  moved?(): void;
+}
+
+export interface Zoom {
+  look(zoom: number, x: number, y: number): void;
+  /** Where the board is now. */
+  seen(): { zoom: number } & Place;
+  /** Follow the mouse and fingers on this canvas. `onTap` gets a press that was no drag, in the canvas's own pixels. */
+  listen(canvas: HTMLCanvasElement, onTap: (x: number, y: number) => void): void;
+}
+
+export const zoomButtons = () => `<div class="zoom">
+  <button data-zoom="-1" aria-label="${t('zoom.out')}">−</button>
+  <button data-zoom="1" aria-label="${t('zoom.in')}">+</button></div>`;
+
+/** A trackpad pinch arrives as small wheel steps with Ctrl held, so those count for more. */
+const wheelZoom = (e: WheelEvent) =>
+  Math.exp(e.ctrlKey ? -Math.max(-25, Math.min(25, e.deltaY)) * 0.01 : -e.deltaY * 0.0015);
+
+export function createZoom({ look: show, drag, root, active, wholePage = false, moved }: ZoomOptions): Zoom {
+  let zoom = 1;
+  const buttons = () => root.querySelectorAll<HTMLButtonElement>('[data-zoom]');
+
+  function look(to: number, x: number, y: number) {
+    zoom = Math.min(ZOOM.max, Math.max(1, to));
+    show(zoom, x, y);
+    for (const button of buttons()) button.disabled = button.dataset.zoom === '1' ? zoom >= ZOOM.max : zoom <= 1;
+  }
+  /** Zoom by a factor, keeping what is at (px, py), measured from the window's middle, in place. */
+  function zoomBy(factor: number, px = 0, py = 0) {
+    const to = Math.min(ZOOM.max, Math.max(1, zoom * factor));
+    const k = to / zoom, { x, y } = drag();
+    look(to, px - (px - x) * k, py - (py - y) * k);
+    moved?.();
+  }
+
+  for (const button of buttons()) button.onclick = () => zoomBy(ZOOM.step ** Number(button.dataset.zoom));
+  document.addEventListener('keydown', (e) => {
+    if (!active() || e.altKey || e.target instanceof HTMLInputElement) return;
+    if (!wholePage && (e.ctrlKey || e.metaKey)) return;
+    if (!['+', '=', '-', '0'].includes(e.key)) return;
+    e.preventDefault();
+    if (e.key === '0') {
+      look(1, 0, 0);
+      moved?.();
+    } else zoomBy(e.key === '-' ? 1 / ZOOM.step : ZOOM.step);
+  });
+  if (wholePage) {
+    window.addEventListener('wheel', (e) => {
+      if (!active() || !e.ctrlKey || e.defaultPrevented) return;
+      e.preventDefault();
+      zoomBy(wheelZoom(e));
+    }, { passive: false });
+  }
+
+  return {
+    look,
+    seen: () => ({ zoom, ...drag() }),
+    /** A tap picks a spot, a drag moves the zoomed board, two fingers or the wheel zoom it. */
+    listen(canvas, onTap) {
+      const fingers = new Map<number, Place>();
+      let start: (Place & { from: Place }) | null = null;
+      let dragged = false;
+      const at = (e: MouseEvent) => {
+        const box = canvas.getBoundingClientRect();
+        return { x: e.clientX - box.left, y: e.clientY - box.top };
+      };
+      const fromMiddle = (p: Place) => [p.x - canvas.clientWidth / 2, p.y - canvas.clientHeight / 2] as const;
+      canvas.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        try { canvas.setPointerCapture(e.pointerId); } catch { /* the pointer has already gone */ }
+        fingers.set(e.pointerId, at(e));
+        dragged = fingers.size > 1;
+        if (!dragged) start = { ...at(e), from: drag() };
+      });
+      canvas.addEventListener('pointermove', (e) => {
+        const before = fingers.get(e.pointerId);
+        if (!before || !start) return;
+        const now = at(e);
+        const other = [...fingers].find(([id]) => id !== e.pointerId)?.[1];
+        fingers.set(e.pointerId, now);
+        if (other) {
+          const was = Math.hypot(before.x - other.x, before.y - other.y);
+          const is = Math.hypot(now.x - other.x, now.y - other.y);
+          if (was > 0) zoomBy(is / was, ...fromMiddle({ x: (now.x + other.x) / 2, y: (now.y + other.y) / 2 }));
+          return;
+        }
+        if (!dragged && Math.hypot(now.x - start.x, now.y - start.y) < DRAG) return;
+        dragged = true;
+        if (zoom > 1) {
+          look(zoom, start.from.x + now.x - start.x, start.from.y + now.y - start.y);
+          moved?.();
+        }
+      });
+      const lift = (e: PointerEvent, tap: boolean) => {
+        if (!fingers.delete(e.pointerId)) return;
+        if (fingers.size) {
+          start = { ...[...fingers.values()][0]!, from: drag() };
+          return;
+        }
+        if (tap && !dragged && start) onTap(start.x, start.y);
+        start = null;
+      };
+      canvas.addEventListener('pointerup', (e) => lift(e, true));
+      canvas.addEventListener('pointercancel', (e) => lift(e, false));
+      canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        zoomBy(wheelZoom(e), ...fromMiddle(at(e)));
+      }, { passive: false });
+    },
+  };
+}
