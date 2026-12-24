@@ -16,6 +16,8 @@ export interface Stage {
   /** icon: a character or our own SVG markup, never anything a player typed. */
   fly(from: Anchor, to: Anchor, icon: string, count?: number): void;
   banner(text: string, color?: string): void;
+  /** The big call across the board when this person's own turn starts. */
+  yourTurn(player: number): void;
   toast(text: string): void;
   dice(values: [number, number]): void;
   drop(kind: 'vertex' | 'edge', id: number): void;
