@@ -1,6 +1,6 @@
 /** Read-only rule queries. They also work on a player's redacted view (for their own seat). */
 import { AWARD_POINTS, COSTS, type Buildable } from './data.ts';
-import { RESOURCES, type Card, type GameState, type PlayerId, type Resource, type Resources } from './types.ts';
+import { RESOURCES, type Card, type GameState, type PlayerId, type Resource, type Resources, type TradeAnswer, type TradeTerms } from './types.ts';
 
 export const total = (r: Partial<Resources>): number => RESOURCES.reduce((n, k) => n + (r[k] ?? 0), 0);
 export const has = (have: Resources, need: Partial<Resources>): boolean =>
@@ -78,3 +78,10 @@ export function canPlay(state: GameState, player: PlayerId, card: Card): boolean
   return card !== 'landmark' && t.player === player && !t.cardPlayed
     && (t.phase === 'preRoll' || t.phase === 'main') && state.players[player]!.cards.includes(card);
 }
+
+/** The counteroffers in a player's answer, oldest first (R7.2). */
+export const counters = (answer: TradeAnswer | undefined): TradeTerms[] =>
+  (answer === undefined || typeof answer === 'string' ? [] : Array.isArray(answer) ? answer : [answer]);
+
+export const sameTerms = (a: TradeTerms, b: TradeTerms) =>
+  RESOURCES.every((r) => (a.give?.[r] ?? 0) === (b.give?.[r] ?? 0) && (a.want?.[r] ?? 0) === (b.want?.[r] ?? 0));

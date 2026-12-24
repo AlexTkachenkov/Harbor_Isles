@@ -1,12 +1,12 @@
 import { makeBoard } from './board.ts';
 import {
-  BANK_PER_RESOURCE, BASE_SCENARIO, COSTS, DECK, HAND_LIMIT, MIN_LONGEST_TRAIL, MIN_STRONGEST_GUARD,
+  BANK_PER_RESOURCE, BASE_SCENARIO, COSTS, DECK, HAND_LIMIT, MAX_COUNTERS, MIN_LONGEST_TRAIL, MIN_STRONGEST_GUARD,
   PIECES, PRODUCES, VICTORY_TARGET, type Buildable,
 } from './data.ts';
 import { longestTrail } from './longest.ts';
 import { randomInt, seedRng, shuffle, type RngState } from './rng.ts';
 import {
-  canAfford, canPlay, citySpots, has, isOpenVertex, settlementSpots, stealCandidates, total,
+  canAfford, canPlay, citySpots, counters, has, isOpenVertex, sameTerms, settlementSpots, stealCandidates, total,
   totalPoints, trailSpots, tradeRatio,
 } from './rules.ts';
 import {
@@ -96,13 +96,18 @@ function step(s: GameState, a: Action, events: GameEvent[]) {
   if (a.type === 'respondTrade') {
     check(s.trade && a.player !== t.player && t.phase === 'main', 'noTradeOpen');
     if (a.response === 'accept') check(has(p.resources, s.trade.want), 'notEnoughResources');
-    else if (a.response !== 'decline') {
+    if (a.response === 'accept' || a.response === 'decline') s.trade.responses[a.player] = a.response;
+    else {
       check(typeof a.response === 'object' && a.response !== null, 'badTrade');
-      checkTerms(a.response);
-      check(has(p.resources, a.response.want), 'notEnoughResources');
+      // Keep only the terms: whatever else a player sent must not reach the others' screens.
+      const terms: TradeTerms = { give: a.response.give, want: a.response.want };
+      checkTerms(terms);
+      check(has(p.resources, terms.want), 'notEnoughResources');
+      const before = counters(s.trade.responses[a.player]);
+      check(!before.some((c) => sameTerms(c, terms)), 'sameCounter');
+      check(before.length < MAX_COUNTERS, 'tooManyCounters');
+      s.trade.responses[a.player] = [...before, terms];
     }
-    // Keep only the terms: whatever else a player sent must not reach the others' screens.
-    s.trade.responses[a.player] = typeof a.response === 'string' ? a.response : { give: a.response.give, want: a.response.want };
     events.push({ type: 'tradeResponded', player: a.player, response: typeof a.response === 'string' ? a.response : 'counter' });
     return;
   }
@@ -306,9 +311,12 @@ function step(s: GameState, a: Action, events: GameEvent[]) {
     }
     case 'confirmTrade': {
       inMain();
-      const response = s.trade?.responses[a.partner];
-      check(s.trade && response && response !== 'decline', 'noTradeOpen');
-      const terms: TradeTerms = response === 'accept' ? s.trade : response;
+      check(s.trade, 'noTradeOpen');
+      const answer = s.trade.responses[a.partner];
+      // The terms are named, so that a trade never goes through on others than the player saw.
+      const named = a.terms;
+      const terms = named ? counters(answer).find((c) => sameTerms(c, named)) : answer === 'accept' ? s.trade : undefined;
+      check(terms, 'tradeChanged');
       const other = s.players[a.partner]!;
       check(has(p.resources, terms.give) && has(other.resources, terms.want), 'notEnoughResources');
       for (const r of RESOURCES) {

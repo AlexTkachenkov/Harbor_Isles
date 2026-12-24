@@ -22,6 +22,8 @@ export const MIN_STRONGEST_GUARD = 3;
 export const AWARD_POINTS = 2;
 export const HAND_LIMIT = 7;
 export const VICTORY_TARGET = 10;
+/** Counteroffers one player can make to one offer. */
+export const MAX_COUNTERS = 3;
 
 export interface Scenario {
   radius: number;

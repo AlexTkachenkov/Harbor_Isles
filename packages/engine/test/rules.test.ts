@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  apply, createGame, eventsFor, legalActions, longestTrail, publicPoints, total, totalPoints, tradeRatio, viewFor,
-  PRODUCES, RESOURCES, type GameState,
+  apply, counters, createGame, eventsFor, legalActions, longestTrail, publicPoints, total, totalPoints, tradeRatio, viewFor,
+  PRODUCES, RESOURCES, type Action, type GameState, type Resources,
 } from '../src/index.ts';
 import { seedRng } from '../src/rng.ts';
 import { blank, fails, path, ready, run, setHand } from './helpers.ts';
@@ -189,9 +189,52 @@ test('R7.3: no gifts and no like-for-like; R7.2: counteroffers', () => {
   fails(s, { type: 'offerTrade', player: 0, give: { timber: 2 }, want: { timber: 1 } }, 'likeForLike');
   s = run(s, { type: 'offerTrade', player: 0, give: { timber: 1 }, want: { ore: 1 } });
   s = run(s, { type: 'respondTrade', player: 1, response: { give: { timber: 2 }, want: { ore: 1 } } });
-  s = run(s, { type: 'confirmTrade', player: 0, partner: 1 });
+  s = run(s, { type: 'confirmTrade', player: 0, partner: 1, terms: { give: { timber: 2 }, want: { ore: 1 } } });
   assert.equal(s.players[0]!.resources.ore, 1);
   assert.equal(s.players[1]!.resources.timber, 2);
+});
+
+test('R7.2: a player can make several counteroffers to one offer, and the turn player picks one', () => {
+  let s = blank();
+  setHand(s, 0, { timber: 3 });
+  setHand(s, 1, { ore: 1, wool: 2 });
+  const counter = (give: Partial<Resources>, want: Partial<Resources>): Action => ({ type: 'respondTrade', player: 1, response: { give, want } });
+  s = run(s, { type: 'offerTrade', player: 0, give: { timber: 1 }, want: { ore: 1 } });
+  s = run(s, counter({ timber: 3 }, { ore: 1 }));
+  s = run(s, counter({ timber: 1 }, { wool: 1 }));
+  fails(s, counter({ timber: 1, clay: 0 }, { wool: 1 }), 'sameCounter');
+  fails(s, counter({ timber: 1 }, { wool: 3 }), 'notEnoughResources');
+  s = run(s, counter({ timber: 4 }, { wool: 2 }));
+  fails(s, counter({ timber: 2 }, { wool: 1 }), 'tooManyCounters');
+  // The turn player can pay for the first two only.
+  assert.deepEqual(legalActions(s, 0).filter((a) => a.type === 'confirmTrade'), [
+    { type: 'confirmTrade', player: 0, partner: 1, terms: { give: { timber: 3 }, want: { ore: 1 } } },
+    { type: 'confirmTrade', player: 0, partner: 1, terms: { give: { timber: 1 }, want: { wool: 1 } } },
+  ]);
+  fails(s, { type: 'confirmTrade', player: 0, partner: 1 }, 'tradeChanged');
+  fails(s, { type: 'confirmTrade', player: 0, partner: 1, terms: { give: { timber: 2 }, want: { wool: 1 } } }, 'tradeChanged');
+  fails(s, { type: 'confirmTrade', player: 0, partner: 1, terms: {} as any }, 'tradeChanged');
+  const done = run(s, { type: 'confirmTrade', player: 0, partner: 1, terms: { give: { timber: 1 }, want: { wool: 1 } } });
+  assert.deepEqual([done.players[0]!.resources.timber, done.players[0]!.resources.wool, done.players[1]!.resources.ore], [2, 1, 1]);
+  assert.equal(done.trade, null);
+
+  // Accepting replaces the counteroffers, and a counteroffer replaces an acceptance.
+  s = run(s, { type: 'respondTrade', player: 1, response: 'accept' });
+  fails(s, { type: 'confirmTrade', player: 0, partner: 1, terms: { give: { timber: 1 }, want: { wool: 1 } } }, 'tradeChanged');
+  s = run(s, counter({ timber: 2 }, { ore: 1 }));
+  fails(s, { type: 'confirmTrade', player: 0, partner: 1 }, 'tradeChanged');
+});
+
+test('R7.2: a counteroffer in a game saved before there could be several still counts', () => {
+  let s = blank();
+  setHand(s, 0, { timber: 3 });
+  setHand(s, 1, { ore: 1, wool: 1 });
+  const old = { give: { timber: 2 }, want: { ore: 1 } };
+  s.trade = { give: { timber: 1 }, want: { ore: 1 }, responses: { 1: old } };
+  assert.ok(legalActions(s, 0).some((a) => a.type === 'confirmTrade'));
+  assert.equal(run(s, { type: 'confirmTrade', player: 0, partner: 1, terms: old }).players[0]!.resources.ore, 1);
+  s = run(s, { type: 'respondTrade', player: 1, response: { give: { timber: 1 }, want: { wool: 1 } } });
+  assert.equal(counters(s.trade!.responses[1]).length, 2);
 });
 
 test('R7.1: only the turn player trades, and only after rolling', () => {
