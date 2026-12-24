@@ -7,13 +7,13 @@
   .stereo:not(.duo) > .stereo-view { min-width: 0; }
   .stereo:not(.duo) > .stereo-bar { flex: none; width: 204px; display: grid; grid-template-columns: 1fr 1fr; align-content: center; gap: 6px; padding: 6px; overflow-y: auto; font-size: 12px; line-height: 1.25; text-align: center; }
   .stereo:not(.duo) > .stereo-bar button { width: 100%; padding: 3px 4px; }
-  .stereo:not(.duo) > .stereo-bar > .full { grid-column: 1 / -1; order: -1; }
-  .stereo:not(.duo) > .stereo-bar > .hint, .stereo:not(.duo) > .stereo-bar > #stereoHint { grid-column: 1 / -1; }
+  .stereo:not(.duo) > .stereo-bar > .full { grid-column: span 2; order: -1; }
+  .stereo:not(.duo) > .stereo-bar > .hint, .stereo:not(.duo) > .stereo-bar > #stereoHint { grid-column: span 2; }
   .stereo:not(.duo) .duo-bar { display: block; }
   #menu.stereo:not(.duo) .eyes { padding: 4px 0; }
   #menu.stereo:not(.duo) .eye, #menu.stereo:not(.duo) .opts { gap: .4em; }
   #menu.stereo:not(.duo) .focus-dot { margin-top: 6px; }
-  #menu.stereo:not(.duo) .stereo-logo svg { height: 24dvh; }
+  #menu.stereo:not(.duo) .stereo-logo svg { height: 19dvh; }
   #menu.stereo:not(.duo) .eye button:not(.swatch) { min-height: 2.35em; }
   #menu.stereo:not(.duo) .eye input { min-height: 2.3em; }
   #game.stereo:not(.duo) .res small { display: none; }

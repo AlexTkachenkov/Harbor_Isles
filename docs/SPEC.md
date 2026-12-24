@@ -34,6 +34,7 @@ Not in this version: expansions, accounts, public matchmaking, native apps.
 | Stereo edition, at `/stereo/` | The same game in side-by-side 3D |
 | Two phones as one 3D screen | Works, stereo edition: each phone shows one eye, linked by a QR code or a typed code |
 | Zooming the board | Both editions, up to eight times: buttons, wheel, two fingers or keys, and dragging to move around |
+| Full screen | A button in the menu and during a game, on both editions, that hides the browser's bars. Missing where the browser can't do it, as on iPhones |
 | Settings | Graphics, animations, appearance and mouse pointer, kept on each device |
 
 The AI plays all of its own turn, trades with the bank, and accepts or declines offers. It does not make offers or
