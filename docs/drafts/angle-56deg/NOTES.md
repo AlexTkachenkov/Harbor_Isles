@@ -2,7 +2,7 @@
 
 APPROVED 2026-12-23 by the owner: this is the grassland tile for the game's current angle.
 
-Saved 2026-12-23. The approved grassland tile (flat grass sprites, pond, five sheep), drawn at the camera the game uses now. It is a mockup page: it opens straight from disk and is not game code; the game does not use it yet.
+Saved 2026-12-23. The approved grassland tile (flat grass sprites, pond, five sheep), drawn at the camera the game uses now. It is a mockup page: it opens straight from disk and is not game code; the game uses the later version in `../number-spot/`.
 
 The game camera (`packages/web/src/render/camera.ts`) is tilted 34 degrees from straight above, which is 56 degrees above the horizon
 (the "Current game, about 56 degrees" board view). In this mockup's parallel projection that means:
