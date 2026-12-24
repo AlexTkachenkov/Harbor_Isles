@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { COIN, COIN_RADIUS, COIN_TOP, WOOD } from '../src/render/coin.ts';
+import { Camera } from '../src/render/camera.ts';
+import { COIN, COIN_RADIUS, COIN_TOP, WOOD, coinDepth } from '../src/render/coin.ts';
 
 test('the number token narrows and rises from its foot to its flat top', () => {
   COIN.slice(1).forEach((disc, i) => {
@@ -35,4 +36,19 @@ test('its edge is never brighter than its top', () => {
     assert.ok(typeof fill !== 'string');
     for (const [, colour] of fill) channels(colour).forEach((v, i) => assert.ok(v <= top[i]!, `${colour} on ${WOOD}`));
   }
+});
+
+test('in stereo its top, where the number lies, stands out from its foot, but by less than its height', () => {
+  const [left, right] = [0.5, -0.5].map((eye) => {
+    const camera = new Camera(eye);
+    camera.fit(400, 300, [[-5, -5], [5, 5]]);
+    return camera;
+  });
+  // How far apart the two copies show a point of the middle of the board, in board units of depth.
+  const out = (up: number, z: number) => {
+    const at = left!.project(0, 0, up, z);
+    return (at.x - right!.project(0, 0, up, z).x) / at.scale;
+  };
+  const rise = out(COIN_TOP, coinDepth(COIN_TOP)) - out(0, coinDepth(0));
+  assert.ok(rise > 0.25 * COIN_TOP && rise < COIN_TOP, `${rise}`);
 });
