@@ -150,7 +150,7 @@ const stereoMenu = createMenu($('menu'), choices, {
   async enter(nickname, code) {
     if (!backend) return t('error.offline');
     try {
-      if (code && await backend.move?.waits(code)) {
+      if (code && backend.move && await backend.move.waits(code)) {
         const moved = await backend.move.take(code, roomEvents);
         if ('saved' in moved) play(new LocalSession(readSaved(moved.saved)!, saves.open()));
         else room = moved.room;
