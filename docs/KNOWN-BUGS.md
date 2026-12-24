@@ -18,6 +18,3 @@ in the same commit. Ideas and new features are in `POSSIBLE-FEATURES.md`.
 13. **An invite link made in stereo opens the stereo page.** Whoever gets it should land on the regular page. Where to look:
     `copyLink` in `stereo/main.ts` uses its own address with `?join=CODE`; the regular page reads `#CODE` (`joinLink` in
     `main.ts`). The link that joins two phones on one seat (`stereo/duo.ts`) must keep opening stereo.
-14. **A Landmark card's point must stay secret from the other players.** To check in a real online game. In the code the
-    others get neither the card nor its point: `viewFor` and `eventsFor` in the engine remove it, and the player list shows
-    `publicPoints` for everyone but you. All hands are shown once somebody has won.
