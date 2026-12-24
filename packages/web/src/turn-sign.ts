@@ -1,6 +1,6 @@
 /**
  * The lasting signs that it is this person's turn: a frame round the board, a tinted prompt and chip, and the
- * tab's title. They need no animation. The big call at the start of the turn is yourTurn() in stage.ts.
+ * tab's title. They need no animation. The big call at the start of the turn is in turn-call.ts.
  */
 import type { GameState } from '../../engine/src/index.ts';
 import { t } from './i18n/index.ts';

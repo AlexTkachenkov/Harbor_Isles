@@ -1,10 +1,10 @@
 /** The on-screen side of effects: flying tokens, banners, dice, shakes. */
 import { longestTrail, type GameState } from '../../engine/src/index.ts';
 import type { Anchor, Stage } from './effects.ts';
-import { t } from './i18n/index.ts';
 import { animations } from './motion.ts';
 import type { Renderer } from './render/renderer.ts';
 import { PLAYER_COLORS } from './theme.ts';
+import { playTurnCall } from './turn-call.ts';
 
 const reduced = () => !animations();
 
@@ -36,6 +36,7 @@ export function createStage(
     return el;
   };
 
+  let endTurnCall = () => {};
   /** Said again when the person comes back to this tab, if it is still that turn. */
   const yourTurn = (player: number) => {
     if (document.hidden) {
@@ -45,8 +46,9 @@ export function createStage(
       }, { once: true });
       return;
     }
-    layer.querySelectorAll('.banner, .your-turn').forEach((el) => el.remove());
-    spawn('your-turn', t('turn.call'), 2600).style.background = PLAYER_COLORS[player]!;
+    layer.querySelector('.banner')?.remove();
+    endTurnCall();
+    endTurnCall = playTurnCall(layer, PLAYER_COLORS[player]!);
   };
 
   return {
@@ -80,7 +82,8 @@ export function createStage(
       spawn('toast', text, 2200);
     },
     dice(values) {
-      layer.querySelectorAll('.roll, .your-turn').forEach((el) => el.remove());
+      endTurnCall();
+      layer.querySelector('.roll')?.remove();
       const el = spawn('roll', '', 1300);
       const faces = values.map(() => el.appendChild(document.createElement('span')));
       const show = (v: number[]) => faces.forEach((f, i) => (f.textContent = '⚀⚁⚂⚃⚄⚅'[v[i]! - 1]!));
