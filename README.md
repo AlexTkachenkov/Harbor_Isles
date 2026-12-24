@@ -28,7 +28,7 @@ Asked for on 2026-12-24: each of these gets a new model in the illustrated look.
 
 | Asset | Where it stands |
 |---|---|
-| Number tokens | A flat chit of light wood with a rounded edge, its number and pips on top (`coin.ts`, B3 in `docs/drafts/number-coins/`) |
+| Number tokens | A flat chit of light wood with a rounded edge, its number and pips on top (`coin.ts`, B3 in the colours of option A, `docs/drafts/number-coins/`) |
 | Land tiles, with their trees, mountains and sheep | All six are in: woodland, grassland, wheat (with a turning windmill), clay, mountain and desert, each with room for its number |
 | Settlements | In: a house with a wing, angled and sized by where it stands |
 | Harbor boats | In, angled and sized by where they float, each with its rate on the water beside it |
