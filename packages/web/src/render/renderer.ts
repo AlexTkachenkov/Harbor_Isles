@@ -144,10 +144,15 @@ export class Renderer {
 
   /** Zoom and drag the board (see Camera.look). */
   look(zoom: number, panX: number, panY: number): { x: number; y: number } {
+    // The window may have changed size without word of it yet, and the drag counts in its new pixels.
+    if (this.canvas.clientWidth !== this.width || this.canvas.clientHeight !== this.height) this.resize();
     const got = this.camera.look(zoom, panX, panY);
     this.redraw();
     return got;
   }
+
+  /** How far the board is dragged now, in pixels. */
+  get drag() { return this.camera.drag; }
 
   /** Screen position (CSS pixels inside the canvas) of a board feature. */
   screen(spot: Spot): Point {

@@ -10,6 +10,7 @@ import { Renderer, type Highlights, type Spot } from '../render/renderer.ts';
 import { createStage } from '../stage.ts';
 import type { PairedBoard } from '../ui.ts';
 import { illustrated } from '../visuals.ts';
+import { createZoom, zoomButtons } from '../zoom.ts';
 import { isDark, onAppearance } from '../appearance.ts';
 import { depthAt, dress, ground, undress } from './faces.ts';
 import { seeded, twin } from './pair.ts';
@@ -19,9 +20,6 @@ const SIZE = { usual: 250, min: 160, max: 430, step: 20 };
 const GAP = 12;
 const SIZE_KEY = 'harbor-isles.stereo.size';
 const ZOOM_KEY = 'harbor-isles.stereo.zoom';
-const ZOOM = { max: 8, step: 1.4 };
-/** A press that moves further than this is a drag, not a tap. */
-const DRAG = 8;
 /** How far a fully raised button stands out, in pixels between the copies at the usual size. */
 const BUTTON_RISE = 1.4;
 /** The parts GameUI writes, repeated in the right-hand copy. */
@@ -49,12 +47,11 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
   left.className = 'eye';
   left.innerHTML = '<i class="focus-dot"></i>';
   left.append(find('players'), find('board'), find('panel'), find('modal'));
-  left.querySelector('#board')!.insertAdjacentHTML('beforeend', `<div class="zoom">
-    <button data-zoom="-1" aria-label="${t('stereo.zoomOut')}">−</button>
-    <button data-zoom="1" aria-label="${t('stereo.zoomIn')}">+</button></div>`);
+  left.querySelector('#board')!.insertAdjacentHTML('beforeend', zoomButtons());
   left.insertAdjacentHTML('beforeend', '<i class="pointer" hidden></i>');
   const right = left.cloneNode(true) as HTMLElement;
   right.setAttribute('aria-hidden', 'true');
+  for (const button of right.querySelectorAll<HTMLButtonElement>('[data-zoom]')) button.tabIndex = -1;
   left.dataset.side = '0';
   right.dataset.side = '1';
   const eyes = [left, right];
@@ -99,85 +96,19 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
     });
   }
 
-  /** Both boards are zoomed and dragged alike. */
-  const seen = { zoom: 1, x: 0, y: 0 };
-  function look(zoom: number, x: number, y: number) {
-    seen.zoom = Math.min(ZOOM.max, Math.max(1, zoom));
-    // Only what is inside the two windows changes: they keep their size and place.
-    for (const renderer of renderers) ({ x: seen.x, y: seen.y } = renderer.look(seen.zoom, x, y));
-    for (const button of game.querySelectorAll<HTMLButtonElement>('[data-zoom]')) {
-      button.disabled = button.dataset.zoom === '1' ? seen.zoom >= ZOOM.max : seen.zoom <= 1;
-      if (button.closest('[data-side="1"]')) button.tabIndex = -1;
-    }
-    try { localStorage.setItem(ZOOM_KEY, String(seen.zoom)); } catch { /* private browsing */ }
-  }
-  /** Zoom by a factor, keeping what is at (px, py), measured from the window's middle, in place. */
-  function zoomBy(factor: number, px = 0, py = 0) {
-    const zoom = Math.min(ZOOM.max, Math.max(1, seen.zoom * factor));
-    const k = zoom / seen.zoom;
-    look(zoom, px - (px - seen.x) * k, py - (py - seen.y) * k);
-    api.onLook?.();
-  }
-
-  /** A trackpad pinch arrives as small wheel steps with Ctrl held, so those count for more. */
-  const wheelZoom = (e: WheelEvent) =>
-    Math.exp(e.ctrlKey ? -Math.max(-25, Math.min(25, e.deltaY)) * 0.01 : -e.deltaY * 0.0015);
-
-  /** A tap picks a spot, a drag moves the zoomed board, two fingers or the wheel zoom it. */
-  function listen(canvas: HTMLCanvasElement, side: number) {
-    const fingers = new Map<number, { x: number; y: number }>();
-    let start: { x: number; y: number; panX: number; panY: number } | null = null;
-    let dragged = false;
-    const at = (e: MouseEvent) => {
-      const box = canvas.getBoundingClientRect();
-      return { x: e.clientX - box.left, y: e.clientY - box.top };
-    };
-    const fromMiddle = (p: { x: number; y: number }) => [p.x - canvas.clientWidth / 2, p.y - canvas.clientHeight / 2] as const;
-    canvas.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0) return;
-      try { canvas.setPointerCapture(e.pointerId); } catch { /* the pointer has already gone */ }
-      fingers.set(e.pointerId, at(e));
-      dragged = fingers.size > 1;
-      if (!dragged) start = { ...at(e), panX: seen.x, panY: seen.y };
-    });
-    canvas.addEventListener('pointermove', (e) => {
-      const before = fingers.get(e.pointerId);
-      if (!before || !start) return;
-      const now = at(e);
-      const other = [...fingers].find(([id]) => id !== e.pointerId)?.[1];
-      fingers.set(e.pointerId, now);
-      if (other) {
-        const was = Math.hypot(before.x - other.x, before.y - other.y);
-        const is = Math.hypot(now.x - other.x, now.y - other.y);
-        if (was > 0) zoomBy(is / was, ...fromMiddle({ x: (now.x + other.x) / 2, y: (now.y + other.y) / 2 }));
-        return;
-      }
-      if (!dragged && Math.hypot(now.x - start.x, now.y - start.y) < DRAG) return;
-      dragged = true;
-      if (seen.zoom > 1) {
-        look(seen.zoom, start.panX + now.x - start.x, start.panY + now.y - start.y);
-        api.onLook?.();
-      }
-    });
-    const lift = (e: PointerEvent, tap: boolean) => {
-      if (!fingers.delete(e.pointerId)) return;
-      if (fingers.size) {
-        start = { ...[...fingers.values()][0]!, panX: seen.x, panY: seen.y };
-        return;
-      }
-      if (tap && !dragged && start) {
-        tapped = side;
-        onTap(start.x, start.y);
-      }
-      start = null;
-    };
-    canvas.addEventListener('pointerup', (e) => lift(e, true));
-    canvas.addEventListener('pointercancel', (e) => lift(e, false));
-    canvas.addEventListener('wheel', (e) => {
-      e.preventDefault();
-      zoomBy(wheelZoom(e), ...fromMiddle(at(e)));
-    }, { passive: false });
-  }
+  /** Both boards are zoomed and dragged alike: only what is inside the two windows changes, not their size or place. */
+  const zoom = createZoom({
+    look(to, x, y) {
+      for (const renderer of renderers) renderer.look(to, x, y);
+      try { localStorage.setItem(ZOOM_KEY, String(to)); } catch { /* private browsing */ }
+    },
+    drag: () => renderers[0]?.drag ?? { x: 0, y: 0 },
+    root: game,
+    active: () => !game.hidden,
+    // The browser's own zoom would enlarge the two views and pull them apart.
+    wholePage: true,
+    moved: () => api.onLook?.(),
+  });
 
   /** The menu owns the parallel or cross-eyed choice; the renderers need to know it. */
   function draw(state?: { s: GameState; highlights: Highlights; ghost: Spot | null }) {
@@ -189,12 +120,16 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
     cross = crossed;
     game.classList.toggle('cross', cross);
     const way = cross ? -0.5 : 0.5;
+    const before = zoom.seen();
     // Fresh canvases, so the renderers of the old setting stop drawing into them.
     renderers = eyes.map((eye, side) => {
       const old = within<HTMLCanvasElement>(eye, 'canvas');
       const canvas = old.cloneNode() as HTMLCanvasElement;
       old.replaceWith(canvas);
-      listen(canvas, side);
+      zoom.listen(canvas, (x, y) => {
+        tapped = side;
+        onTap(x, y);
+      });
       const renderer = new Renderer(canvas, side ? -way : way);
       return renderer;
     });
@@ -203,7 +138,7 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
     button.setAttribute('aria-pressed', String(cross));
     game.querySelector('.hint')!.textContent = t(cross ? 'stereo.hintCross' : 'stereo.hint');
     draw(last);
-    look(seen.zoom, seen.x, seen.y);
+    zoom.look(before.zoom, before.x, before.y);
     dressButtons();
   }
 
@@ -232,28 +167,6 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
     menu.querySelector<HTMLButtonElement>('#cross')!.click();
     setEyes(menu.classList.contains('cross'));
   };
-
-  for (const button of game.querySelectorAll<HTMLButtonElement>('[data-zoom]')) {
-    button.onclick = () => zoomBy(ZOOM.step ** Number(button.dataset.zoom));
-  }
-  // The browser's own zoom would enlarge the two views and pull them apart, so on the game screen
-  // its usual gestures and keys zoom the board instead.
-  window.addEventListener('wheel', (e) => {
-    if (game.hidden || !e.ctrlKey || e.defaultPrevented) return;
-    e.preventDefault();
-    zoomBy(wheelZoom(e));
-  }, { passive: false });
-  document.addEventListener('keydown', (e) => {
-    if (game.hidden || e.altKey || e.target instanceof HTMLInputElement) return;
-    if (!['+', '=', '-', '0'].includes(e.key)) return;
-    e.preventDefault();
-    if (e.key === '+' || e.key === '=') zoomBy(ZOOM.step);
-    else if (e.key === '-') zoomBy(1 / ZOOM.step);
-    else if (e.key === '0') {
-      look(1, 0, 0);
-      api.onLook?.();
-    }
-  });
 
   // A long dialog scrolled in one copy scrolls in the other, or the eyes see two different things.
   for (const eye of eyes) {
@@ -293,8 +206,11 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
       sizing = next;
       fit();
     },
-    getLook: () => ({ zoom: seen.zoom, x: seen.x / boardWidth(), y: seen.y / boardWidth() }),
-    setLook: (to) => look(to.zoom, to.x * boardWidth(), to.y * boardWidth()),
+    getLook() {
+      const now = zoom.seen();
+      return { zoom: now.zoom, x: now.x / boardWidth(), y: now.y / boardWidth() };
+    },
+    setLook: (to) => zoom.look(to.zoom, to.x * boardWidth(), to.y * boardWidth()),
     show() {
       try { size = Number(localStorage.getItem(SIZE_KEY)) || SIZE.usual; } catch { /* private browsing */ }
       if (menu.classList.contains('cross') !== cross) setEyes(!cross);
@@ -302,9 +218,9 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
       last = undefined;
       pointer.hide();
       fit();
-      let zoom = 1;
-      try { zoom = Number(localStorage.getItem(ZOOM_KEY)) || 1; } catch { /* private browsing */ }
-      look(zoom, 0, 0);
+      let kept = 1;
+      try { kept = Number(localStorage.getItem(ZOOM_KEY)) || 1; } catch { /* private browsing */ }
+      zoom.look(kept, 0, 0);
     },
     update(s, highlights, ghost) {
       last = { s, highlights, ghost };

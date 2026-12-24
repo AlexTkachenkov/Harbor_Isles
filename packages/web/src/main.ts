@@ -15,6 +15,7 @@ import { appearance, setAppearance, type Appearance } from './appearance.ts';
 import { cursor, setCursor, startCursor } from './cursor.ts';
 import { animations, setAnimations } from './motion.ts';
 import { setVisuals, visuals } from './visuals.ts';
+import { createZoom, zoomButtons } from './zoom.ts';
 
 const $ = (id: string) => document.getElementById(id)!;
 const hot = (window as unknown as { claude?: { hot?: { data?: unknown; snapshot?: (f: () => unknown) => void; ready?: (f: (d: unknown) => void) => void } } }).claude?.hot;
@@ -25,6 +26,15 @@ let local: LocalSession | null = null;
 let solo = true;
 let myColor = 0;
 const renderer = new Renderer($('canvas') as HTMLCanvasElement);
+// Before the effects layer, so that banners and messages pass over the buttons.
+$('fx').insertAdjacentHTML('beforebegin', zoomButtons());
+const zoom = createZoom({
+  look: (to, x, y) => renderer.look(to, x, y),
+  drag: () => renderer.drag,
+  root: $('board'),
+  active: () => !$('game').hidden && Boolean($('modal').hidden),
+});
+zoom.listen(renderer.canvas, (x, y) => ui?.tap(x, y));
 
 const saves = pageSaves({
   taken() {
@@ -42,6 +52,8 @@ function begin(session: Session, hide: boolean) {
   $('game').hidden = false;
   $('fx').innerHTML = '';
   $('log').innerHTML = '';
+  // Every game starts with the whole board in view.
+  zoom.look(1, 0, 0);
   setFirstColor(session instanceof LocalSession ? session.color : 0);
   const role = session instanceof LocalSession ? 'local' : session.seat() === 0 ? 'host' : 'guest';
   // Local games are saved, so the main menu can simply replace them. Online games keep running behind it.
@@ -293,10 +305,6 @@ function addOnlineControls(backend: OnlineBackend) {
 document.addEventListener('click', (e) => {
   const el = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
   if (el && ui && !(el as HTMLButtonElement).disabled) void ui.click(el);
-});
-$('canvas').addEventListener('pointerdown', (e) => {
-  const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
-  ui?.tap(e.clientX - box.left, e.clientY - box.top);
 });
 
 // A join link pasted into an open tab only changes the address, so redraw the menu for it.
