@@ -539,8 +539,8 @@ export class Renderer {
    * Paint something that stands at a place on the map, each of its points through the camera. `rests`
    * is how far what it stands on is out in stereo, and `up` lifts it off that, in board units.
    */
-  private standing(x: number, y: number, shapes: Shape[], rests: number, up = 0) {
-    this.shapes(this.ctx, shapes, ([dx, dy, height]) =>
+  private standing(x: number, y: number, shapes: Shape[], rests: number, up = 0, c = this.ctx) {
+    this.shapes(c, shapes, ([dx, dy, height]) =>
       // The camera adds half the height to the stereo depth: take that off, so tall parts pop out only a little.
       this.camera.project(x + dx, y + dy, height + up, rests + houseDepth(height, LOW) - (height + up) * 0.5));
   }
@@ -567,15 +567,6 @@ export class Renderer {
     c.clip(area);
     c.drawImage(this.below, 0, 0, this.width, this.height);
     c.restore();
-  }
-
-  /** The settlement being chosen: it hovers, and looks the same wherever it is, like the floating houses. */
-  private tentative(l: CanvasRenderingContext2D, x: number, y: number, up: number) {
-    this.shapes(l, settlementShapes(this.ghostColor), ([dx, dy, height]) => {
-      const at = this.camera.stand(x, y, DEPTH.tile + houseDepth(height, LOW), [0, 0, 0]);
-      const [right, down] = seen([dx, dy, height]);
-      return { x: at.x + right * at.scale, y: at.y + (down - up) * at.scale, scale: at.scale };
-    });
   }
 
   /** Paint flat shapes, each point where `place` puts it on the screen. */
@@ -631,7 +622,8 @@ export class Renderer {
     if (this.ghost?.kind === 'vertex') {
       const v = board.vertices[this.ghost.id]!;
       const type = buildings[this.ghost.id] ? 'city' : 'settlement';
-      if (chosen) this.veil(0.85, (l) => this.tentative(l, v.x, v.y, 0.15));
+      // As it will stand once built, only a little above the ground and see-through.
+      if (chosen) this.veil(0.85, (l) => this.standing(v.x, v.y, settlementShapes(this.ghostColor, this.camera.towards(v.x, v.y)), DEPTH.tile, 0.15, l));
       else this.sprite(type, v.x, v.y + 0.12, this.ghostColor, 0.15, 0.85, DEPTH.ghost);
     }
   }
