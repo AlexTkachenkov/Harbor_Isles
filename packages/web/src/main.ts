@@ -12,6 +12,7 @@ import { COLOR_CHOICES, setFirstColor, setSeatColors } from './theme.ts';
 import { patch } from './patch.ts';
 import { pageSaves } from './session/saves.ts';
 import type { Session } from './session/session.ts';
+import { showTurnSign } from './turn-sign.ts';
 import { GameUI } from './ui.ts';
 import { appearance, setAppearance, type Appearance } from './appearance.ts';
 import { cursor, setCursor, startCursor } from './cursor.ts';
@@ -123,6 +124,7 @@ let resumable: string | null = null;
 
 function menu() {
   ui = null;
+  showTurnSign(null);
   local?.stop();
   local = null;
   saves.release();

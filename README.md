@@ -170,7 +170,8 @@ can't show a page in full screen, like the ones on iPhones, don't get the button
 in side-by-side 3D: look through the screen until the two dots become three. It shares the saved game with the
 regular page (see below). Online play is on the main screen, above the local setup: a nickname and a code box, with
 "Create new online game" (empty code) or "Join game". The lobby, the game and the menu over a running game
-are drawn in both eyes. `/stereo/?join=CODE` fills in the code box. It uses the same rooms as the regular
+are drawn in both eyes. "Copy link" in the lobby gives a link to the regular page, as whoever gets it may not see in
+stereo; `/stereo/?join=CODE` still fills in the code box here. It uses the same rooms as the regular
 page, so players on either page can share a game. Online play there needs Firebase (see below): the self-hosted
 server serves only the regular page.
 
