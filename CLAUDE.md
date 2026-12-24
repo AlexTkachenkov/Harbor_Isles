@@ -86,7 +86,7 @@ npm run build       # then open packages/web/dist/index.html
 
 ## State on 2026-12-24
 
-Done in the illustrated look: settlements, brick roads, harbor boats and their piers, the raider, the number tokens, all six land tiles.
+Done in the illustrated look: settlements, brick roads, harbor boats with their loads and piers, the raider, the number tokens, all six land tiles.
 Next: new models for the roads, floating houses and possibly the dice. `README.md`,
 "Models to revise", is the list to keep up to date. Visual bugs are in `docs/KNOWN-BUGS.md`: check it before
 changing a model, and take a bug off it in the commit that fixes it.

@@ -6,8 +6,11 @@
  * Shape and motion only, so it can be tested alone; renderer.ts draws it. Its points are places in the
  * world, which renderer.ts puts through the board camera: a boat looks different at the back of the
  * board and at the front, like the tile under it.
+ * The boat of a 2:1 harbor carries its resource on the front deck: see cargo.ts.
  * "Boat units" below are those of the mockup; SIZE turns them into board units.
  */
+import type { Resource } from '../../../engine/src/index.ts';
+import { CARGO } from './cargo.ts';
 
 /** One flat shape, to be painted in the order given. */
 export interface Shape {
@@ -83,9 +86,9 @@ export function boatShadow(): Shape {
 /**
  * The boat at `time` seconds, in the harbor's colour. `phase` sets boats apart, so that they do not
  * all rise together. `view` points from the boat to the camera. Foam comes first, FOAM shapes of it: it
- * can never show through the boat, and renderer.ts lays the piers over it.
+ * can never show through the boat, and renderer.ts lays the piers over it. `load` is what it carries, if anything.
  */
-export function boatShapes(time: number, colour: string, view: Vec, phase = 0): Shape[] {
+export function boatShapes(time: number, colour: string, view: Vec, phase = 0, load?: Resource): Shape[] {
   const shapes: Shape[] = [];
   const off = SIZE * (TRAVEL * Math.sin(time * PACE + phase) - SINK);
   /** Boat coordinates to the world: x, y on the water and height, nothing below the water. */
@@ -171,6 +174,8 @@ export function boatShapes(time: number, colour: string, view: Vec, phase = 0): 
     .map((paint, i) => ({ paint, corners: [at(bulge(i), across(i), low), at(bulge(i + 1), across(i + 1), low), at(bulge(i + 1), across(i + 1), high), at(bulge(i), across(i), high)] }))
     .sort((a, b) => dot(centroid(a.corners), view) - dot(centroid(b.corners), view))
     .forEach(({ paint, corners }) => sheet(corners, paint));
+  // The load stands in front of the sail and behind the near rail.
+  if (load) CARGO[load]({ at: (u, v, z) => at(u, v, HIGH + z), solid, near: (u, v) => dot(at(u, v, 0.4), view), shapes });
   rail(true);
 
   // Bowsprit and foresail.

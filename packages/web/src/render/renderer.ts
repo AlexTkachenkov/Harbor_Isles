@@ -511,10 +511,10 @@ export class Renderer {
   private boats() {
     const time = still() ? 0 : (this.step * BOB_STEP) / 1000;
     this.state!.board.harbors
-      .map((harbor, i) => ({ at: this.harborSpot(harbor.edge), dock: this.docks[i], colour: boatColor(harbor.type), phase: i * 1.7 }))
+      .map((harbor, i) => ({ at: this.harborSpot(harbor.edge), dock: this.docks[i], colour: boatColor(harbor.type), load: harbor.type === 'any' ? undefined : harbor.type, phase: i * 1.7 }))
       .sort((a, b) => a.at[1] - b.at[1])
-      .forEach(({ at: [x, y], dock, colour, phase }) => {
-        const shapes = boatShapes(time, colour, this.camera.towards(x, y), phase);
+      .forEach(({ at: [x, y], dock, colour, load, phase }) => {
+        const shapes = boatShapes(time, colour, this.camera.towards(x, y), phase, load);
         // From the water up: the boat's shadow and waves, the piers, the boat.
         this.standing(x, y, [boatShadow(), ...shapes.slice(0, FOAM)], DEPTH.shallows);
         if (dock) this.uncover(dock);
