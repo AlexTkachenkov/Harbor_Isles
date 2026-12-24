@@ -471,8 +471,10 @@ export class GameUI {
       const answer = offer.responses[i];
       const status = !answer ? t('trade.waiting') : answer === 'accept' ? t('trade.accepted') : answer === 'decline' ? t('trade.declined')
         : t('trade.countered', { give: amounts(answer.give), get: amounts(answer.want) });
+      // Someone else's hand is hidden here (one shared screen), so only this seat's own Accept can be greyed out.
+      const short = i === seat && !this.session.legal().some((a) => a.type === 'respondTrade' && a.response === 'accept');
       const reply = this.session.controls(i) ? `
-        <button data-act="respond" data-arg="${i}:accept">${t('trade.accept')}</button>
+        <button data-act="respond" data-arg="${i}:accept" ${short ? 'disabled' : ''}>${t('trade.accept')}</button>
         <button data-act="respond" data-arg="${i}:decline">${t('trade.decline')}</button>
         <button data-act="counter" data-arg="${i}">${t('trade.counter')}</button>` : '';
       const able = this.session.legal().some((a) => a.type === 'confirmTrade' && a.partner === i);
