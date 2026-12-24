@@ -37,9 +37,10 @@ In `packages/web/src`:
   and `database.rules.json` guards the data. `online/lobby.ts` and `online/name-box.ts` are the change of name and color
   before the start, on both pages; the picked colors reach the board through `setSeatColors()` in `theme.ts`.
 - `zoom.ts` zooms and moves the board on both pages (buttons, wheel, fingers, keys) and tells a tap from a drag.
+- `fullscreen.ts` is the "Full screen" button on both pages. Its markup comes from `fullButton()`; one listener does the rest.
 - `render/` draws the board on a canvas: see "Drawing".
 - `stereo/` is the side-by-side 3D edition: the same game drawn once per eye, its menu, pointer, and `duo*` for one
-  seat split over two phones.
+  seat split over two phones. `short.css` is its layout for a phone held sideways: the bar beside the pair, lower rows.
 - `visuals.ts`, `appearance.ts`, `motion.ts`, `cursor.ts` are the four settings, kept per device in localStorage.
 - `i18n/en.json` has every text on screen; use `t()`. `theme.ts` has the colours.
 

@@ -157,6 +157,13 @@ A press that stays put still picks a spot. On the regular page every game opens 
 browser's own zoom (Ctrl with + or −) keeps working. The stereo page remembers its zoom, and takes the browser's zoom
 keys and gestures for the board, because zooming the page would pull the two pictures apart.
 
+## Full screen
+
+"Full screen" hides the browser's own bars, which take over half the height of a phone held sideways. It is an icon in the
+top corner of the menu and of the board on the regular page, and a button in the bar on the stereo page. It follows the
+real state, so leaving with the phone's back gesture changes it too (`packages/web/src/fullscreen.ts`). Browsers that
+can't show a page in full screen, like the ones on iPhones, don't get the button. Opening the other page leaves full screen.
+
 ## Stereogram edition
 
 `/stereo/` under the same address (locally `packages/web/dist/stereo/index.html`) has the menu and the game
@@ -166,6 +173,9 @@ regular page (see below). Online play is on the main screen, above the local set
 are drawn in both eyes. `/stereo/?join=CODE` fills in the code box. It uses the same rooms as the regular
 page, so players on either page can share a game. Online play there needs Firebase (see below): the self-hosted
 server serves only the regular page.
+
+On a phone held sideways (up to 500 pixels high) the bar moves beside the two pictures and the menu's rows are lower
+(`packages/web/src/stereo/short.css`).
 
 ## The saved game
 
