@@ -20,7 +20,9 @@ const clearance = (x: number, y: number, hexes: Place[]) =>
 /** The middle of the rate of a boat at `boat`, whose harbor belongs to the tile at `home`: in front of it if that is water, else on its far side. */
 export function rateSpot([x, y]: Spot, home: Place, hexes: Place[]): Spot {
   const side = x < home.x ? -1 : 1;
-  const spots = PLACES.map(([dx, dy]): Spot => [x + dx * side, y + dy]);
+  // Off the back of its tile the rate goes behind the boat: beside it, it would lie under the next hovering house.
+  const places: Spot[] = y < home.y - 0.5 ? [[0, -1], ...PLACES] : PLACES;
+  const spots = places.map(([dx, dy]): Spot => [x + dx * side, y + dy]);
   return spots.find((spot) => clearance(...spot, hexes) > 0)
     ?? spots.reduce((a, b) => (clearance(...b, hexes) > clearance(...a, hexes) ? b : a));
 }
