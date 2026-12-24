@@ -11,8 +11,8 @@ commit that changes what they describe.
 
 | Place | What | How it updates |
 |---|---|---|
-| GitHub Pages (production): https://alextkachenkov.github.io/Harbor_Isles/ | Regular page at `/`, stereo page at `/stereo/`. Static; online play goes through Firebase | Every push to `main` runs `.github/workflows/pages.yml`: tests, typecheck, build, publish. A failure keeps the old version online |
-| Self-hosted server, port 8787 (Docker, optional) | Regular page only, with online play refereed by the server | By hand: rebuild the container. Never part of a push; do it only when the owner asks |
+| GitHub Pages (production): https://alextkachenkov.github.io/Harbor_Isles/ | One page with a regular and a stereo display; `/stereo/` only sends old links there. Static; online play goes through Firebase | Every push to `main` runs `.github/workflows/pages.yml`: tests, typecheck, build, publish. A failure keeps the old version online |
+| Self-hosted server, port 8787 (Docker, optional) | The same page, with online play refereed by the server | By hand: rebuild the container. Never part of a push; do it only when the owner asks |
 
 **Pushing `main` is publishing.** Push only when the owner asks.
 
@@ -29,21 +29,25 @@ Code depends only downwards: web and server and ai use engine; engine uses nothi
 
 In `packages/web/src`:
 
-- `main.ts` is the regular page's menu, `ui.ts` its panels and buttons. `effects.ts` maps every engine event to a log
+- `main.ts` is the page: the game on screen, online play, and switching between the two displays (`display.ts`). Each
+  display has its own menu and board in its own copy of the page's elements, and only the one in use is in the document.
+  Switching keeps the session and makes a new `GameUI`, which adopts what the old one had open.
+- `flat-menu.ts` is the regular menu, `stereo/menu.ts` the stereo one; both are a `MenuView`. `ui.ts` has the game's panels
+  and buttons, for both. `links.ts` has every address the page understands. `effects.ts` maps every engine event to a log
   line and an animation (the build fails if one is missing); `stage.ts` carries them out.
 - `session/session.ts` is the interface the screen talks to. `local.ts`: one device or against bots.
-  `saves.ts`: the one saved game that both pages share, played by one tab at a time.
+  `saves.ts`: the one saved game, shared by both displays and played by one tab at a time.
   `remote.ts`: self-hosted server. `online/`: picks between the server and Firebase, where the host's browser is referee
   and `database.rules.json` guards the data. `online/lobby.ts` and `online/name-box.ts` are the change of name and color
-  before the start, on both pages; the picked colors reach the board through `setSeatColors()` in `theme.ts`.
-- `zoom.ts` zooms and moves the board on both pages (buttons, wheel, fingers, keys) and tells a tap from a drag.
+  before the start, in both displays; the picked colors reach the board through `setSeatColors()` in `theme.ts`.
+- `zoom.ts` zooms and moves the board in both displays (buttons, wheel, fingers, keys) and tells a tap from a drag.
 - `render/` draws the board on a canvas: see "Drawing".
-- `stereo/` is the side-by-side 3D edition: the same game drawn once per eye, its menu, pointer, and `duo*` for one
+- `stereo/` is the side-by-side 3D display: the same game drawn once per eye, its menu, pointer, and `duo*` for one
   seat split over two phones.
-- `visuals.ts`, `appearance.ts`, `motion.ts`, `cursor.ts` are the four settings, kept per device in localStorage.
+- `display.ts`, `visuals.ts`, `appearance.ts`, `motion.ts`, `cursor.ts` are the settings, kept per device in localStorage.
 - `i18n/en.json` has every text on screen; use `t()`. `theme.ts` has the colours.
 
-`build.mjs` bundles each page into one self-contained HTML file in `packages/web/dist/` (not committed).
+`build.mjs` bundles the page into one self-contained HTML file in `packages/web/dist/` (not committed).
 
 ## Drawing
 
@@ -79,7 +83,7 @@ npm run build       # then open packages/web/dist/index.html
 
 - Tests run the `.ts` files directly, so only syntax that can be stripped is allowed: no enums or constructor parameter
   properties; imports end in `.ts`.
-- All three commands must pass before a push. Look at board changes in a browser, in both looks and both pages.
+- All three commands must pass before a push. Look at board changes in a browser, in both looks and both displays.
 - Several Claude sessions work in the same checkout. Fetch first, leave uncommitted changes you did not make alone, and
   use a `git worktree` for your own branch.
 - If git reports "dubious ownership", run it as the folder's owner instead of changing git's settings.

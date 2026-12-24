@@ -7,7 +7,7 @@ html, body { height: 100%; }
 #display { display: contents; }
 body { background: var(--bg); color: var(--ink); font: 15px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
 [hidden] { display: none !important; }
-/* The "Dot" pointer on the regular page (cursor.ts): the real cursor is hidden and a white circle follows the mouse. */
+/* The "Dot" pointer in the regular display (cursor.ts): the real cursor is hidden and a white circle follows the mouse. */
 .flat-dot, .flat-dot * { cursor: none !important; }
 .flat-dot-marker { position: fixed; left: -7px; top: -7px; z-index: 100; width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 2px solid #000; pointer-events: none; }
 button, select, input { font: inherit; color: inherit; }

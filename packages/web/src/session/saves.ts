@@ -3,8 +3,7 @@ import type { GameState } from '../../../engine/src/index.ts';
 import type { Saved } from './local.ts';
 
 /**
- * The game saved in this browser. The regular and the stereo page are on the same site, so they share it:
- * a game started on one is resumed on the other.
+ * The game saved in this browser. Both displays play this one, and so does every tab.
  *
  * Only one tab plays the saved game at a time. Every save carries the mark of the tab that wrote it, and
  * starting or resuming a game puts a new mark on it. A tab that finds another mark has lost the game to that

@@ -1,5 +1,5 @@
 /**
- * Zooming and moving the board, the same on the regular page and the stereo one: the + and − buttons, the
+ * Zooming and moving the board, the same in the regular display and in stereo: the + and − buttons, the
  * wheel, two fingers, dragging, and the + − 0 keys. What is shown is the camera's business (render/camera.ts).
  */
 import { t } from './i18n/index.ts';
