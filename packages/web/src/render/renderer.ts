@@ -2,12 +2,16 @@ import { RESOURCES, type GameState, type HarborType, type Hex } from '../../../e
 import { PLAYER_COLORS, RESOURCE_COLORS, TERRAIN_COLORS } from '../theme.ts';
 import { getSprite, shade, type SpriteName } from './art.ts';
 import { boatShadow, boatShapes, type Shape } from './boat.ts';
-import { Camera, type Point } from './camera.ts';
+import { Camera, EYE, type Point } from './camera.ts';
+import { COIN, COIN_TOP } from './coin.ts';
 import { HOVER, houseFaces, houseDepth, lift, seen, tint } from './house.ts';
 import { hasPixels } from './canvas-size.ts';
 import { Land } from './land.ts';
+import { pierShapes } from './pier.ts';
+import { STAND, raiderShadow, raiderShapes } from './raider.ts';
 import { settlementShadow, settlementShapes } from './settlement.ts';
 import { tile } from './tiles/index.ts';
+import { RATE_TALL, RATE_WIDE, rateSpot } from './rate.ts';
 import { illustrated } from '../visuals.ts';
 import { RESOURCE_EMOJI, resourceImage } from './icons.ts';
 import { isDark } from '../appearance.ts';
@@ -90,7 +94,11 @@ export class Renderer {
     for (const harbor of this.state?.board.harbors ?? []) {
       const [x, y] = this.harborSpot(harbor.edge);
       // The 3D boat's mast reaches higher than the picture of the simple look.
-      points.push([x, y, illustrated() ? 1.05 : 0.75], [x - 0.65, y + 0.55], [x + 0.65, y + 0.55]);
+      points.push([x, y, illustrated() ? 1.05 : 0.75]);
+      if (illustrated()) {
+        const [rx, ry] = this.rateSpot(harbor.edge);
+        points.push([rx - RATE_WIDE, ry - RATE_TALL], [rx + RATE_WIDE, ry + RATE_TALL]);
+      } else points.push([x - 0.65, y + 0.55], [x + 0.65, y + 0.55]);
     }
     // A stereo copy needs a little room at the sides for what moves there.
     this.camera.fit(this.width, this.height, points, this.eye ? 12 : 6);
@@ -104,6 +112,12 @@ export class Renderer {
     const hex = board.hexes[e.hexes[0]!]!;
     const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
     return [mx + (mx - hex.x) * 0.85, my + (my - hex.y) * 0.85];
+  }
+
+  /** Where the illustrated look writes a harbor's rate: on the water beside its boat. */
+  private rateSpot(edge: number): [number, number] {
+    const { edges, hexes } = this.state!.board;
+    return rateSpot(this.harborSpot(edge), hexes[edges[edge]!.hexes[0]!]!, hexes);
   }
 
   private seaOutline(): [number, number][] {
@@ -190,6 +204,67 @@ export class Renderer {
     this.path(circle(x, y, radius), h, z);
     this.ctx.fillStyle = fill;
     this.ctx.fill();
+  }
+
+  /** The number token of the simple look: a flat cream disc. */
+  private token(h: Hex, number: number) {
+    const c = this.ctx;
+    this.disc(h.x + 0.04, h.y + 0.05, 0.31, 'rgba(16,32,44,.28)', 0, DEPTH.tile);
+    this.disc(h.x, h.y, 0.31, '#fbf3dc', 0.04, DEPTH.token);
+    const p = this.camera.project(h.x, h.y, 0.04, DEPTH.token);
+    const hot = number === 6 || number === 8;
+    c.fillStyle = hot ? '#b7283a' : '#26333d';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.font = `700 ${p.scale * 0.31}px Georgia, serif`;
+    c.fillText(String(number), p.x, p.y - p.scale * 0.04);
+    const pips = 6 - Math.abs(7 - number);
+    for (let i = 0; i < pips; i++) c.fillRect(p.x + (i - (pips - 1) / 2) * p.scale * 0.065 - p.scale * 0.018, p.y + p.scale * 0.14, p.scale * 0.036, p.scale * 0.036);
+  }
+
+  /** The number token of the illustrated look: a wooden chit, its number and pips lying flat on its top. */
+  private coin(h: Hex, number: number) {
+    const c = this.ctx;
+    // The ground under it can be higher than the tile's edge.
+    const { height, out } = this.land.rest(h);
+    /* In stereo its foot lies with the tile and its top stands out as far as a token does. */
+    const depth = (up: number) => DEPTH.tile + out + (DEPTH.token - DEPTH.tile) * (up / COIN_TOP);
+    this.disc(h.x + 0.05, h.y + 0.06, 0.32, 'rgba(0,0,0,.3)', height, depth(0));
+    for (const { radius, height: up, fill, edge } of COIN) {
+      this.path(circle(h.x, h.y, radius), height + up, depth(up));
+      if (typeof fill === 'string') c.fillStyle = fill;
+      else {
+        const left = this.camera.project(h.x - radius, h.y, height + up, depth(up));
+        const right = this.camera.project(h.x + radius, h.y, height + up, depth(up));
+        const across = c.createLinearGradient(left.x, left.y, right.x, right.y);
+        for (const [at, colour] of fill) across.addColorStop(at, colour);
+        c.fillStyle = across;
+      }
+      c.fill();
+      if (edge) {
+        c.strokeStyle = edge;
+        c.lineWidth = this.camera.project(h.x, h.y, height, depth(0)).scale * 0.008;
+        c.stroke();
+      }
+    }
+    // Drawn in hundredths of a board unit, on the plane of the top.
+    const at = (x: number, y: number) => this.camera.project(h.x + x, h.y + y, height + COIN_TOP, depth(COIN_TOP));
+    const middle = at(0, 0), east = at(0.1, 0), south = at(0, 0.1);
+    c.save();
+    c.transform((east.x - middle.x) / 10, (east.y - middle.y) / 10, (south.x - middle.x) / 10, (south.y - middle.y) / 10, middle.x, middle.y);
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.font = '700 31px Georgia, serif';
+    const pips = 6 - Math.abs(7 - number);
+    const figures = (colour: string, offset: number) => {
+      c.fillStyle = colour;
+      c.fillText(String(number), offset, offset - 4);
+      for (let i = 0; i < pips; i++) c.fillRect((i - (pips - 1) / 2) * 6.6 + offset - 1.8, 15.5 + offset - 1.8, 3.6, 3.6);
+    };
+    // A light copy just below and to the right makes them look carved in.
+    figures('rgba(255,240,205,.8)', 1.1);
+    figures(number === 6 || number === 8 ? '#9c1f1f' : '#3b2412', 0);
+    c.restore();
   }
 
   /** A standing picture with its shadow cast to the lower right. */
@@ -280,22 +355,34 @@ export class Renderer {
       if (!relief) this.highlight(h);
     }
     if (relief) {
-      // On the ground, so that whatever stands on the tiles hides them.
-      for (const harbor of board.harbors) this.piers(harbor.edge);
+      // The piers come before the land, which hides them where it stands in front.
+      for (const { edge } of board.harbors) {
+        const a = board.vertices[board.edges[edge]!.a]!, b = board.vertices[board.edges[edge]!.b]!;
+        const [x, y] = this.harborSpot(edge);
+        this.standing(x, y, pierShapes([a.x, a.y], [b.x, b.y], [x, y], [EYE[0] - x, EYE[1] - y, EYE[2]]), DEPTH.beach);
+      }
+      // So do the shadows of what hovers.
       this.shadows();
       this.land.draw(c, board.hexes, this.width, this.height);
       for (const h of board.hexes) this.highlight(h);
     }
 
-    // Harbors: two piers and a boat with the rate. The 3D boats bob, so they are drawn with what moves.
+    // Harbors: a boat with the rate, and in the simple look two piers. The 3D boats bob, so they are drawn with what moves.
     const boats = illustrated();
     this.labels = [];
     for (const harbor of board.harbors) {
+      const e = board.edges[harbor.edge]!;
+      const a = board.vertices[e.a]!, b = board.vertices[e.b]!;
       const [x, y] = this.harborSpot(harbor.edge);
-      if (!relief) this.piers(harbor.edge);
+      for (const v of boats ? [] : [a, b]) {
+        const p = this.camera.project(v.x, v.y, 0, DEPTH.pier), q = this.camera.project(x, y, 0, DEPTH.shallows);
+        c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(q.x, q.y);
+        c.strokeStyle = '#8a6236'; c.lineWidth = p.scale * 0.09; c.stroke();
+      }
       if (!boats) this.sprite('boat', x, y, harborColor(harbor.type), 0, 1, DEPTH.shallows);
+      const [rateX, rateY] = boats ? this.rateSpot(harbor.edge) : [x, y + 0.3];
       this.labels.push(() => {
-        const p = this.camera.project(x, y + (boats ? 0.56 : 0.3), 0, DEPTH.label);
+        const p = this.camera.project(rateX, rateY, 0, DEPTH.label);
         const icon = harbor.type !== 'any' && illustrated() ? resourceImage(harbor.type) : null;
         const text = harbor.type === 'any' ? '3:1' : icon ? '2:1' : `2:1 ${RESOURCE_EMOJI[harbor.type]}`;
         const size = Math.max(9, p.scale * 0.24);
@@ -313,19 +400,8 @@ export class Renderer {
     // Number tokens lie flat.
     for (const h of board.hexes) {
       if (h.number === null) continue;
-      // In the illustrated look the ground under it can be higher than the tile's edge.
-      const { height, out } = relief ? this.land.rest(h) : { height: 0, out: 0 };
-      this.disc(h.x + 0.04, h.y + 0.05, 0.31, 'rgba(16,32,44,.28)', height, DEPTH.tile + out);
-      this.disc(h.x, h.y, 0.31, '#fbf3dc', height + 0.04, DEPTH.token + out);
-      const p = this.camera.project(h.x, h.y, height + 0.04, DEPTH.token + out);
-      const hot = h.number === 6 || h.number === 8;
-      c.fillStyle = hot ? '#b7283a' : '#26333d';
-      c.textAlign = 'center';
-      c.textBaseline = 'middle';
-      c.font = `700 ${p.scale * 0.31}px Georgia, serif`;
-      c.fillText(String(h.number), p.x, p.y - p.scale * 0.04);
-      const pips = 6 - Math.abs(7 - h.number);
-      for (let i = 0; i < pips; i++) c.fillRect(p.x + (i - (pips - 1) / 2) * p.scale * 0.065 - p.scale * 0.018, p.y + p.scale * 0.14, p.scale * 0.036, p.scale * 0.036);
+      if (relief) this.coin(h, h.number);
+      else this.token(h, h.number);
     }
 
     // In the illustrated look, built roads are bricks lying on the ground.
@@ -388,15 +464,19 @@ export class Renderer {
     {
       const to = board.hexes[s.raider]!;
       let x = to.x, y = to.y + 0.3, lift = 0;
+      // The 3D one stands on the land, which is higher on some tiles.
+      let ground = relief ? this.land.rest(to).height : 0;
       if (this.raiderMove) {
         const k = progress(this.raiderMove.start, 700);
         const from = board.hexes[this.raiderMove.from]!;
         x = from.x + (to.x - from.x) * ease(k);
         y = from.y + 0.3 + (to.y - from.y) * ease(k);
         lift = Math.sin(k * Math.PI) * 1.2;
+        if (relief) ground += (this.land.rest(from).height - ground) * (1 - ease(k));
         if (k === 1) this.raiderMove = null;
       }
-      standing.push({ y, draw: () => this.sprite('raider', x + 0.22, y, undefined, lift, 1, DEPTH.piece) });
+      if (relief) standing.push({ y, draw: () => this.raider(x + STAND[0], y - 0.3 + STAND[1], ground, lift) });
+      else standing.push({ y, draw: () => this.sprite('raider', x + 0.22, y, undefined, lift, 1, DEPTH.piece) });
     }
     standing.sort((a, b) => a.y - b.y).forEach((item) => item.draw());
     if (!boats) this.labels.forEach((draw) => draw());
@@ -409,19 +489,6 @@ export class Renderer {
     }
     this.spots();
     if (busy) this.redraw();
-  }
-
-  /** The two piers from a harbor's coast edge to its boat. */
-  private piers(edge: number) {
-    const { board } = this.state!;
-    const c = this.ctx;
-    const e = board.edges[edge]!;
-    const [x, y] = this.harborSpot(edge);
-    for (const v of [board.vertices[e.a]!, board.vertices[e.b]!]) {
-      const p = this.camera.project(v.x, v.y, 0, DEPTH.pier), q = this.camera.project(x, y, 0, DEPTH.shallows);
-      c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(q.x, q.y);
-      c.strokeStyle = '#8a6236'; c.lineWidth = p.scale * 0.09; c.stroke();
-    }
   }
 
   /**
@@ -460,6 +527,12 @@ export class Renderer {
   private settlement(x: number, y: number, color: string, up = 0) {
     this.standing(x, y, settlementShadow(), DEPTH.tile);
     this.standing(x, y, settlementShapes(color, this.camera.towards(x, y)), DEPTH.tile, up);
+  }
+
+  /** The illustrated look's raider, on land of this height and `up` above it while it moves. */
+  private raider(x: number, y: number, ground: number, up: number) {
+    this.standing(x, y, raiderShadow(), DEPTH.tile, ground);
+    this.standing(x, y, raiderShapes([EYE[0] - x, EYE[1] - y, EYE[2] - ground - up]), DEPTH.tile, ground + up);
   }
 
   /**
