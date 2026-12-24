@@ -1,15 +1,12 @@
 # Known visual bugs
 
-All in the illustrated look, none fixed yet. "Where to look" comes from reading the code and is a starting point, not a
-confirmed cause. File names are in `packages/web/src/render/`. When one is fixed, remove it here in the same commit.
+All in the illustrated look, not fixed yet; the numbers of fixed ones are not used again. "Where to look" comes from
+reading the code and is a starting point, not a confirmed cause. File names are in `packages/web/src/render/`. When one is fixed, remove it here in the same commit.
 
 ## Reported by the owner (2026-12-24)
 
 2. **Hovering houses bob too far up and down.**
    Where to look: `travel` (and `height`) in `HOVER`, `house.ts`.
-4. **The shadow of a hovering house shows over the terrain instead of under it.**
-   Where to look: `houses()` in `renderer.ts` draws the shadow and ring on top of the finished board, at ground height, while trees,
-   mountains and wheat stand higher.
 
 ## Noticed while adding the land tiles
 
