@@ -36,6 +36,12 @@ button.on { outline: 3px solid var(--accent); outline-offset: -1px; }
 .res { background: var(--panel); border-radius: 10px; border-bottom: 4px solid var(--c); display: grid; grid-template-columns: auto auto; justify-content: center; align-items: center; column-gap: 5px; padding: 4px; }
 .res b { font-size: 18px; font-variant-numeric: tabular-nums; }
 .res small { grid-column: 1 / -1; text-align: center; font-size: 11px; color: var(--muted); }
+/* What just came in (receipts.ts): shown for its whole time, then gone. Without animations it doesn't grow or fade. */
+.res { position: relative; }
+.got { position: absolute; right: -.25em; top: -.7em; z-index: 1; padding: .1em .45em; border-radius: 999px; background: #2a7a3d; color: #fff; box-shadow: 0 0 0 2px var(--panel); font: 800 17px/1.25 system-ui, sans-serif; font-variant-numeric: tabular-nums; pointer-events: none; animation: got linear both; }
+.still .got { animation-name: got-still; }
+@keyframes got { 0% { opacity: 0; scale: .4; } 4% { opacity: 1; scale: 1.35; } 8% { scale: 1; } 92% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes got-still { 0%, 99% { opacity: 1; } 100% { opacity: 0; } }
 #actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
 #actions button { padding: 4px; font-size: 14px; }
 #actions .primary { grid-column: span 2; }

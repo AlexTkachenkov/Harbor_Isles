@@ -14,6 +14,7 @@ import { PLAYER_COLORS, RESOURCE_COLORS } from './theme.ts';
 import { appearance, setAppearance, type Appearance } from './appearance.ts';
 import { cursor, setCursor, type Cursor } from './cursor.ts';
 import { animations, setAnimations, showAnimations } from './motion.ts';
+import { Receipts, SHOWN_FOR } from './receipts.ts';
 import { setVisuals, showVisuals, visuals, type Visuals } from './visuals.ts';
 
 type Mode = 'trail' | 'settlement' | 'city' | null;
@@ -57,6 +58,7 @@ export class GameUI {
   private stage: Stage;
   private log: string[] = [];
   private busy = false;
+  private receipts = new Receipts();
 
   private suspended = false;
 
@@ -65,6 +67,7 @@ export class GameUI {
     this.stage = 'createStage' in renderer ? renderer.createStage(names, view) : createStage($('fx'), renderer, names, view);
     session.subscribe((events) => {
       this.ghost = null;
+      this.receipts.note(events, performance.now());
       this.render();
       runEffects(events, this.stage, this.log);
       this.renderLog();
@@ -278,6 +281,7 @@ export class GameUI {
         <span class="res-icon">${resourceIcon(r)}</span>
         <b>${covered ? '?' : me.resources[r]}</b>
         <small>${t(`res.${r}`)}</small>
+        ${covered || this.suspended ? '' : this.received(seat, r)}
       </div>`).join('');
 
     const legal = covered ? [] : this.session.legal();
@@ -300,6 +304,12 @@ export class GameUI {
       button('open', t('action.quit'), true, 'menu', 'small'),
       this.gameInfo(s),
     ].join('');
+  }
+
+  /** The "+2" on a resource that just came in. The style sheet takes it away, so nothing has to be drawn again for that. */
+  private received(seat: number, r: Resource): string {
+    const got = this.receipts.show(seat, r, performance.now());
+    return got ? `<i class="got" style="animation-duration:${SHOWN_FOR}ms;animation-delay:-${Math.round(got.age)}ms">${t('res.got', { n: got.amount })}</i>` : '';
   }
 
   /** The corner of the action dock: the join code (online only) and the round. */
