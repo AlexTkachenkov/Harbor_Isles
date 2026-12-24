@@ -20,6 +20,7 @@ export function twin(stages: Stage[]): Stage {
     color: (p) => stages[0]!.color(p),
     fly: (from, to, icon, count) => each((s) => s.fly(from, to, icon, count)),
     banner: (text, color) => each((s) => s.banner(text, color)),
+    yourTurn: (player) => each((s) => s.yourTurn(player)),
     toast: (text) => each((s) => s.toast(text)),
     loss: (title, icon, text, color) => each((s) => s.loss(title, icon, text, color)),
     dice: (values) => each((s) => s.dice(values)),
