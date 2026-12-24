@@ -27,3 +27,12 @@ test('the colours of its edge are valid and run from left to right', () => {
     });
   }
 });
+
+test('its edge is never brighter than its top', () => {
+  const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const top = channels(WOOD);
+  for (const { fill } of COIN.slice(0, -1)) {
+    assert.ok(typeof fill !== 'string');
+    for (const [, colour] of fill) channels(colour).forEach((v, i) => assert.ok(v <= top[i]!, `${colour} on ${WOOD}`));
+  }
+});

@@ -1,6 +1,6 @@
 /**
  * The number token of the illustrated look: a flat chit of light wood with a small rounded edge.
- * This is B3 of the number coin mockups (docs/drafts/number-coins/).
+ * This is B3 of the number coin mockups (docs/drafts/number-coins/), in the colours of its option A.
  *
  * Shape only, so it can be tested alone; renderer.ts draws it through the board camera. It is a stack of
  * round discs, painted from the bottom up, which gives a smooth edge with very few shapes.
@@ -10,7 +10,7 @@ import { tone } from './tiles/scene.ts';
 
 export const COIN_RADIUS = 0.31;
 /** The colour of the wood, which the flat top has exactly. */
-export const WOOD = '#e3bd82';
+export const WOOD = '#f8d79c';
 /** The upright wall, the height of the curve above it, and how far the curve comes in, as a share of the radius. */
 const WALL = 0.014, ROUND = 0.02, IN = 0.075;
 const SLICES = 7;
@@ -25,14 +25,19 @@ export interface Disc {
   edge?: string;
 }
 
-const LIGHT = [-0.6, 0.55, 0.58] as const;
-const brightness = (x: number, y: number, up: number) => 0.66 + 0.48 * Math.max(0, x * LIGHT[0] + y * LIGHT[1] + up * LIGHT[2]);
+/**
+ * How bright the edge is beside the flat top, which is 1. It is never brighter: a lit edge made the top look dark.
+ * `lean` is how far up its surface leans (0 is the wall, a quarter turn the top), `right` how far it faces right (-1 to 1).
+ */
+function brightness(lean: number, right: number): number {
+  const low = right > 0 ? 0.84 - 0.16 * right : 0.84 - 0.06 * right;
+  return low + (1 - low) * Math.sin(lean);
+}
 
-/** The wood where its surface leans `lean` up (0 is the wall, a quarter turn the top), from the left round the front to the right. */
+/** The wood where its surface leans `lean` up, from the left round the front to the right. */
 const around = (lean: number): [number, string][] => [180, 135, 90, 45, 0].map((degrees) => {
-  const a = (degrees * Math.PI) / 180;
-  const lit = brightness(Math.cos(lean) * Math.cos(a), Math.cos(lean) * Math.sin(a), Math.sin(lean));
-  return [(1 + Math.cos(a)) / 2, tone(WOOD, lit / brightness(0, 0, 1))];
+  const right = Math.cos((degrees * Math.PI) / 180);
+  return [(1 + right) / 2, tone(WOOD, brightness(lean, right))];
 });
 
 /** The discs of the token, in the order to paint them. */
