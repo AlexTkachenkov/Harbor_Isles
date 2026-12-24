@@ -5,6 +5,7 @@
  * Shape and motion only, so it can be tested alone; renderer.ts draws it. Sizes are in board units, where a
  * tile's side is 1, which is also the length of an edge. Draft M2b of docs/drafts/roads/.
  */
+import { underCity } from './city.ts';
 import { underSettlement } from './settlement.ts';
 
 /** The wave through the roads. Named one by one, so that settings can offer them later. */
@@ -39,6 +40,8 @@ type Spot = [x: number, y: number];
 /** A place on the map and a height above the underside of the road. */
 type Corner = [x: number, y: number, up: number];
 type End = { x: number; y: number };
+/** What stands on an end of a road, if anything. */
+export type Built = false | 'settlement' | 'city';
 
 /** One solid of a road: a stone, a kerb stone, or a part of a weed or flower. */
 export interface Piece {
@@ -71,21 +74,22 @@ const mix = (a: string, b: string, k: number) => '#' + [1, 3, 5].map((i) =>
 const rnd = (k: number) => { const v = Math.sin(k * 127.1 + 11.7) * 43758.5453; return v - Math.floor(v); };
 
 /** How far along the edge, from corner a towards b, a building on a reaches. */
-function reach(a: End, b: End): number {
+function reach(a: End, b: End, built: Built): number {
+  const under = built === 'city' ? underCity : underSettlement;
   const dx = b.x - a.x, dy = b.y - a.y;
   let start = 0;
   for (let d = 0; d < 0.5; d += 0.004) {
-    if ([-WIDE / 2, 0, WIDE / 2].some((o) => underSettlement(dx * d - dy * o, dy * d + dx * o))) start = d + 0.006;
+    if ([-WIDE / 2, 0, WIDE / 2].some((o) => under(dx * d - dy * o, dy * d + dx * o))) start = d + 0.006;
   }
   return start;
 }
 
-/** Where the road runs: from `from` to `to`, as shares of the edge. `built` says which ends hold a building. */
-function course(a: End, b: End, built: [boolean, boolean]) {
+/** Where the road runs: from `from` to `to`, as shares of the edge. `built` says what stands on each end. */
+function course(a: End, b: End, built: [Built, Built]) {
   const dx = b.x - a.x, dy = b.y - a.y;
   // At a bare corner the roads that meet there stop short enough not to overlap.
   const open = (WIDE / 2) * 0.58 + 0.006;
-  const from = built[0] ? reach(a, b) : open, to = 1 - (built[1] ? reach(b, a) : open), long = to - from;
+  const from = built[0] ? reach(a, b, built[0]) : open, to = 1 - (built[1] ? reach(b, a, built[1]) : open), long = to - from;
   const bend = (u: number) => BEND * Math.min(1, long / 0.8) * Math.sin(((u - from) / long) * 2 * Math.PI);
   /** The place `u` of the way along the edge and `o` to the side of the road's middle line. */
   const at = (u: number, o = 0): Spot => [a.x + dx * u - dy * (o + bend(u)), a.y + dy * u + dx * (o + bend(u))];
@@ -93,7 +97,7 @@ function course(a: End, b: End, built: [boolean, boolean]) {
 }
 
 /** The outline of the shadow on the ground under a road. */
-export function roadShadow(a: End, b: End, built: [boolean, boolean] = [false, false]): Spot[] {
+export function roadShadow(a: End, b: End, built: [Built, Built] = [false, false]): Spot[] {
   const { from, long, at } = course(a, b, built);
   const side = (o: number) => Array.from({ length: 17 }, (_, i) => at(from + (long * i) / 16, o));
   return [...side(-0.072), ...side(0.072).reverse()];
@@ -127,7 +131,7 @@ const bloom = (x: number, y: number, colour: string) => [
 ];
 
 /** The road from one corner of the map to another, in the colour of its player. */
-export function causeway(a: End, b: End, colour: string, built: [boolean, boolean] = [false, false]): Piece[] {
+export function causeway(a: End, b: End, colour: string, built: [Built, Built] = [false, false]): Piece[] {
   const { from, long, at } = course(a, b, built);
   const seed = Math.round((a.x + b.x) * 7 + (a.y + b.y) * 13) + 40;
   const stones = [colour, mix(colour, '#ffffff', 0.18), mix(colour, '#ffffff', 0.34), mix(colour, '#000000', 0.12)];

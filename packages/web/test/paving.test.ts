@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { FLOAT, WAVE, WIDE, causeway, roadShadow, waveHeight } from '../src/render/paving.ts';
+import { FLOAT, WAVE, WIDE, type Built, causeway, roadShadow, waveHeight } from '../src/render/paving.ts';
 
 const RED = '#d1495b';
 const a = { x: 0, y: 0 }, b = { x: 1, y: 0 };
@@ -17,16 +17,18 @@ test('a road is a narrow causeway along its edge, with stones of uneven height',
 });
 
 test('a road stops short of a building at either end', () => {
-  const span = (built: [boolean, boolean]) => {
+  const span = (built: [Built, Built]) => {
     const xs = roadShadow(a, b, built).map(([x]) => x);
     return [Math.min(...xs), Math.max(...xs)] as const;
   };
   const [from, to] = span([false, false]);
   assert.ok(from < 0.06 && to > 0.94);
-  assert.ok(span([true, false])[0] > from + 0.05);
-  assert.ok(span([false, true])[1] < to - 0.05);
-  const [start, end] = span([true, true]);
-  assert.ok(end - start > 0.2);
+  for (const type of ['settlement', 'city'] as const) {
+    assert.ok(span([type, false])[0] > from + 0.05);
+    assert.ok(span([false, type])[1] < to - 0.05);
+    const [start, end] = span([type, type]);
+    assert.ok(end - start > 0.2);
+  }
 });
 
 test('one wave runs through the map, with the direction, height, length and speed it is given', () => {
