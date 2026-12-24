@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Terrain } from '../../engine/src/index.ts';
 import { EYE } from '../src/render/camera.ts';
-import { sails } from '../src/render/tiles/field.ts';
+import { mill, sails } from '../src/render/tiles/field.ts';
 import { tile } from '../src/render/tiles/index.ts';
 import { TILE, inTile, showing } from '../src/render/tiles/scene.ts';
 
@@ -49,4 +49,12 @@ test('the sails turn about their hub and face the viewer', () => {
   assert.equal(a.length, 8);
   assert.notDeepEqual(a[0]!.points, b[0]!.points);
   assert.equal(showing(b, [...EYE] as [number, number, number]).length, 8);
+});
+
+test('the windmill is kept out of the picture of its tile, so that it can be painted over a road behind it', () => {
+  assert.ok(showing(mill, [...EYE] as [number, number, number]).length > 10);
+  const tallest = Math.max(...mill.flatMap((f) => f.points.map((p) => p[2])));
+  assert.ok(tile('field').top < tallest);
+  // It stands on the back left of the tile, clear of the edges.
+  for (const f of mill) assert.ok(inTile(f.middle[0] / TILE, f.middle[1] / TILE, 0) && f.middle[1] < 0);
 });

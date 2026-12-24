@@ -47,14 +47,15 @@ In `packages/web/src`:
 - World units: a tile's side is 1, x right, y towards the viewer, height up. `camera.ts` turns that into pixels, and in
   stereo shifts things sideways per eye. Everything on the board goes through it, so angle and size follow from the place.
   Only what hovers while choosing a spot (`house.ts`) looks the same everywhere.
-- `renderer.ts` paints in this order: sea and beach, tiles, land, highlights, piers, number tokens, built roads, raider; that
-  picture is kept, and over it, about 30 times a second: windmill sails, boats, floating roads, buildings, spots to choose.
+- `renderer.ts` paints in this order: sea and beach, tiles, land, highlights, piers, number tokens, built roads,
+  windmills, raider; that picture is kept, and over it, about 30 times a second: windmill sails, boats, floating roads, buildings, spots to choose.
 - **Land tiles** (`render/tiles/`): one file per terrain (`forest`, `pasture`, `field`, `claypit`, `mountain`, `wasteland`),
   each returning a model of lit faces built with `scene.ts`. `flowers.ts` and `props.ts` are shared pieces. Models are in the
   drafts' units and `finish()` scales them to 0.95. Keep the middle clear for the number token (radius 0.31).
 - `land.ts` paints each tile once onto its own canvas and reuses it, because a tile has up to 3,200 faces. While
   zooming or dragging, the old pictures are stretched; they are repainted once the board rests. Anything that moves on a
-  tile has to be drawn separately, like the sails (`sails()` in `field.ts`).
+  tile has to be drawn separately, like the sails (`sails()` in `field.ts`). So does what a built road can run behind, as the
+  land is painted before the roads: the windmill itself (`mill` in `field.ts`).
 - Shapes hold no canvas code, so they are tested in plain Node.
 
 ## Working here
