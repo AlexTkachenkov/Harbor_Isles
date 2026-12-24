@@ -8,6 +8,7 @@ import { copyText } from '../clipboard.ts';
 import type { OnlineBackend, OnlineRoom, RoomEvents } from '../online/backend.ts';
 import { readSaved } from '../online/move.ts';
 import { createMover } from '../online/mover.ts';
+import { inviteLink } from '../online/invite.ts';
 import { serverBackend } from '../online/server.ts';
 import { LocalSession } from '../session/local.ts';
 import { serverAvailable } from '../session/remote.ts';
@@ -15,6 +16,7 @@ import { pageSaves } from '../session/saves.ts';
 import type { Session } from '../session/session.ts';
 import { t } from '../i18n/index.ts';
 import { setFirstColor, setSeatColors } from '../theme.ts';
+import { showTurnSign } from '../turn-sign.ts';
 import { GameUI } from '../ui.ts';
 import { createDuo } from './duo.ts';
 import { createStereoGame, type StereoGame } from './game.ts';
@@ -99,7 +101,7 @@ const mover = createMover({
     const saved = local && saves.latest();
     return saved ? { saved: JSON.stringify(saved) } : room && { room };
   },
-  link: (code) => `${location.origin}${location.pathname.replace(/stereo\/(index\.html)?$/, '')}#${code}`,
+  link: (code) => inviteLink(code, location.href),
   errorText,
   refresh: () => ui?.refresh(),
   done(moved) {
@@ -170,7 +172,7 @@ const stereoMenu = createMenu($('menu'), choices, {
   async change(profile) {
     try { await room?.change(profile); return null; } catch (e) { return errorText((e as Error).message); }
   },
-  copyLink: (code) => copyText(`${location.origin}${location.pathname}?join=${code}`),
+  copyLink: (code) => copyText(inviteLink(code, location.href)),
   leaveOnline() {
     // Leaving a running game goes back to the main menu; leaving the room before the game does too.
     menu();
@@ -186,6 +188,7 @@ const stereoMenu = createMenu($('menu'), choices, {
 function menu(note = '') {
   ui = null;
   mover.close();
+  showTurnSign(null);
   local?.stop();
   local = null;
   saves.release();
