@@ -21,7 +21,7 @@ export interface Hover {
   opacity: number;
 }
 
-export const HOVER: Hover = { size: 0.7, height: 0.2, travel: 0.054, speed: 0.14, opacity: 0.64 };
+export const HOVER: Hover = { size: 0.7, height: 0.2, travel: 0.027, speed: 0.14, opacity: 0.64 };
 
 /** How much the ground under the house is foreshortened: seen from about 27 degrees above it. */
 const SEEN = 0.5;

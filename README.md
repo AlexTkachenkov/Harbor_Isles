@@ -21,7 +21,7 @@ Asked for on 2026-12-24: each of these gets a new model in the illustrated look.
 | Asset | What is in the game now |
 |---|---|
 | Roads | Two rows of flat 3D bricks: on the ground once built, floating while you choose one |
-| Floating houses (places for a new settlement) | The settlement that would be built, smaller, see-through and with a white outline, bobbing over its shadow and a ring |
+| Floating houses (places for a new settlement) | The settlement that would be built, smaller, see-through and with a white outline, bobbing over its shadow and a ring. How far, how high and how fast is `HOVER` in `src/render/house.ts`; `travel` was halved to 0.027 on 2026-12-24 |
 | Dice (possible) | The plain dice of the page, not drawn on the board |
 
 ### Everything else
