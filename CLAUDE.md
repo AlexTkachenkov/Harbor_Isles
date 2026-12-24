@@ -78,8 +78,9 @@ npm run build       # then open packages/web/dist/index.html
 ## State on 2026-12-24
 
 Done in the illustrated look: settlements, brick roads, harbor boats, all six land tiles with room for their numbers.
-Not started: cities, raider, number tokens, dice, sea, beach, piers, cards and panels. The table in `README.md` is
-the list to keep up to date.
+Next: new models for the docks, roads, number tokens, floating houses, raider and possibly the dice. `README.md`,
+"Models to revise", is the list to keep up to date. Visual bugs are in `docs/KNOWN-BUGS.md`: check it before
+changing a model, and take a bug off it in the commit that fixes it.
 
 Known gaps: some server work (`TRUST_PROXY` and related) is not released yet, see README, "Host it";
 a Firebase host could look at other hands; only English texts; no expansions (`docs/RULES.md`, "Not yet covered").
