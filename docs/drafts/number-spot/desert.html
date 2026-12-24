@@ -1,0 +1,1105 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stereo A/B</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; padding: 14px; font: 15px/1.4 system-ui, sans-serif; background: #fff; color: #23313c; }
+  @media (prefers-color-scheme: dark) { body { background: #10171c; color: #e9eef0; } }
+  main { max-width: 900px; margin: 0 auto; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  h2 { font-size: 15px; margin: 18px 0 8px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-top: 8px; }
+  .pair { display: flex; justify-content: center; gap: 10px; direction: ltr; }
+  .pair canvas { display: block; border-radius: 10px; touch-action: manipulation; }
+</style>
+<main>
+  <h1 id="title" dir="auto"></h1>
+  <div id="note" dir="auto"></div>
+  <div class="bar">
+    <button id="play" type="button"></button>
+    <label><input type="checkbox" id="cross"> Cross-eyed view</label>
+    <label>Zoom <input type="range" id="zoom" min="1" max="4" step="0.05" value="1"></label>
+    <button id="reset" type="button">Reset view</button>
+    <label>Size <input type="range" id="size" min="140" max="420" value="380"></label>
+  </div>
+  <div id="variants"></div>
+</main>
+
+<!-- ============ KIT: the stereo pair, the camera and the shapes. Usually left as it is. ============ -->
+<script>
+'use strict';
+// The game's board camera (packages/web/src/render/camera.ts), point by point: tilted 34 degrees from straight above,
+// 17 board units away, looking at the middle of the board. Heights are TRUE heights here (no squash): the perspective
+// does the foreshortening. A spot's own angle comes from where it is: about 46 deg above the ground at the far edge,
+// 56 in the middle, 70 at the near edge, and far spots come out smaller.
+const CAM_TILT = 34 * Math.PI / 180, DISTANCE = 17, COS = Math.cos(CAM_TILT), SIN = Math.sin(CAM_TILT);
+const EYE = [0, DISTANCE * SIN, DISTANCE * COS];                 // [x, y, height] of the camera
+/** The ground point (x, y) and height h as the camera sees it, before scaling: { x, y, scale }. */
+const raw = (x, y, h = 0) => { const depth = DISTANCE - y * SIN - h * COS; return { x: x / depth, y: (y * COS - h * SIN) / depth, scale: 1 / depth }; };
+/** Degrees above the ground that the camera looks at a ground point from. */
+const elevation = (x, y) => Math.atan2(EYE[2], Math.hypot(EYE[0] - x, EYE[1] - y)) * 180 / Math.PI;
+/** Direction of length 1 from a world point to the camera (camera.towards in the game). */
+const towards = (p) => { const d = sub(EYE, p), l = Math.hypot(...d); return [d[0] / l, d[1] / l, d[2] / l]; };
+const LIGHT = [-0.6, 0.55, 0.58];     // towards the light
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const centroid = (pts) => [0, 1, 2].map((i) => pts.reduce((sum, p) => sum + p[i], 0) / pts.length);
+/** A '#rrggbb' colour made darker (by < 1) or lighter (by > 1). */
+const shade = (hex, by) => 'rgb(' + [1, 3, 5].map((i) => Math.min(255, Math.round(parseInt(hex.slice(i, i + 2), 16) * by))).join(',') + ')';
+/** Corner i (0 to 5) of a pointy-topped tile of radius 1 centred on (x, y). */
+const hexCorner = (x, y, i) => [x + Math.cos(Math.PI / 6 + i * Math.PI / 3), y + Math.sin(Math.PI / 6 + i * Math.PI / 3)];
+
+/**
+ * Build the page. Options:
+ *   variants: [{ id: 'A', name, draw(scene), tap?(x, y) }]  one stereo pair each, stacked
+ *   units:      how many ground units fit across one copy
+ *   aspect:     height of a copy as a share of its width
+ *   middle:     where ground point (0, 0) sits, as shares of width and height
+ *   background: what fills each copy first ('#fff' to hide whatever is behind)
+ *   depth:      { perUnit, floor, above }: sideways shift per unit of height as a share of the width;
+ *               height above `floor` counts only `above` as much, so tall tops do not fly off
+ */
+function stereoAB(options) {
+  const { title = 'Stereo A/B', note = '', variants, units = 5.5, aspect = 0.9, middle = [0.5, 0.54], background = '#8fc3d6' } = options;
+  const { perUnit = 0.024, floor = Infinity, above = 1 } = options.depth || {};
+  const deep = (z) => (z <= floor ? z : floor + (z - floor) * above);
+  const el = (id) => document.getElementById(id);
+  const play = el('play'), cross = el('cross'), size = el('size'), zoomEl = el('zoom');
+  // Zoom and drag are shared by every copy of every variant, so both eyes always match. pan is in shares of a copy's width.
+  let zoom = 1, panX = 0, panY = 0;
+  el('title').textContent = title;
+  el('note').textContent = note;
+  document.title = title;
+
+  const layer = document.createElement('canvas');   // see-through groups are painted here first
+  const sheet = document.createElement('canvas');   // flat UI faces are painted here first
+
+  function paint(canvas, variant, way, w, time) {
+    const h = Math.round(w * aspect), ratio = window.devicePixelRatio || 1;
+    if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) {
+      canvas.width = Math.round(w * ratio);
+      canvas.height = Math.round(h * ratio);
+      canvas.style.width = w + 'px';
+      canvas.style.height = h + 'px';
+    }
+    const main = canvas.getContext('2d');
+    main.setTransform(ratio, 0, 0, ratio, 0, 0);
+    main.fillStyle = background;
+    main.fillRect(0, 0, w, h);
+
+    const S = w / units * zoom, cx = w * (middle[0] + panX), cy = h * middle[1] + w * panY, K = w * perUnit * way;
+    const [wx, wy] = variant.at || [0, 0], c0 = raw(wx, wy, 0);      // where this tile lies on the board
+    /** Tile-local ground (x to the right, y towards the viewer) and height z, through the game camera, to canvas pixels for this eye. */
+    const P = ([x, y, z = 0]) => { const q = raw(wx + x, wy + y, z); return [cx + (q.x - c0.x) * S * DISTANCE + deep(z) * K, cy + (q.y - c0.y) * S * DISTANCE]; };
+    const world = ([x, y, z = 0]) => [wx + x, wy + y, z];
+    const path = (c, pts) => {
+      c.beginPath();
+      pts.forEach((p, i) => (i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])));
+      c.closePath();
+    };
+
+    const groups = [], faces = [];
+    let group = null;
+    const start = (alpha) => { const g = { alpha, faces: [] }; groups.push(g); return g; };
+
+    const scene = {
+      t: time, width: w, height: h,
+      /** Flat shape at any height, painted at once: use it for the ground and things lying on it. */
+      polygon(points, fill, stroke, lineWidth = 1.5) {
+        path(main, points.map(P));
+        if (fill) { main.fillStyle = fill; main.fill(); }
+        if (stroke) { main.strokeStyle = stroke; main.lineWidth = lineWidth; main.stroke(); }
+      },
+      tile(x, y, fill, edge = '#efe3bd') {
+        this.polygon([0, 1, 2, 3, 4, 5].map((i) => hexCorner(x, y, i)), fill, edge);
+      },
+      /** Soft round shadow on the ground. */
+      shadow(x, y, radius, alpha = 0.22) {
+        const [px, py] = P([x, y, 0]);
+        main.fillStyle = `rgba(0,0,0,${alpha})`;
+        main.beginPath();
+        main.ellipse(px, py, radius * S, radius * S * Math.cos(CAM_TILT), 0, 0, Math.PI * 2);
+        main.fill();
+      },
+      /** Soft long shadow on the ground, for trails and walls. */
+      streak(a, b, wide, alpha = 0.14) {
+        const p = P([a[0], a[1], 0]), q = P([b[0], b[1], 0]);
+        main.lineCap = 'round';
+        main.strokeStyle = `rgba(0,0,0,${alpha})`;
+        main.lineWidth = wide * S;
+        main.beginPath(); main.moveTo(p[0], p[1]); main.lineTo(q[0], q[1]); main.stroke();
+      },
+      /**
+       * A solid. `points` are [x, y, z]; each face is a list of point numbers going round it, or
+       * { ids, colour }. Faces turned away are dropped and the rest are lit and sorted by depth.
+       */
+      solid(points, sides, colour, { edge = 'rgba(0,0,0,.4)', inside = centroid(points) } = {}) {
+        group = group || start(1);
+        for (const side of sides) {
+          const pts = (side.ids || side).map((i) => points[i]);
+          const u = sub(pts[1], pts[0]), v = sub(pts[pts.length - 1], pts[0]);
+          let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+          const mid = centroid(pts);
+          if (dot(n, sub(mid, inside)) < 0) n = n.map((q) => -q);
+          const wm = world(mid);
+          if (dot(n, towards(wm)) <= 0) continue;                    // faces turned away from the camera, as seen from THEIR spot
+          const lit = 0.66 + 0.48 * Math.max(0, dot(n, LIGHT) / (Math.hypot(...n) || 1));
+          group.faces.push({ pts, fill: shade(side.colour || colour, lit), edge, near: -Math.hypot(...sub(EYE, wm)) });
+        }
+      },
+      /** An upright slab: a footprint of [x, y] corners, from height z0 to z1. */
+      prism(footprint, z0, z1, colour, opts) {
+        const n = footprint.length;
+        const points = [...footprint.map(([x, y]) => [x, y, z0]), ...footprint.map(([x, y]) => [x, y, z1])];
+        const sides = footprint.map((_, i) => [i, (i + 1) % n, ((i + 1) % n) + n, i + n]);
+        sides.push(footprint.map((_, i) => i + n));
+        this.solid(points, sides, colour, opts);
+      },
+      /** A gabled house standing at height z, turned a little. */
+      house(x, y, { z = 0, colour = '#d2452f', roof = '#9a3423', turn = 0.6, long = 0.19, wide = 0.14, wall = 0.19, ridge = 0.36 } = {}) {
+        const at = (u, v, up) => [x + u * Math.cos(turn) - v * Math.sin(turn), y + u * Math.sin(turn) + v * Math.cos(turn), z + up];
+        const points = [
+          at(-long, -wide, 0), at(long, -wide, 0), at(long, wide, 0), at(-long, wide, 0),
+          at(-long, -wide, wall), at(long, -wide, wall), at(long, wide, wall), at(-long, wide, wall),
+          at(-long, 0, ridge), at(long, 0, ridge),
+        ];
+        const sides = [[0, 1, 5, 4], [3, 2, 6, 7], [1, 2, 6, 9, 5], [0, 3, 7, 8, 4],
+          { ids: [4, 5, 9, 8], colour: roof }, { ids: [7, 6, 9, 8], colour: roof }];
+        this.solid(points, sides, colour, { inside: [x, y, z + wall * 0.8] });
+      },
+      /** Everything solid drawn inside `draw` is see-through as one object, with no seams. */
+      see(alpha, draw) {
+        group = start(alpha);
+        draw();
+        group = null;
+      },
+      /**
+       * A button or panel that pops out of the screen. x, y, wide, tall are shares of the copy's
+       * width. `paint(ctx, w, h)` draws it flat; `rise(u, v)` is its shape, 0 on the screen to 1
+       * fully out; `z` is how far a fully raised point stands, in the same units as heights.
+       */
+      ui(x, y, wide, tall, { paint: flat, rise, z = 0.2 }) {
+        faces.push({ x: x * w, y: y * w, w: Math.round(wide * w), h: Math.round(tall * w), flat, rise, shift: deep(z) * K });
+      },
+    };
+    variant.draw(scene);
+
+    for (const g of groups) {
+      let c = main;
+      if (g.alpha < 1) {
+        layer.width = canvas.width;
+        layer.height = canvas.height;
+        c = layer.getContext('2d');
+        c.setTransform(ratio, 0, 0, ratio, 0, 0);
+      }
+      for (const f of g.faces.sort((a, b) => a.near - b.near)) {
+        path(c, f.pts.map(P));
+        c.fillStyle = f.fill; c.fill();
+        c.strokeStyle = f.edge; c.lineWidth = 0.7; c.stroke();
+      }
+      if (c !== main) {
+        main.globalAlpha = g.alpha;
+        main.drawImage(layer, 0, 0, w, h);
+        main.globalAlpha = 1;
+      }
+    }
+    for (const face of faces) warp(main, face, ratio);
+
+    // The dot to fuse: look through the screen until the two dots become three.
+    main.fillStyle = '#23313c';
+    main.beginPath(); main.arc(w / 2, 9, 3.5, 0, Math.PI * 2); main.fill();
+  }
+
+  /** Paint a flat face, then move each point sideways by its height. Rows stay rows. */
+  function warp(main, { x, y, w, h, flat, rise, shift }, ratio) {
+    const fine = Math.max(2, ratio), pad = Math.ceil(Math.abs(shift)) + 1;
+    sheet.width = Math.round((w + pad * 2) * fine);
+    sheet.height = Math.round(h * fine);
+    const c = sheet.getContext('2d', { willReadFrequently: true });
+    c.setTransform(fine, 0, 0, fine, pad * fine, 0);
+    flat(c, w, h);
+    const W = sheet.width, H = sheet.height;
+    const from = c.getImageData(0, 0, W, H).data, out = c.createImageData(W, H), to = out.data;
+    const height = (at, v) => (at < 0 || at > w ? 0 : rise(at / w, v));
+    for (let row = 0; row < H; row++) {
+      const v = (row + 0.5) / H;
+      for (let col = 0; col < W; col++) {
+        const here = (col + 0.5) / fine - pad;
+        let at = here;                       // which flat point lands here
+        for (let i = 0; i < 30; i++) {
+          const next = here - shift * height(at, v), moved = Math.abs(next - at);
+          at = next;
+          if (moved < 0.01) break;
+        }
+        const s = (at + pad) * fine - 0.5, a = Math.floor(s), part = s - a;
+        const left = a >= 0 && a < W ? (row * W + a) * 4 : -1, right = a + 1 >= 0 && a + 1 < W ? (row * W + a + 1) * 4 : -1;
+        const la = left < 0 ? 0 : from[left + 3] * (1 - part), ra = right < 0 ? 0 : from[right + 3] * part;
+        if (!(la + ra)) continue;
+        const o = (row * W + col) * 4;
+        for (let k = 0; k < 3; k++) to[o + k] = ((la ? from[left + k] * la : 0) + (ra ? from[right + k] * ra : 0)) / (la + ra);
+        to[o + 3] = la + ra;
+      }
+    }
+    c.putImageData(out, 0, 0);
+    main.drawImage(sheet, x - pad, y, sheet.width / fine, sheet.height / fine);
+  }
+
+  let drag = null, moved = false;
+  const limit = () => { const m = 0.55 * zoom; panX = Math.max(-m, Math.min(m, panX)); panY = Math.max(-m, Math.min(m, panY)); };
+  function setZoom(z) { const k = Math.max(1, Math.min(4, z)) / zoom; zoom *= k; panX *= k; panY *= k; zoomEl.value = zoom; limit(); draw(); }
+
+  const rows = variants.map((variant) => {
+    const box = document.createElement('section');
+    const head = document.createElement('h2');
+    head.textContent = `${variant.id}. ${variant.name}` + (variant.at ? ` (${Math.round(elevation(variant.at[0], variant.at[1]))}\u00b0 above the ground in the middle of the tile)` : '');
+    head.setAttribute('dir', 'auto');
+    const pair = document.createElement('div');
+    pair.className = 'pair';
+    const eyes = [0, 1].map((i) => {
+      const canvas = document.createElement('canvas');
+      canvas.setAttribute('role', 'img');
+      canvas.setAttribute('aria-label', `${variant.id}, ${i ? 'right' : 'left'} copy`);
+      canvas.addEventListener('click', (e) => {
+        if (!variant.tap) return;
+        if (moved) return;
+        const r = canvas.getBoundingClientRect(), S = r.width / units * zoom;
+        variant.tap((e.clientX - r.left - r.width * (middle[0] + panX)) / S, (e.clientY - r.top - r.height * middle[1] - r.width * panY) / (S * COS));
+        draw();
+      });
+      // Wheel or the slider zooms; drag moves the picture.
+      canvas.style.cursor = 'grab';
+      canvas.addEventListener('wheel', (e) => { e.preventDefault(); setZoom(zoom * (e.deltaY < 0 ? 1.12 : 1 / 1.12)); }, { passive: false });
+      canvas.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY, px: panX, py: panY, w: canvas.getBoundingClientRect().width }; moved = false; canvas.setPointerCapture(e.pointerId); });
+      canvas.addEventListener('pointermove', (e) => {
+        if (!drag) return;
+        if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 3) moved = true;
+        if (moved) { panX = drag.px + (e.clientX - drag.x) / drag.w; panY = drag.py + (e.clientY - drag.y) / drag.w; limit(); draw(); }
+      });
+      const end = () => { drag = null; setTimeout(() => { moved = false; }); };
+      canvas.addEventListener('pointerup', end); canvas.addEventListener('pointercancel', end);
+      pair.append(canvas);
+      return canvas;
+    });
+    box.append(head, pair);
+    el('variants').append(box);
+    return { variant, pair, eyes };
+  });
+
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let running = !still, time = 0, last = 0;
+  const label = () => { play.textContent = running ? 'Stop motion' : 'Play motion'; };
+  function draw() {
+    for (const { variant, pair, eyes } of rows) {
+      const w = Math.floor(Math.min(Number(size.value), (pair.clientWidth - 10) / 2));
+      if (w <= 0) continue;
+      eyes.forEach((canvas, i) => paint(canvas, variant, (i ? -0.5 : 0.5) * (cross.checked ? -1 : 1), w, time));
+    }
+  }
+  function tick(now) {
+    if (running) {
+      if (last) time += Math.min(now - last, 100) / 1000;
+      draw();
+    }
+    last = now;
+    requestAnimationFrame(tick);
+  }
+  play.addEventListener('click', () => { running = !running; label(); });
+  cross.addEventListener('change', draw);
+  size.addEventListener('input', draw);
+  zoomEl.addEventListener('input', () => setZoom(Number(zoomEl.value)));
+  el('reset').addEventListener('click', () => { zoom = 1; panX = panY = 0; zoomEl.value = 1; draw(); });
+  new ResizeObserver(() => requestAnimationFrame(draw)).observe(el('variants'));
+  label();
+  draw();
+  requestAnimationFrame(tick);
+}
+</script>
+
+<!-- ============ THE COMPARISON: rewrite this part for each new A/B. ============ -->
+<script>
+'use strict';
+// Six land tiles, angular low-poly. Heights are drawn at the camera's own scale (see ZS in the kit).
+const TERRAIN = {
+  desert: '#e4d3a6', mountain: '#a7adb8', grass: '#a8d46f', woods: '#4f8a4c', clay: '#d98a5b', wheat: '#f2cf5b',
+};
+const GRID = [
+  ['desert', -1.85, -1.1], ['mountain', 0, -1.1], ['grass', 1.85, -1.1],
+  ['woods', -1.85, 1.1], ['clay', 0, 1.1], ['wheat', 1.85, 1.1],
+];
+const TOKEN = 0.38;   // the number token (radius 0.31 in the game, plus its shadow): nothing stands in this circle
+// The game paints pasture as a gradient #a8d46f (top) to #8cc05a. Lighting darkens a lit top face to 0.94, so grass hills and the slab are tinted up to read as that colour.
+const LIGHTEN = { grass: 1.12 };
+/** The colour with its saturation multiplied by k (1 = unchanged), keeping its brightness. */
+function vivid(hex, k) {
+  const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)), grey = 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
+  return '#' + c.map((v) => Math.max(0, Math.min(255, Math.round(grey + (v - grey) * k))).toString(16).padStart(2, '0')).join('');
+}
+const GRASS_TOP = '#a8d46f', GRASS_BOTTOM = '#8cc05a';       // TERRAIN_COLORS.pasture in the production build (theme.ts)
+const mix = (a, b, t) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - t) + parseInt(b.slice(i, i + 2), 16) * t).toString(16).padStart(2, '0')).join('');
+/** The colour of the ground at height `ly` in the tile (-1 back, +1 front). */
+const WOODS_TOP = '#4f8a4c', WOODS_BOTTOM = '#3c7040';       // TERRAIN_COLORS.forest in the production build (theme.ts)
+const CLAY_TOP = '#d98a5b', CLAY_BOTTOM = '#bd6f45';         // TERRAIN_COLORS.claypit in theme.ts
+const SAND_TOP = '#e4d3a6', SAND_BOTTOM = '#d0bb88';          // TERRAIN_COLORS.wasteland in theme.ts
+const groundColour = (name, ly) => { const t = Math.min(1, Math.max(0, (ly + 1) / 2)); return name === 'grass' ? mix(GRASS_TOP, GRASS_BOTTOM, t) : name === 'woods' ? mix(WOODS_TOP, WOODS_BOTTOM, t) : name === 'clay' ? mix(CLAY_TOP, CLAY_BOTTOM, t) : name === 'desert' ? mix(SAND_TOP, SAND_BOTTOM, t) : TERRAIN[name]; };
+/** A polygon cut to the band y0 <= y <= y1. */
+function clipBand(poly, y0, y1) {
+  const cut = (pts, inside, cross) => pts.flatMap((p, i) => {
+    const q = pts[(i + 1) % pts.length], a = inside(p), b = inside(q);
+    return a && b ? [q] : a ? [cross(p, q)] : b ? [cross(p, q), q] : [];
+  });
+  const at = (yy) => (p, q) => [p[0] + (q[0] - p[0]) * (yy - p[1]) / (q[1] - p[1]), yy];
+  return cut(cut(poly, (p) => p[1] >= y0, at(y0)), (p) => p[1] <= y1, at(y1));
+}
+/** A tile whose floor fades from `top` at its back to `bottom` at its front, as in the game: thin bands. */
+function gradientTile(scene, x, y, top, bottom, bands = 18) {
+  const hex = [0, 1, 2, 3, 4, 5].map((i) => hexCorner(x, y, i));
+  for (let i = 0; i < bands; i++) {
+    const band = clipBand(hex, y - 1 + 2 * i / bands, y - 1 + 2 * (i + 1) / bands);
+    if (band.length > 2) { const c = mix(top, bottom, (i + 0.5) / bands); scene.polygon(band, c, c, 1.2); }
+  }
+  scene.tile(x, y, null);                                        // the pale outline
+}
+
+const tint = (hex, by) => '#' + [1, 3, 5].map((i) => Math.min(255, Math.round(parseInt(hex.slice(i, i + 2), 16) * by)).toString(16).padStart(2, '0')).join('');
+const ring = (x, y, r, n, rot = 0) => Array.from({ length: n }, (_, i) => [x + r * Math.cos(rot + i * 2 * Math.PI / n), y + r * Math.sin(rot + i * 2 * Math.PI / n)]);
+function rng(seed) {
+  return () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+const inHex = (x, y, m) => Math.abs(x) <= 0.866 - m && Math.abs(x) * 0.5 + Math.abs(y) * 0.866 <= 0.866 - m;
+/** Fixed pseudo-random spots inside a tile, clear of the token, of each other and of `avoid` ([x, y, radius]). */
+const SPOTS = new Map();
+function scatter(seed, count, { gap = 0.2, margin = 0.1, avoid = [] } = {}, put) {
+  const key = JSON.stringify([seed, count, gap, margin, avoid, TOKEN]);
+  let spots = SPOTS.get(key);                       // the spots never change, so work them out once
+  if (!spots) {
+    const r = rng(seed), placed = [];
+    spots = [];
+    for (let tries = 0; placed.length < count && tries < count * 60; tries++) {
+      const x = (r() * 2 - 1) * 0.9, y = (r() * 2 - 1) * 0.95;
+      if (!inHex(x, y, margin) || Math.hypot(x, y) < TOKEN + margin + 0.05) continue;
+      if (placed.some((p) => Math.hypot(p[0] - x, p[1] - y) < gap)) continue;
+      if (avoid.some(([ax, ay, ar]) => Math.hypot(ax - x, ay - y) < ar + gap * 0.5)) continue;
+      placed.push([x, y]);
+      spots.push([x, y, r(), placed.length]);
+    }
+    SPOTS.set(key, spots);
+  }
+  for (const [x, y, r, k] of spots) put(x, y, r, k);
+}
+
+/** Pointed pyramid or cone. */
+function cone(scene, x, y, r, z0, h, n, colour, rot = 0) {
+  const base = ring(x, y, r, n, rot).map(([a, b]) => [a, b, z0]);
+  const sides = base.map((_, i) => [i, (i + 1) % n, n]);
+  sides.push(base.map((_, i) => i));
+  scene.solid([...base, [x, y, z0 + h]], sides, colour, { inside: [x, y, z0 + h * 0.3] });
+}
+/** Truncated cone: r0 at the bottom, r1 at the top. */
+function frustum(scene, x, y, r0, r1, z0, h, n, colour, rot = 0) {
+  const lo = ring(x, y, r0, n, rot), hi = ring(x, y, r1, n, rot);
+  const points = [...lo.map(([a, b]) => [a, b, z0]), ...hi.map(([a, b]) => [a, b, z0 + h])];
+  const sides = lo.map((_, i) => [i, (i + 1) % n, ((i + 1) % n) + n, i + n]);
+  sides.push(hi.map((_, i) => i + n));
+  scene.solid(points, sides, colour, { inside: [x, y, z0 + h / 2] });
+}
+const box = (scene, x, y, w, d, z0, z1, colour) =>
+  scene.prism([[x - w, y - d], [x + w, y - d], [x + w, y + d], [x - w, y + d]], z0, z1, colour);
+/** A box turned by `ang`, `len` along its direction, `wid` across (both are half sizes). */
+function rbox(scene, x, y, len, wid, ang, z0, z1, colour) {
+  const c = Math.cos(ang), s = Math.sin(ang);
+  scene.prism([[-len, -wid], [len, -wid], [len, wid], [-len, wid]].map(([u, v]) => [x + u * c - v * s, y + u * s + v * c]), z0, z1, colour);
+}
+const post = (scene, x, y, r, z0, h, colour) => box(scene, x, y, r, r, z0, z0 + h, colour);
+const lump = (scene, x, y, r, h, colour) => cone(scene, x, y, r, 0, h, 5, colour);
+
+// ---------- props ----------
+function pine(scene, x, y, s) {
+  post(scene, x, y, 0.035 * s, 0, 0.1 * s, '#7a5230');
+  const greens = ['#2f6a3a', '#3c7a44', '#4a8b50'];
+  for (let k = 0; k < 3; k++) cone(scene, x, y, (0.2 - 0.035 * k) * s, (0.06 + 0.12 * k) * s, 0.22 * s, 5, greens[k]);
+}
+const bush = (scene, x, y, s) => lump(scene, x, y, 0.1 * s, 0.09 * s, '#3f8a45');
+/** A bushy shrub: a cluster of overlapping leafy lumps at different heights, with sprigs poking out and berries on its skin. */
+function berryBush(scene, x, y, s, k) {
+  const greens = ['#3f8a45', '#4c9a50', '#357a3c', '#5aa85a'];
+  const lumps = [];
+  for (let i = 0; i < 5; i++) { const a = i * 1.26 + k; lumps.push([x + Math.cos(a) * 0.065 * s, y + Math.sin(a) * 0.055 * s, 0.075 * s, 0.01 * s * (i % 2), 0.085 * s]); }
+  for (let i = 0; i < 3; i++) { const a = i * 2.1 + k * 2; lumps.push([x + Math.cos(a) * 0.03 * s, y + Math.sin(a) * 0.025 * s, 0.07 * s, 0.05 * s, 0.09 * s]); }
+  lumps.push([x, y, 0.06 * s, 0.1 * s, 0.07 * s]);
+  lumps.forEach(([lx, ly, r, z, h], i) => cone(scene, lx, ly, r, z, h, 5, greens[(i + k) % 4], i));
+  for (let i = 0; i < 6; i++) {                                         // leaf sprigs sticking out
+    const a = i * 1.05 + k * 3, d = 0.085 * s;
+    cone(scene, x + Math.cos(a) * d, y + Math.sin(a) * d * 0.9, 0.022 * s, 0.03 * s, 0.05 * s, 3, greens[(i + 1) % 4], a);
+  }
+  const colour = ['#d2284a', '#8a2a9a', '#e8543a'][k % 3];
+  lumps.slice(0, 8).forEach(([lx, ly, r, z, h], i) => {                 // berries sit on the lumps' slopes
+    if ((i + k) % 3 === 0) return;
+    const a = i * 2.3 + k, d = r * 0.55;
+    post(scene, lx + Math.cos(a) * d, ly + Math.sin(a) * d, 0.011, z + h * (1 - 0.55) - 0.004, 0.02, colour);
+  });
+}
+function stump(scene, x, y) { post(scene, x, y, 0.05, 0, 0.07, '#8a5e38'); post(scene, x, y, 0.04, 0.07, 0.005, '#d8b98a'); }
+function log(scene, x, y, ang) { rbox(scene, x, y, 0.13, 0.035, ang, 0, 0.07, '#7a5230'); rbox(scene, x, y, 0.135, 0.02, ang, 0.03, 0.075, '#8a5e38'); }
+/** A cut stump with a light top; r and h are its own size. */
+function cutStump(scene, x, y, r, h) {
+  box(scene, x, y, r, r, 0, h, '#7a5230');
+  box(scene, x, y, r * 0.84, r * 0.84, h, h + 0.007, '#dcc08e');
+  box(scene, x, y, r * 0.42, r * 0.42, h + 0.007, h + 0.009, '#c4a36e');
+}
+/** A pile of cut logs lying side by side along `ang`, stacked 4, 3, 2, 1 so the end is a triangle. The cut ends face along +ang. */
+function logPile(scene, x, y, ang) {
+  const px = -Math.sin(ang), py = Math.cos(ang), dx = Math.cos(ang), dy = Math.sin(ang);
+  [4, 3, 2, 1].forEach((n, layer) => {
+    for (let i = 0; i < n; i++) {
+      const o = (i - (n - 1) / 2) * 0.064, z0 = layer * 0.055;
+      rbox(scene, x + px * o, y + py * o, 0.11, 0.03, ang, z0, z0 + 0.058, (i + layer) % 2 ? '#7a5230' : '#8a5e38');
+      rbox(scene, x + px * o + dx * 0.11, y + py * o + dy * 0.11, 0.004, 0.026, ang, z0 + 0.004, z0 + 0.054, '#dcc08e');                 // cut end
+      rbox(scene, x + px * o + dx * 0.112, y + py * o + dy * 0.112, 0.003, 0.011, ang, z0 + 0.02, z0 + 0.04, '#c4a36e');                     // its heart
+    }
+  });
+}
+function axeInStump(scene, x, y, h) {
+  box(scene, x, y, 0.008, 0.008, h, h + 0.13, '#9a6e44');
+  box(scene, x + 0.025, y, 0.03, 0.01, h + 0.09, h + 0.13, '#6d7480');
+}
+function mushroom(scene, x, y) { post(scene, x, y, 0.012, 0, 0.04, '#f2ecdc'); cone(scene, x, y, 0.03, 0.035, 0.035, 4, '#d2452f'); }
+
+function peak(scene, x, y, s) {
+  cone(scene, x, y, 0.3 * s, 0, 0.7 * s, 5, '#8d93a0');
+  cone(scene, x, y, 0.3 * 0.46 * s, 0.7 * 0.54 * s, 0.7 * 0.46 * s, 5, '#f4f6f8');
+}
+const boulder = (scene, x, y, s) => lump(scene, x, y, 0.07 * s, 0.06 * s, '#7d8390');
+
+/** A saguaro turned by `turn`: its arms stick out at angles, not along the grid. */
+function cactus(scene, x, y, s, turn) {
+  const g = '#4d9a52';
+  rbox(scene, x, y, 0.06 * s, 0.06 * s, turn + 0.3, 0, 0.36 * s, g);
+  for (const [a, z, up] of [[Math.PI + 0.55 + turn, 0.13, 0.13], [-0.45 + turn, 0.19, 0.11]]) {
+    const dx = Math.cos(a), dy = Math.sin(a);
+    rbox(scene, x + dx * 0.1 * s, y + dy * 0.1 * s, 0.08 * s, 0.032 * s, a, z * s, (z + 0.05) * s, g);
+    rbox(scene, x + dx * 0.17 * s, y + dy * 0.17 * s, 0.035 * s, 0.035 * s, turn + 0.3, z * s, (z + up) * s + 0.05 * s, g);
+  }
+}
+function deadTree(scene, x, y) {
+  post(scene, x, y, 0.03, 0, 0.26, '#8a6a48');
+  rbox(scene, x - 0.07, y, 0.09, 0.015, 0.4, 0.18, 0.205, '#8a6a48');
+  rbox(scene, x + 0.06, y, 0.08, 0.015, -0.5, 0.22, 0.245, '#8a6a48');
+}
+function bones(scene, x, y) {
+  for (let i = -2; i <= 2; i++) rbox(scene, x + i * 0.04, y, 0.002, 0.07 - Math.abs(i) * 0.01, 0, 0, 0.05, '#f1ead6');
+  rbox(scene, x, y, 0.1, 0.012, 0, 0, 0.03, '#f1ead6');
+}
+/** A small tiki tent: thatched pyramid on a dark band, a door facing the viewer, and a totem beside it. */
+function tikiTent(scene, x, y) {
+  cone(scene, x, y, 0.19, 0, 0.05, 4, '#8a3b28', Math.PI / 4);
+  cone(scene, x, y, 0.16, 0.05, 0.22, 4, '#d2b074', Math.PI / 4);
+  box(scene, x, y + 0.075, 0.035, 0.012, 0.05, 0.12, '#3a2415');
+  post(scene, x + 0.27, y + 0.02, 0.025, 0, 0.1, '#7a4a2a');
+  post(scene, x + 0.27, y + 0.02, 0.03, 0.1, 0.06, '#a8643a');
+  post(scene, x + 0.27, y + 0.02, 0.025, 0.16, 0.05, '#7a4a2a');
+  cone(scene, x + 0.27, y + 0.02, 0.035, 0.21, 0.05, 4, '#d2452f', Math.PI / 4);
+}
+
+/** The chosen sheep: woolly legs, a tall wool body and a plain skin head that dips as it grazes. Modelled facing +x, turned by `turn`. */
+const SHEEP = { wool: '#f6f6f2', knee: '#e9e9e2', skin: '#d9c5ab', leg: '#bfae97' };
+function sheep(scene, x, y, s, turn = 0.6) {
+  const c = Math.cos(turn), sn = Math.sin(turn);
+  const move = ([a, b, z = 0]) => [x + (a * c - b * sn) * s, y + (a * sn + b * c) * s, z * s];
+  const g = Object.create(scene);
+  g.solid = (pts, sides, colour, o) => scene.solid(pts.map(move), sides, colour, o && o.inside ? { ...o, inside: move(o.inside) } : o);
+  g.prism = (fp, z0, z1, colour, o) => scene.prism(fp.map(([a, b]) => move([a, b]).slice(0, 2)), z0 * s, z1 * s, colour, o);
+  const dz = 0.01 - 0.06 * (0.5 + 0.5 * Math.sin(scene.t * 1.3 + x * 4 + y * 3));          // each sheep nods in its own time
+  for (const [lx, ly] of [[-0.11, -0.055], [-0.11, 0.055], [0.11, -0.055], [0.11, 0.055]]) {
+    box(g, lx, ly, 0.022, 0.022, 0, 0.034, SHEEP.leg);
+    box(g, lx, ly, 0.027, 0.027, 0.034, 0.08, SHEEP.knee);
+  }
+  box(g, 0, 0, 0.16, 0.1, 0.08, 0.233, SHEEP.wool);
+  const half = 0.04455, wid = 0.0462, top = 0.23 + dz;
+  box(g, 0.16 + half, 0, half, wid, top - 0.099, top, SHEEP.skin);
+}
+
+/** A clump of thin blades in light, Catan-like greens. Heights differ per spot so the meadow is uneven. */
+const BLADES = ['#c4ee88', '#d2f49c', '#b8e77a', '#dff8b2'];
+function grassClump(scene, x, y, k) {
+  for (let i = 0; i < 4; i++) {
+    const a = i * 2.4 + k * 5, d = 0.025 + 0.015 * ((i + k) % 3);
+    cone(scene, x + Math.cos(a) * d, y + Math.sin(a) * d * 0.8, 0.02, 0, 0.08 + 0.07 * ((i * 7 + k * 3) % 4) / 3, 3, BLADES[(i + k) % 4], a);
+  }
+}
+/**
+ * Grass as flat sprites: each is ONE upright plane facing the viewer (a few faces in the same plane for colour). Five picked
+ * shapes: C1.3 and C2.2 (swooping blades), H2 (reeds), and the flowering tufts G1 and G2. Same height range as the 3D blades.
+ */
+const GEDGE = 'rgba(0,0,0,.12)';
+function gComb(x0, x1, peaks, dip = 0.4, tip = 0) {
+  const top = [];
+  peaks.forEach(([x, h], i) => {
+    if (i) top.push([(peaks[i - 1][0] + x) / 2, dip * Math.min(h, peaks[i - 1][1])]);
+    if (tip) top.push([x - tip, h * 0.93], [x, h], [x + tip, h * 0.93]); else top.push([x, h]);
+  });
+  return [[x0, 0], [x1, 0], ...top.reverse()];
+}
+/** A gBlade that tapers and leans: base centre at x, height h, `wide` at its foot, `lean` sideways at the tip. Only the part from t0 to t1 of its length if given. */
+function gBlade(x, h, wide, lean, bend = 0.5, t0 = 0, t1 = 1) {
+  const left = [], right = [];
+  for (let i = 0; i <= 6; i++) {
+    const t = t0 + (t1 - t0) * i / 6, cx = x + lean * (bend * t * t + (1 - bend) * t), half = wide * (1 - t) / 2 + 0.0015;
+    left.push([cx - half, h * t]); right.push([cx + half, h * t]);
+  }
+  return [...left, ...right.reverse()];
+}
+const gOval = (cx, cz, rx, rz, n = 10) => Array.from({ length: n }, (_, i) => [cx + rx * Math.cos(i * 2 * Math.PI / n), cz + rz * Math.sin(i * 2 * Math.PI / n)]);
+const gStar = (cx, cz, r0, r1, n) => Array.from({ length: n * 2 }, (_, i) => { const a = i * Math.PI / n, r = i % 2 ? r1 : r0; return [cx + r * Math.cos(a), cz + r * Math.sin(a)]; });
+const gStem = (x, top, lean = 0) => [[x - 0.007, 0.03], [x + 0.007, 0.03], [x + lean + 0.005, top], [x + lean - 0.005, top]];
+
+const GW = 0.055;                                     // half the width of a normal clump
+const PICKED = {
+  c13: { faces: [
+    { pts: gBlade(-0.02, 0.125, 0.045, -0.085, 0.8), colour: '#b8e77a' },
+    { pts: gBlade(-0.006, 0.15, 0.04, -0.012, 0.5), colour: '#c4ee88', front: 0.002 },
+    { pts: gBlade(0.007, 0.135, 0.04, 0.012, 0.5), colour: '#d2f49c', front: 0.004 },
+    { pts: gBlade(0.022, 0.11, 0.045, 0.08, 0.8), colour: '#b8e77a', front: 0.006 }] },
+  c22: { faces: [
+    { pts: gBlade(-0.012, 0.165, 0.036, -0.035, 0.9), colour: '#b8e77a' },
+    { pts: gBlade(0.012, 0.145, 0.034, 0.03, 0.9), colour: '#c4ee88', front: 0.002 }] },
+  g1: { faces: [
+    { pts: gComb(-0.9 * GW, 0.9 * GW, [[-0.55 * GW, 0.07], [0.55 * GW, 0.085], [0, 0.06]], 0.35), colour: '#c4ee88' },
+    { pts: gStem(-0.018, 0.15, -0.004), colour: '#7fbf4a', front: 0.002 },
+    { pts: gStem(0.022, 0.118, 0.004), colour: '#7fbf4a', front: 0.002 },
+    { pts: gOval(-0.022, 0.163, 0.022, 0.022), colour: '#f58fb0', front: 0.004 },
+    { pts: gOval(-0.022, 0.163, 0.009, 0.009, 6), colour: '#fff3a0', front: 0.006 },
+    { pts: gOval(0.026, 0.13, 0.017, 0.017), colour: '#fff3a0', front: 0.004 },
+    { pts: gOval(0.026, 0.13, 0.007, 0.007, 6), colour: '#f2a23a', front: 0.006 }] },
+  g2: { faces: [
+    { pts: gBlade(-0.025, 0.09, 0.045, -0.04, 0.7), colour: '#b8e77a' },
+    { pts: gBlade(0.025, 0.1, 0.045, 0.04, 0.7), colour: '#c4ee88', front: 0.001 },
+    { pts: gStem(0, 0.145, 0), colour: '#7fbf4a', front: 0.002 },
+    { pts: gStar(0, 0.165, 0.034, 0.016, 8), colour: '#ffffff', front: 0.004 },
+    { pts: gOval(0, 0.165, 0.011, 0.011, 8), colour: '#f2c230', front: 0.006 }] },
+  h2: { faces:
+    [[-0.05, 0.095, -0.03, '#b8e77a'], [-0.03, 0.14, -0.012, '#c4ee88'], [-0.01, 0.15, 0.004, '#d2f49c'], [0.012, 0.125, -0.006, '#b8e77a'], [0.032, 0.14, 0.014, '#c4ee88'], [0.052, 0.09, 0.03, '#d2f49c']]
+      .map(([x, h, lean, colour], i) => ({ pts: gBlade(x, h, 0.016, lean, 0.4), colour, front: i * 0.001 })) },
+};
+/** Which sprite stands at a spot, decided by the spot's fixed random number r. */
+function grassSprite(scene, x, y, k, r) {
+  const pickOne = r < 0.34 ? PICKED.c13 : r < 0.68 ? PICKED.c22 : r < 0.88 ? PICKED.h2 : r < 0.94 ? PICKED.g1 : PICKED.g2;
+  const size = (0.82 + 0.3 * ((r * 37) % 1)) * 0.7, tone = 0.96 + 0.1 * ((r * 91) % 1);
+  for (const { pts, colour, front = 0 } of pickOne.faces) {
+    scene.solid(pts.map(([u, z]) => [x + u * size, y + front, z * size]), [pts.map((_, i) => i)], vivid(tint(colour, tone), 1.3), { edge: GEDGE, inside: [x, y - 0.05, 0.05] });
+  }
+}
+function flower(scene, x, y, k) {
+  post(scene, x, y, 0.008, 0, 0.08, '#4f8a3c');
+  cone(scene, x, y, 0.035, 0.075, 0.04, 4, ['#f58fb0', '#fff3a0', '#ffffff', '#ef6a5a'][k % 4]);
+}
+function fence(scene, x, y, ang) {
+  for (const u of [-0.16, 0, 0.16]) post(scene, x + u * Math.cos(ang), y + u * Math.sin(ang), 0.015, 0, 0.12, '#9a6e44');
+  rbox(scene, x, y, 0.18, 0.008, ang, 0.05, 0.065, '#b88458');
+  rbox(scene, x, y, 0.18, 0.008, ang, 0.09, 0.105, '#b88458');
+}
+
+/** A real pyramid of bricks: 3 x 3, then 2 x 2, then 1, seen from every side. */
+function brickPile(scene, x, y, s) {
+  [3, 2, 1].forEach((n, layer) => {
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+      box(scene, x + (i - (n - 1) / 2) * 0.16 * s, y + (j - (n - 1) / 2) * 0.1 * s, 0.073 * s, 0.045 * s, layer * 0.055 * s, (layer + 1) * 0.055 * s, (i + j + layer) % 2 ? '#c8603a' : '#d56e46');
+    }
+  });
+}
+function dryingRow(scene, x, y) { for (let i = 0; i < 4; i++) rbox(scene, x + i * 0.11, y, 0.04, 0.025, 0, 0, 0.04, i % 2 ? '#d98a5b' : '#c8744a'); }
+/** A mine mouth in the hillside, turned to face along the rails (`face` is the direction it opens towards). */
+function mineMouth(scene, x, y, face) {
+  const side = face + Math.PI / 2, c = Math.cos(side), s = Math.sin(side);
+  const at = (u, v) => [x + c * u + Math.cos(face) * v, y + s * u + Math.sin(face) * v];
+  rbox(scene, ...at(0, -0.01), 0.08, 0.03, side, 0, 0.1, '#241610');
+  for (const u of [-0.1, 0.1]) rbox(scene, ...at(u, 0.01), 0.02, 0.02, side, 0, 0.13, '#7a5230');
+  rbox(scene, ...at(0, 0.01), 0.13, 0.02, side, 0.11, 0.145, '#7a5230');
+  rbox(scene, ...at(0.12, 0.04), 0.012, 0.012, side, 0.09, 0.115, '#ffd36a');
+}
+function barrel(scene, x, y) { frustum(scene, x, y, 0.06, 0.06, 0, 0.1, 6, '#8a5e38'); box(scene, x, y, 0.062, 0.062, 0.04, 0.05, '#4b4b4b'); }
+function wheelbarrow(scene, x, y) {
+  box(scene, x, y, 0.07, 0.045, 0.04, 0.09, '#9a6e44');
+  box(scene, x - 0.04, y, 0.03, 0.04, 0.09, 0.115, '#d56e46');
+  box(scene, x + 0.09, y, 0.012, 0.012, 0, 0.06, '#333333');
+  rbox(scene, x - 0.1, y, 0.06, 0.008, 0.2, 0.06, 0.07, '#7a5230');
+}
+function windlass(scene, x, y) {
+  post(scene, x - 0.1, y, 0.015, 0, 0.18, '#7a5230'); post(scene, x + 0.1, y, 0.015, 0, 0.18, '#7a5230');
+  box(scene, x, y, 0.11, 0.012, 0.18, 0.205, '#7a5230');
+  post(scene, x, y, 0.012, 0.1, 0.08, '#4b4b4b');
+  post(scene, x, y, 0.03, 0.05, 0.05, '#8a5e38');
+}
+function scarecrow(scene, x, y) {
+  post(scene, x, y, 0.016, 0, 0.36, '#7a5230');
+  box(scene, x, y, 0.13, 0.014, 0.24, 0.265, '#7a5230');
+  box(scene, x, y, 0.045, 0.03, 0.18, 0.27, '#c0392b');
+  post(scene, x, y, 0.04, 0.36, 0.06, '#e9c9a0');
+  cone(scene, x, y, 0.08, 0.41, 0.07, 4, '#3d2b1f');
+}
+function haystack(scene, x, y, s) {
+  box(scene, x, y, 0.2 * s, 0.2 * s, 0, 0.12 * s, '#c9a032');
+  cone(scene, x, y, 0.28 * s, 0.12 * s, 0.22 * s, 4, '#d9b43e', Math.PI / 4);
+}
+function bale(scene, x, y, ang) { rbox(scene, x, y, 0.1, 0.06, ang, 0, 0.09, '#d9b43e'); rbox(scene, x, y, 0.102, 0.062, ang, 0.04, 0.05, '#8a6a30'); }
+function stalk(scene, x, y, h) {
+  const sway = 0.01 * Math.sin(scene.t * 2 + x * 3 + y * 2);
+  post(scene, x, y, 0.022, 0, h, '#b8922a');
+  cone(scene, x + sway, y, 0.045, h, 0.1, 4, '#e3b93f', Math.PI / 4);
+}
+
+// ---------- ground relief ----------
+/** hills: { x, y, r0 (foot), r1 (flat top), h, z0 }. ground(x, y) is the height there. */
+function relief(hills) {
+  return {
+    hills,
+    ground(x, y) {
+      let top = 0;
+      for (const k of hills) {
+        const d = Math.hypot(x - k.x, y - k.y);
+        if (d < k.r0) top = Math.max(top, (k.z0 || 0) + k.h * Math.min(1, (k.r0 - d) / (k.r0 - k.r1)));
+      }
+      return top;
+    },
+  };
+}
+
+// The clay mine: a terraced hill, rails running out of it, the pit, and the piles on the far side.
+const MINE = { hill: [-0.52, -0.12], face: 1.35 };
+MINE.door = [MINE.hill[0] + 0.3 * Math.cos(MINE.face), MINE.hill[1] + 0.3 * Math.sin(MINE.face)];
+MINE.end = [MINE.door[0] + 0.45 * Math.cos(MINE.face), MINE.door[1] + 0.45 * Math.sin(MINE.face)];
+
+const LAND = {
+  desert: relief([{ x: -0.42, y: 0.4, r0: 0.42, r1: 0.1, h: 0.14 }, { x: 0.45, y: -0.35, r0: 0.38, r1: 0.1, h: 0.1 }]),
+  mountain: relief([{ x: -0.1, y: -0.45, r0: 0.4, r1: 0.2, h: 0.08 }, { x: 0.5, y: 0.35, r0: 0.3, r1: 0.12, h: 0.06 }]),
+  grass: relief([{ x: -0.45, y: -0.3, r0: 0.4, r1: 0.15, h: 0.04 }, { x: 0.45, y: 0.4, r0: 0.35, r1: 0.12, h: 0.08 }, { x: 0.05, y: 0.62, r0: 0.25, r1: 0.1, h: 0.06 }]),
+  woods: relief([{ x: -0.35, y: -0.4, r0: 0.35, r1: 0.12, h: 0.07 }]),
+  clay: relief([{ x: MINE.hill[0], y: MINE.hill[1], r0: 0.32, r1: 0.26, h: 0.08 }, { x: MINE.hill[0], y: MINE.hill[1], r0: 0.25, r1: 0.19, h: 0.08, z0: 0.08 }, { x: MINE.hill[0], y: MINE.hill[1], r0: 0.18, r1: 0.1, h: 0.08, z0: 0.16 }]),
+  wheat: relief([]),
+};
+
+const PROPS = {
+  desert(scene, on) {                                   // emptier on purpose: a few things, lots of sand
+    on(-0.45, -0.3, () => cactus(scene, -0.45, -0.3, 1.1, 0.5));
+    on(0.52, 0.22, () => cactus(scene, 0.52, 0.22, 0.6, -0.4));
+    on(0.02, -0.56, () => tikiTent(scene, 0.02, -0.56));
+    on(0.4, -0.2, () => deadTree(scene, 0.4, -0.2));
+    on(-0.1, 0.64, () => bones(scene, -0.1, 0.64));
+    on(0.6, -0.5, () => boulder(scene, 0.6, -0.5, 1.2));
+    on(-0.62, 0.05, () => boulder(scene, -0.62, 0.05, 0.7));
+  },
+  mountain(scene, on) {
+    const peaks = [[-0.42, -0.4, 1.3], [0.4, -0.42, 1.1], [-0.58, 0.2, 0.9], [0.58, 0.02, 1.0], [-0.12, -0.7, 0.8], [-0.15, 0.62, 0.7], [0.35, 0.58, 0.6]];
+    for (const [x, y, s] of peaks) on(x, y, () => peak(scene, x, y, s));
+    scatter(11, 14, { gap: 0.13, margin: 0.08, avoid: peaks.map(([x, y, s]) => [x, y, 0.28 * s]) }, (x, y, r) => on(x, y, () => boulder(scene, x, y, 0.6 + r)));
+  },
+  grass(scene, on, opts = {}) {
+    const k = opts.sheepScale || 1;
+    const flock = [[-0.45, -0.32, 0.8 * k, 0.6], [0.4, 0.4, 0.85 * k, -0.5], [0.5, -0.4, 0.75 * k, 2.5], [-0.5, 0.4, 0.8 * k, 1.4]];
+    for (const [x, y, s, turn] of flock) on(x, y, () => sheep(scene, x, y, s, turn));
+    on(0.05, -0.68, () => fence(scene, 0.05, -0.68, 0));
+    on(0.3, -0.62, () => fence(scene, 0.3, -0.62, 0.2));
+    const P = [0.02, 0.06];                                              // the pond, in the middle
+    scene.polygon(ring(P[0], P[1], 0.15, 16), '#b79b6a');                // muddy bank
+    scene.polygon(ring(P[0], P[1], 0.11, 16), '#4fa9d2');                // water
+    scene.polygon(ring(P[0] - 0.02, P[1] - 0.015, 0.06, 14), '#80cbe8');  // shallows
+    const around = (a, d) => [P[0] + d * Math.cos(a), P[1] + d * Math.sin(a) * 0.85];
+    [0.6, 1.9, 3.3, 4.4, 5.5].forEach((a, i) => { const [x, y] = around(a, 0.18); on(x, y, () => boulder(scene, x, y, 0.55 + 0.25 * (i % 3))); });
+    [0.1, 1.2, 2.6, 3.9, 5.0].forEach((a, i) => { const [x, y] = around(a, 0.14); on(x, y, () => grassSprite(scene, x, y, i, 0.7 + 0.02 * i)); });   // reeds
+    [[2.2, 0.24, 0.91], [4.9, 0.23, 0.97]].forEach(([a, d, r], i) => { const [x, y] = around(a, d); on(x, y, () => grassSprite(scene, x, y, i, r)); });   // flowering tufts
+    on(-0.3, 0.1, () => sheep(scene, -0.3, 0.1, 0.7 * k, 0.2));        // one drinking at the pond
+    const keep = [...flock.map(([x, y, sz]) => [x, y, 0.2 * sz]), [0.05, -0.68, 0.18], [0.3, -0.62, 0.18], [P[0], P[1], 0.15], [-0.3, 0.1, 0.2]];
+    scatter(5, 640, { gap: 0.043, margin: 0.04, avoid: keep }, (x, y, r, k) => on(x, y, () => grassSprite(scene, x, y, k, r)));
+    scatter(9, 3, { gap: 0.2, margin: 0.1, avoid: keep }, (x, y) => on(x, y, () => bush(scene, x, y, 1.2)));
+  },
+  woods(scene, on, opts = {}) {
+    const C = [0.46, 0.34];                                             // the logged clearing
+    const taken = [[C[0], C[1], 0.34]];
+    if (opts.big) {
+      const mid = CLEARING.reduce((a, p) => [a[0] + p[0] / CLEARING.length, a[1] + p[1] / CLEARING.length], [0, 0]);
+      flat(scene, CLEARING, 0.002, '#b08a5c');
+      flat(scene, CLEARING.map(([x, y]) => [mid[0] + (x - mid[0]) * 0.68, mid[1] + (y - mid[1]) * 0.68]), 0.004, '#a37d50');
+    } else if (opts.earth) {                                               // bare earth, in its own groups so the tile slab can't cover it
+      flat(scene, ring(C[0], C[1], 0.3, 14), 0.002, '#b08a5c');
+      flat(scene, ring(C[0] - 0.04, C[1] + 0.02, 0.2, 12), 0.004, '#a37d50');
+    }
+    for (const [dx, dy, r, h] of [[-0.12, -0.1, 0.06, 0.07], [0.1, -0.14, 0.05, 0.06], [0.2, 0.0, 0.07, 0.09], [-0.05, 0.08, 0.045, 0.05], [0.02, 0.2, 0.06, 0.07], [0.18, 0.17, 0.04, 0.05], [-0.22, -0.02, 0.05, 0.06]]) {
+      on(C[0] + dx, C[1] + dy, () => cutStump(scene, C[0] + dx, C[1] + dy, r, h));
+    }
+    on(C[0] + 0.02, C[1] + 0.2, () => (opts.big ? stuckAxe : axeInStump)(scene, C[0] + 0.02, C[1] + 0.2, 0.07));
+    for (const [dx, dy] of [[-0.05, -0.02], [0.08, 0.06], [-0.14, 0.05], [0.12, -0.08], [0.0, 0.12], [-0.08, -0.16], [0.22, -0.1]]) {
+      on(C[0] + dx, C[1] + dy, () => box(scene, C[0] + dx, C[1] + dy, 0.012, 0.008, 0, 0.006, '#e6cfa0'));                  // wood chips
+    }
+    if (opts.pile) { taken.push([opts.pile.x, opts.pile.y, 0.2]); on(opts.pile.x, opts.pile.y, () => logPile(scene, opts.pile.x, opts.pile.y, opts.pile.ang)); }
+    scatter(22, 7, { gap: 0.2, margin: 0.1, avoid: taken }, (x, y, r, k) => { taken.push([x, y, 0.08]); if (!(opts.big && cleared(x, y))) on(x, y, () => berryBush(scene, x, y, 1.2 + 0.4 * r, k)); });
+    scatter(21, 30, { gap: 0.18, margin: 0.09, avoid: taken }, (x, y, r) => { taken.push([x, y, 0.05]); on(x, y, () => (opts.big && cleared(x, y) ? cutStump(scene, x, y, 0.045, 0.055) : pine(scene, x, y, 0.6 + 0.35 * r))); });
+    scatter(23, 5, { gap: 0.16, margin: 0.1, avoid: taken }, (x, y, r) => { taken.push([x, y, 0.04]); on(x, y, () => cutStump(scene, x, y, 0.04 + 0.025 * r, 0.05 + 0.04 * r)); });   // lone stumps among the trees
+    scatter(24, 1, { gap: 0.3, margin: 0.14, avoid: taken }, (x, y, r) => { taken.push([x, y, 0.13]); on(x, y, () => log(scene, x, y, r * 3)); });
+    scatter(25, 6, { gap: 0.12, margin: 0.08, avoid: taken }, (x, y) => (opts.big && cleared(x, y)) || on(x, y, () => mushroom(scene, x, y)));
+    scatter(26, 10, { gap: 0.12, margin: 0.06, avoid: taken }, (x, y, r, k) => (opts.big && cleared(x, y)) || on(x, y, () => grassClump(scene, x, y, k)));
+  },
+  clay(scene, on) {
+    for (const [r, c] of [[0.34, '#c4764b'], [0.27, '#6b3a22'], [0.2, '#3f2214']]) scene.polygon(ring(0.4, -0.38, r, 18), c);   // the clay pit
+    on(...MINE.door, () => mineMouth(scene, MINE.door[0], MINE.door[1], MINE.face));
+    // Rails run out of the mine and stop well short of everything else.
+    const [A, B] = [MINE.door, MINE.end], ang = MINE.face, len = Math.hypot(B[0] - A[0], B[1] - A[1]);
+    for (const o of [-0.035, 0.035]) rbox(scene, (A[0] + B[0]) / 2 - o * Math.sin(ang), (A[1] + B[1]) / 2 + o * Math.cos(ang), len / 2, 0.008, ang, 0.012, 0.03, '#3d3d3d');
+    for (let i = 0; i <= 6; i++) { const u = i / 6; rbox(scene, A[0] + (B[0] - A[0]) * u, A[1] + (B[1] - A[1]) * u, 0.01, 0.06, ang, 0, 0.015, '#6b4a2e'); }
+    windlass(scene, 0.4, -0.6);
+    brickPile(scene, 0.5, 0.42, 1);
+    brickPile(scene, 0.22, 0.64, 0.8);
+    dryingRow(scene, 0.3, 0.14);
+    wheelbarrow(scene, -0.1, -0.64);
+    barrel(scene, 0.1, -0.62); barrel(scene, 0.18, -0.7);
+    scatter(31, 14, { gap: 0.12, margin: 0.07, avoid: [[MINE.hill[0], MINE.hill[1], 0.34], [0.4, -0.38, 0.34], [-0.4, 0.38, 0.32], [0.5, 0.42, 0.3], [0.22, 0.64, 0.25], [0.45, 0.14, 0.2], [-0.1, -0.64, 0.15], [0.14, -0.66, 0.18]] },
+      (x, y, r) => on(x, y, () => lump(scene, x, y, 0.04 + 0.04 * r, 0.04 + 0.04 * r, r > 0.5 ? '#c8744a' : '#b8603a')));
+  },
+  wheat(scene, on) {
+    // Ploughed rows, alternating soil and crop, with a few gaps; the token gap stays open.
+    const rows = Array.from({ length: 11 }, (_, i) => -0.72 + i * 0.144);
+    rows.forEach((y, i) => {
+      const half = Math.min(0.8, 1.732 * (1 - Math.abs(y) - 0.04) - 0.05);
+      if (half > 0.1 && i % 2 === 0) scene.polygon([[-half, y - 0.05], [half, y - 0.05], [half, y + 0.05], [-half, y + 0.05]], '#caa13a');
+    });
+    scene.polygon(ring(0, 0, TOKEN, 24), '#f6efd6', '#d9cfa8');
+    const keep = [[0.5, -0.32, 0.16], [-0.5, 0.5, 0.24], [0.55, 0.5, 0.22]];
+    const r = rng(77);
+    rows.forEach((y, i) => {
+      if (i % 2) return;
+      for (let x = -0.8; x <= 0.8; x += 0.075) {
+        const px = x + (r() - 0.5) * 0.03, py = y + (r() - 0.5) * 0.03, h = 0.14 + 0.09 * r(), skip = r();
+        if (skip < 0.12 || !inHex(px, py, 0.07) || Math.hypot(px, py) < TOKEN + 0.07) continue;
+        if (keep.some(([kx, ky, kr]) => Math.hypot(kx - px, ky - py) < kr)) continue;
+        on(px, py, () => stalk(scene, px, py, h));
+      }
+    });
+    on(0.5, -0.32, () => scarecrow(scene, 0.5, -0.32));
+    on(-0.5, 0.5, () => haystack(scene, -0.5, 0.5, 1));
+    on(0.55, 0.5, () => haystack(scene, 0.55, 0.5, 0.7));
+    bale(scene, -0.15, 0.7, 0.2);
+    scatter(45, 6, { gap: 0.25, margin: 0.1, avoid: keep }, (x, y, rr, k) => on(x, y, () => flower(scene, x, y, 3)));
+  },
+};
+
+
+// ---------- clay tile options ----------
+/** Ground marks. They go in their own group, after the slab (the slab would paint over scene.polygon). Draw them before any prop. */
+function flat(scene, pts, z, colour) {
+  const c = pts.reduce((a, p) => [a[0] + p[0] / pts.length, a[1] + p[1] / pts.length], [0, 0]);
+  scene.see(1, () => scene.solid(pts.map(([x, y]) => [x, y, z]), [pts.map((_, i) => i)], colour, { inside: [c[0], c[1], -1], edge: 'rgba(0,0,0,.15)' }));
+}
+/** A stepped clay mound, the clay tile's answer to the pine. */
+function mound(scene, x, y, s, rot = 0) {
+  const tones = ['#9e4a2b', '#b25a35', '#c76c42'];
+  for (let k = 0; k < 3; k++) frustum(scene, x, y, (0.15 - 0.038 * k) * s, (0.115 - 0.038 * k) * s, 0.085 * k * s, 0.085 * s, 6, tones[k], rot);
+}
+/** Cut clay blocks stacked 4, 3, 2, 1, like the log pile. */
+function blockPile(scene, x, y, s) {
+  [4, 3, 2, 1].forEach((n, layer) => {
+    for (let i = 0; i < n; i++) box(scene, x + (i - (n - 1) / 2) * 0.095 * s, y, 0.044 * s, 0.07 * s, layer * 0.06 * s, (layer + 1) * 0.06 * s, (i + layer) % 2 ? '#a9472a' : '#c25a36');
+  });
+}
+function lumps(scene, on, seed, n, avoid) {
+  scatter(seed, n, { gap: 0.09, margin: 0.06, avoid }, (x, y, r) => on(x, y, () => lump(scene, x, y, 0.028 + 0.03 * r, 0.03 + 0.035 * r, r > 0.5 ? '#a85030' : '#d8865a')));
+}
+function mounds(scene, on, seed, n, avoid) {
+  const taken = [...avoid];
+  scatter(seed, n, { gap: 0.2, margin: 0.11, avoid: taken }, (x, y, r, k) => { taken.push([x, y, 0.09]); on(x, y, () => mound(scene, x, y, 0.75 + 0.45 * r, k)); });
+  return taken;
+}
+function track(scene, on, A, B) {
+  const ang = Math.atan2(B[1] - A[1], B[0] - A[0]), len = Math.hypot(B[0] - A[0], B[1] - A[1]);
+  for (let i = 0; i <= 6; i++) { const u = i / 6, x = A[0] + (B[0] - A[0]) * u, y = A[1] + (B[1] - A[1]) * u; rbox(scene, x, y, 0.012, 0.065, ang, 0, 0.014, '#5d3f28'); }
+  for (const o of [-0.038, 0.038]) rbox(scene, (A[0] + B[0]) / 2 - o * Math.sin(ang), (A[1] + B[1]) / 2 + o * Math.cos(ang), len / 2, 0.009, ang, 0.014, 0.03, '#3d3d3d');
+}
+function cart(scene, x, y, ang) {
+  rbox(scene, x, y, 0.075, 0.055, ang, 0.05, 0.14, '#6d5138');
+  rbox(scene, x, y, 0.08, 0.06, ang, 0.125, 0.145, '#4b4b4b');
+  for (const [u, v, r] of [[-0.03, 0, 0.04], [0.03, 0.01, 0.035], [0, -0.01, 0.045]]) cone(scene, x + u, y + v, r, 0.145, 0.05, 5, '#d8754a');
+}
+
+const CLAY = {
+  // A: a hill country of stepped mounds, with a mine in a clearing
+  mine(scene, on) {
+    const C = [0.3, 0.3];
+    flat(scene, ring(C[0], C[1], 0.36, 14), 0.002, '#9c5a3a');
+    mounds(scene, on, 41, 30, [[C[0], C[1], 0.36], [0.22, -0.08, 0.3], [-0.12, 0.56, 0.24], [0.4, 0.6, 0.16]]);
+    on(0.22, -0.1, () => {                                      // the big hill the mine goes into
+      for (const [r0, r1, z, h, c] of [[0.3, 0.26, 0, 0.14, '#9e4a2b'], [0.23, 0.18, 0.14, 0.11, '#b25a35'], [0.15, 0.08, 0.25, 0.09, '#c76c42']]) frustum(scene, 0.22, -0.1, r0, r1, z, h, 8, c, Math.PI / 8);
+    });
+    on(0.25, 0.2, () => { box(scene, 0.25, 0.19, 0.085, 0.03, 0, 0.17, '#241610'); for (const u of [-0.11, 0.11]) box(scene, 0.25 + u, 0.2, 0.025, 0.035, 0, 0.19, '#7a5230'); box(scene, 0.25, 0.2, 0.15, 0.04, 0.19, 0.24, '#8a5e38'); });
+    track(scene, on, [0.25, 0.27], [0.37, 0.66]);
+    on(0.33, 0.52, () => cart(scene, 0.33, 0.52, 1.27));
+    on(-0.12, 0.56, () => blockPile(scene, -0.12, 0.56, 1.1));
+    lumps(scene, on, 42, 20, [[0.22, -0.1, 0.32], [0.31, 0.45, 0.2], [-0.12, 0.56, 0.22]]);
+  },
+  // B: a stepped quarry wall across the back, work yard and a wet pit in front
+  quarry(scene, on) {
+    const benches = [
+      [[-0.866, -0.5], [0, -1], [0.866, -0.5], [0.866, -0.12], [0.45, 0.02], [0.05, -0.12], [-0.4, 0.04], [-0.866, -0.08]],
+      [[-0.866, -0.5], [0, -1], [0.866, -0.5], [0.6, -0.34], [0.2, -0.38], [-0.2, -0.26], [-0.62, -0.32]],
+      [[-0.6, -0.65], [0, -1], [0.6, -0.65], [0.3, -0.6], [-0.1, -0.56], [-0.35, -0.6]],
+    ];
+    flat(scene, ring(-0.36, 0.4, 0.29, 14), 0.002, '#a9603c');
+    flat(scene, ring(-0.36, 0.4, 0.22, 12), 0.004, '#6b3a22');
+    flat(scene, ring(-0.35, 0.41, 0.14, 12), 0.006, '#4f8fa6');          // rain water at the bottom
+    benches.forEach((f, i) => scene.see(1, () => scene.prism(f, i * 0.15, (i + 1) * 0.15, ['#a14c2d', '#b65d37', '#cb7045'][i])));
+    const ladder = (x, y, z0) => { for (const u of [-0.045, 0.045]) box(scene, x + u, y, 0.01, 0.01, z0, z0 + 0.2, '#7a5230'); for (let k = 1; k < 5; k++) box(scene, x, y, 0.045, 0.006, z0 + k * 0.038, z0 + k * 0.038 + 0.012, '#b88458'); };
+    ladder(0.22, -0.06, 0);
+    ladder(-0.22, -0.23, 0.15);
+    mound(scene, -0.3, -0.72, 0.9); mound(scene, 0.34, -0.7, 0.8, 1);
+    for (const [x, y, z, k] of [[0, -0.76, 0.45, 0], [-0.6, -0.42, 0.3, 1], [0.58, -0.45, 0.3, 2], [0.62, -0.18, 0.15, 3], [-0.56, -0.14, 0.15, 4]]) {
+      cutBlocks(scene, x, y, z, k);
+    }
+    windlass(scene, -0.36, 0.12);
+    on(0.34, 0.42, () => blockPile(scene, 0.34, 0.42, 1.2));
+    on(0.02, 0.68, () => blockPile(scene, 0.02, 0.68, 0.85));
+    on(0.04, 0.24, () => wheelbarrow(scene, 0.04, 0.24));
+    on(0.6, 0.14, () => mound(scene, 0.6, 0.14, 1, 2));
+    on(-0.62, 0.12, () => mound(scene, -0.62, 0.12, 0.8, 1));
+    on(0.6, 0.42, () => mound(scene, 0.6, 0.42, 0.7));
+    on(-0.14, 0.7, () => barrel(scene, -0.24, 0.72));
+    lumps(scene, on, 43, 16, [[-0.36, 0.4, 0.32], [0.34, 0.42, 0.24], [0.02, 0.68, 0.18], [0, -0.55, 0.6]]);
+  },
+  // C: a brickworks: a smoking kiln, drying rows, finished bricks, mounds around the rim
+  kiln(scene, on) {
+    const K = [0.02, -0.14];
+    flat(scene, ring(0.02, 0.18, 0.5, 16), 0.002, '#c98a62');            // the swept yard
+    mounds(scene, on, 44, 24, [[K[0], K[1], 0.42], [-0.28, 0.42, 0.34], [0.34, 0.42, 0.3], [0.05, 0.3, 0.3], [-0.1, 0.7, 0.22]]);
+    on(K[0], K[1], () => {
+      frustum(scene, K[0], K[1], 0.27, 0.26, 0, 0.16, 10, '#a8432a');
+      frustum(scene, K[0], K[1], 0.29, 0.29, 0.16, 0.035, 10, '#6e2c1c');
+      frustum(scene, K[0], K[1], 0.26, 0.19, 0.195, 0.1, 10, '#b94f30');
+      frustum(scene, K[0], K[1], 0.19, 0.08, 0.295, 0.08, 10, '#c75c38');
+      box(scene, K[0], K[1], 0.065, 0.065, 0.37, 0.56, '#8a3a26');
+      box(scene, K[0], K[1], 0.08, 0.08, 0.56, 0.6, '#5a2418');
+    });
+    on(K[0], K[1] + 0.3, () => { box(scene, K[0], K[1] + 0.275, 0.085, 0.015, 0, 0.14, '#2a120c'); box(scene, K[0], K[1] + 0.295, 0.05, 0.008, 0.005, 0.07, '#ff9d2e'); });
+    for (const y of [0.32, 0.43, 0.54]) for (let i = 0; i < 4; i++) { const x = -0.45 + i * 0.11; on(x, y, () => box(scene, x, y, 0.038, 0.026, 0, 0.045, i % 2 ? '#d98a5b' : '#c4643e')); }
+    on(0.34, 0.36, () => blockPile(scene, 0.34, 0.36, 1.05));
+    on(0.2, 0.62, () => blockPile(scene, 0.2, 0.62, 0.8));
+    on(0.52, 0.14, () => wheelbarrow(scene, 0.5, 0.14));
+    on(-0.1, 0.7, () => { for (const [dx, z] of [[0, 0], [0.075, 0], [0.037, 0.06]]) rbox(scene, -0.14 + dx, 0.7, 0.032, 0.09, 0, z, z + 0.058, '#7a5230'); });   // firewood
+    lumps(scene, on, 45, 14, [[K[0], K[1], 0.34], [-0.28, 0.43, 0.3], [0.34, 0.4, 0.26], [0.2, 0.62, 0.16]]);
+    scene.see(0.6, () => {
+      for (let i = 0; i < 4; i++) {
+        const u = (scene.t * 0.18 + i / 4) % 1;
+        cone(scene, K[0] + 0.14 * u, K[1], 0.04 + 0.05 * u, 0.62 + 0.34 * u, 0.07 + 0.03 * u, 6, '#efeae2', i);
+      }
+    });
+  },
+};
+function cutBlocks(scene, x, y, z, k) {
+  box(scene, x - 0.05, y, 0.045, 0.04, z, z + 0.065, '#cf7448');
+  box(scene, x + 0.05, y + 0.01, 0.045, 0.04, z, z + 0.065, k % 2 ? '#a9472a' : '#d8855a');
+  box(scene, x, y, 0.045, 0.04, z + 0.065, z + 0.125, '#bd5c38');
+}
+
+
+/** The bigger clearing: an uneven patch that runs out to the right edge and the front right edge of the tile. */
+const CLEARING = [[0.1, 0.2], [0.24, 0.06], [0.44, 0.04], [0.56, -0.08], [0.74, -0.06], [0.866, -0.14], [0.866, 0.5],
+  [0.3, 0.827], [0.2, 0.68], [0.22, 0.52], [0.08, 0.4]];
+const cleared = (x, y) => CLEARING.reduce((inside, [ax, ay], i) => {
+  const [bx, by] = CLEARING[(i + 1) % CLEARING.length];
+  return (ay > y) !== (by > y) && x < ax + (y - ay) / (by - ay) * (bx - ax) ? !inside : inside;
+}, false);
+/** An axe whose blade is sunk into the top of a stump (height h) at x, y; the handle leans out to the left. */
+function stuckAxe(scene, x, y, h) {
+  const k = 0.55;                                                     // size of the axe
+  const d = [-0.6, 0.8], e = [-0.8, -0.6];                        // [x, z]: along the handle, and down the head
+  const eye = [x + 0.09 * k, h + 0.07 * k];
+  const slab = (quad, half, colour) => {                              // a shape in the x-z plane, given some thickness
+    const pts = [...quad.map(([u, z]) => [u, y - half * k, z]), ...quad.map(([u, z]) => [u, y + half * k, z])];
+    scene.solid(pts, [[0, 1, 2, 3], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]], colour);
+  };
+  const at = (a, b) => [eye[0] + (d[0] * a + e[0] * b) * k, eye[1] + (d[1] * a + e[1] * b) * k];
+  box(scene, x, y, 0.05 * k, 0.006 * k, h + 0.007, h + 0.011, '#4a2f1a');      // the cut in the wood
+  slab([at(0.026, -0.028), at(-0.026, -0.028), [x + 0.036 * k, h + 0.008], [x - 0.03 * k, h + 0.008]], 0.016, '#8b93a1');
+  slab([at(-0.028, -0.012), at(0.23, -0.012), at(0.23, 0.012), at(-0.028, 0.012)], 0.012, '#c08a52');
+}
+
+
+// ---------- desert tile options ----------
+/** A sand dune: a short crest with a long front slope and a steeper back. */
+function dune(scene, x, y, s, ang = 0) {
+  const c = Math.cos(ang), sn = Math.sin(ang);
+  const p = (u, v, z) => [x + (u * c - v * sn) * s, y + (u * sn + v * c) * s, z * s];
+  scene.solid([p(-0.25, 0, 0), p(0, 0.15, 0), p(0.25, 0, 0), p(0, -0.1, 0), p(-0.09, -0.02, 0.12), p(0.09, -0.02, 0.12)],
+    [[0, 1, 4], [1, 2, 5], [1, 5, 4], [0, 4, 3], [4, 5, 3], [5, 2, 3]], '#e6bf72', { inside: p(0, 0, 0.03), edge: 'rgba(120,80,20,.45)' });
+}
+function palm(scene, x, y, s, lean) {
+  const dx = Math.cos(lean), dy = Math.sin(lean);
+  for (let i = 0; i < 4; i++) frustum(scene, x + dx * 0.012 * i * i * s / 2, y + dy * 0.012 * i * i * s / 2, 0.036 * s, 0.028 * s, i * 0.1 * s, 0.1 * s, 5, i % 2 ? '#8a5e38' : '#9c6e42');
+  const tx = x + dx * 0.06 * s, ty = y + dy * 0.06 * s, top = 0.41 * s;
+  for (let i = 0; i < 6; i++) {
+    const a = i * Math.PI / 3 + lean, ux = Math.cos(a), uy = Math.sin(a), mx = tx + ux * 0.11 * s, my = ty + uy * 0.11 * s;
+    const tip = [tx + ux * 0.23 * s, ty + uy * 0.23 * s, top - 0.07 * s];
+    for (const side of [-1, 1]) scene.solid([[tx, ty, top], [mx - uy * 0.055 * s * side, my + ux * 0.055 * s * side, top + 0.015 * s], tip, [mx, my, top + 0.045 * s]],
+      [[0, 1, 2, 3]], side < 0 ? '#3f8f45' : '#55a84f', { inside: [mx, my, -1] });
+  }
+  for (const a of [0.5, 2.6, 4.7]) box(scene, tx + Math.cos(a) * 0.025 * s, ty + Math.sin(a) * 0.025 * s, 0.018 * s, 0.018 * s, top - 0.05 * s, top - 0.01 * s, '#6b3f1f');
+}
+function camel(scene, x, y, s, face) {                              // face: +1 looks right, -1 left
+  const b = (u, w, d, z0, z1, c = '#b9772f') => box(scene, x + u * s * face, y, w * s, d * s, z0 * s, z1 * s, c);
+  for (const u of [-0.085, 0.085]) for (const v of [-0.028, 0.028]) box(scene, x + u * s * face, y + v * s, 0.012 * s, 0.012 * s, 0, 0.16 * s, '#8a5a24');
+  b(0, 0.11, 0.042, 0.16, 0.235);
+  frustum(scene, x - 0.01 * s * face, y, 0.05 * s, 0.022 * s, 0.235 * s, 0.055 * s, 6, '#cf9246');
+  b(0.125, 0.026, 0.022, 0.2, 0.25);
+  b(0.155, 0.018, 0.02, 0.23, 0.37);
+  b(0.19, 0.05, 0.027, 0.35, 0.4, '#cf9246');
+  b(-0.122, 0.01, 0.01, 0.14, 0.22, '#8a5a24');
+}
+function mesa(scene, x, y, s, rot = 0) {
+  [[0.2, 0.18, 0, 0.12, '#b9713f'], [0.175, 0.165, 0.12, 0.05, '#e0a866'], [0.16, 0.13, 0.17, 0.13, '#c47c46'], [0.14, 0.12, 0.3, 0.04, '#e8b877']]
+    .forEach(([r0, r1, z, h, c]) => frustum(scene, x, y, r0 * s, r1 * s, z * s, h * s, 7, c, rot));
+}
+function column(scene, x, y, tall) {
+  box(scene, x, y, 0.062, 0.062, 0, 0.035, '#cbbf9f');
+  frustum(scene, x, y, 0.045, 0.04, 0.035, tall, 8, '#e9e0c6');
+  if (tall > 0.25) box(scene, x, y, 0.06, 0.06, 0.035 + tall, 0.075 + tall, '#d8cdac');
+}
+/** A round saguaro with two arms turned by `turn`. */
+function saguaro(scene, x, y, s, turn) {
+  const post6 = (px, py, r, z0, h) => {
+    frustum(scene, px, py, r * s, r * 0.92 * s, z0 * s, h * s, 7, '#4d9a52', turn);
+    cone(scene, px, py, r * 0.92 * s, (z0 + h) * s, r * 0.9 * s, 7, '#63b060', turn);
+  };
+  post6(x, y, 0.048, 0, 0.34);
+  for (const [a, z, up] of [[turn * 0.3, 0.12, 0.13], [Math.PI + turn * 0.3, 0.18, 0.09]]) {
+    const dx = Math.cos(a), dy = Math.sin(a);
+    rbox(scene, x + dx * 0.068 * s, y + dy * 0.068 * s, 0.028 * s, 0.022 * s, a, z * s, (z + 0.045) * s, '#458c4a');
+    post6(x + dx * 0.12 * s, y + dy * 0.12 * s, 0.028, z, up);
+  }
+}
+const tuft = (scene, x, y, r) => { for (let i = 0; i < 3; i++) cone(scene, x + Math.cos(i * 2.1) * 0.025, y + Math.sin(i * 2.1) * 0.02, 0.016, 0, 0.05 + 0.04 * r, 3, '#a89a48', i); };
+/** Fill the free sand with one kind of thing; returns the spots taken so far. */
+function fill(on, seed, n, gap, margin, taken, put) {
+  scatter(seed, n, { gap, margin, avoid: taken }, (x, y, r, k) => { taken.push([x, y, gap * 0.45]); on(x, y, () => put(x, y, r, k)); });
+  return taken;
+}
+
+function temple(scene, on) {
+  // The paved court of the temple IS the number spot: an octagon of old flagstones with the token lying on it (a stand-in for the game's token).
+  flat(scene, ring(0, 0, 0.5, 8, Math.PI / 8), 0.002, '#c9b184');
+  flat(scene, ring(0, 0, 0.44, 8, Math.PI / 8), 0.004, '#d9c79c');
+  flat(scene, ring(0.04, 0.05, 0.31, 24), 0.006, '#9c8660');
+  flat(scene, ring(0, 0, 0.31, 24), 0.008, '#fbf3dc');
+  for (let i = 0; i < 5; i++) flat(scene, [[-0.12 + i * 0.06 - 0.016, 0.1], [-0.12 + i * 0.06 + 0.016, 0.1], [-0.12 + i * 0.06 + 0.016, 0.13], [-0.12 + i * 0.06 - 0.016, 0.13]], 0.01, '#b7283a');
+  // The gate at the back: two tall columns with the lintel still across them. The rest of the columns stand round the court, none in it.
+  for (const x of [-0.24, 0.24]) on(x, -0.6, () => column(scene, x, -0.6, 0.34));
+  on(0, -0.6, () => box(scene, 0, -0.6, 0.3, 0.045, 0.415, 0.47, '#d8cdac'));
+  for (const [x, y, t] of [[-0.66, 0.04, 0.3], [0.68, -0.02, 0.2], [-0.5, 0.5, 0.14], [0.52, 0.44, 0.32], [0.3, -0.5, 0.12]]) on(x, y, () => column(scene, x, y, t));
+  on(0.04, 0.66, () => { for (let i = 0; i < 3; i++) rbox(scene, -0.1 + i * 0.12, 0.64 + i * 0.03, 0.05, 0.042, 0.4, 0, 0.08, i % 2 ? '#d8cdac' : '#e9e0c6'); });   // fallen blocks
+}
+/** Dunes, a few cacti and small stones around the temple. */
+function scraps(scene, on, seed, avoid) {
+  for (const [x, y, sz, a] of [[-0.4, 0.6, 0.8, 0.3], [0.72, -0.28, 0.7, -0.4], [0.3, 0.68, 0.75, 0], [0.55, 0.1, 0.6, 0.5]]) on(x, y, () => dune(scene, x, y, sz, a));
+  const taken = [...avoid, [0, 0, 0.52], [-0.4, 0.6, 0.2], [0.72, -0.28, 0.16], [0.3, 0.68, 0.18], [0.55, 0.1, 0.14]];
+  fill(on, seed, 4, 0.3, 0.12, taken, (x, y, r, k) => saguaro(scene, x, y, 0.55 + 0.35 * r, k * 2));
+  fill(on, seed + 10, 7, 0.14, 0.07, taken, (x, y, r) => boulder(scene, x, y, 0.3 + r * 0.25));
+}
+const DESERT = {
+  // A: rolling dunes, a small oasis, a tiki tent and two camels
+  oasis(scene, on) {
+    const O = [0.3, 0.36], T = [-0.2, 0.2];
+    flat(scene, ring(O[0], O[1], 0.15, 12), 0.002, '#9cb257');
+    flat(scene, ring(O[0], O[1], 0.095, 10), 0.004, '#4aa3b8');
+    for (const [dx, dy, sz, lean] of [[-0.11, -0.09, 0.56, 3.8], [0.09, -0.11, 0.48, 5.4], [0.15, 0.03, 0.4, 0.2]]) on(O[0] + dx, O[1] + dy, () => palm(scene, O[0] + dx, O[1] + dy, sz, lean));
+    on(T[0], T[1], () => tikiTent(scene, T[0], T[1]));
+    on(-0.14, 0.58, () => camel(scene, -0.14, 0.58, 0.72, 1));
+    on(0.16, 0.66, () => camel(scene, 0.16, 0.66, 0.6, 1));
+    const taken = [[O[0], O[1], 0.24], [T[0] + 0.1, T[1], 0.34], [-0.14, 0.58, 0.18], [0.16, 0.66, 0.16]];
+    fill(on, 51, 20, 0.27, 0.2, taken, (x, y, r, k) => dune(scene, x, y, 0.65 + 0.3 * r, (k % 3 - 1) * 0.35));
+    fill(on, 52, 10, 0.11, 0.07, taken, (x, y, r) => boulder(scene, x, y, 0.3 + r * 0.25));
+  },
+  // B: a thick stand of cacti with a camp in a clearing
+  cacti(scene, on) {
+    const C = [0.3, 0.34];
+    flat(scene, ring(C[0], C[1], 0.36, 14), 0.002, '#c9a56c');
+    on(C[0] - 0.04, C[1], () => tikiTent(scene, C[0] - 0.04, C[1]));
+    on(C[0] + 0.04, C[1] + 0.24, () => bones(scene, C[0] + 0.04, C[1] + 0.24));
+    on(-0.12, 0.6, () => deadTree(scene, -0.12, 0.6));
+    const taken = [[C[0], C[1], 0.4], [-0.12, 0.6, 0.14]];
+    fill(on, 61, 5, 0.42, 0.14, taken, (x, y, r, k) => saguaro(scene, x, y, 0.7 + 0.5 * r, k * 1.7));
+    fill(on, 62, 10, 0.14, 0.08, taken, (x, y, r) => boulder(scene, x, y, 0.32 + r * 0.25));
+  },
+  // C: the temple ruins, with the red mounds bunched into the back left corner
+  ruins(scene, on) {
+    // An empty desert: a few red mesas in the back left, a handful of cacti, low dunes and stones. The middle is plain sand for the number token.
+    for (const [x, y, sz, rot] of [[-0.62, -0.3, 0.68, 0.3], [-0.5, -0.55, 0.55, 1], [-0.76, -0.04, 0.4, 0]]) on(x, y, () => mesa(scene, x, y, sz, rot));
+    flat(scene, ring(0, 0, TOKEN + 0.08, 24), 0.002, '#d6c392');                  // lightly swept sand under the token
+    flat(scene, ring(0.04, 0.05, 0.31, 24), 0.004, '#a58f5f');
+    flat(scene, ring(0, 0, 0.31, 24), 0.006, '#fbf3dc');                          // a stand-in for the game's token
+    for (let i = 0; i < 5; i++) flat(scene, [[-0.12 + i * 0.06 - 0.016, 0.1], [-0.12 + i * 0.06 + 0.016, 0.1], [-0.12 + i * 0.06 + 0.016, 0.13], [-0.12 + i * 0.06 - 0.016, 0.13]], 0.008, '#b7283a');
+    scraps(scene, on, 73, [[-0.55, -0.4, 0.4]]);
+  },
+
+
+  // D: a sandstone step pyramid and two obelisks instead of the mounds
+  pyramid(scene, on) {
+    const P = [-0.14, -0.46];
+    on(P[0], P[1], () => {
+      [0.27, 0.21, 0.15, 0.09].forEach((h, i) => rbox(scene, P[0], P[1], h, h, 0.35, i * 0.085, (i + 1) * 0.085, i % 2 ? '#d9a55c' : '#cc9450'));
+      cone(scene, P[0], P[1], 0.075, 0.34, 0.09, 4, '#e8c24a', Math.PI / 4 + 0.35);
+    });
+    on(-0.23, -0.18, () => rbox(scene, -0.23, -0.21, 0.055, 0.012, 0.35, 0, 0.085, '#4a2f1a'));
+    for (const [x, y] of [[0.32, -0.34], [0.5, -0.2]]) on(x, y, () => { frustum(scene, x, y, 0.045, 0.03, 0, 0.34, 4, '#d8cdac', Math.PI / 4); cone(scene, x, y, 0.03, 0.34, 0.06, 4, '#e8c24a', Math.PI / 4); });
+    temple(scene, on);
+    scraps(scene, on, 74, [[P[0], P[1], 0.38], [0.32, -0.34, 0.12], [0.5, -0.2, 0.12]]);
+  },
+};
+
+const board = (GRID, opts = {}) => (scene) => {
+  for (const [name, x, y] of GRID) {
+    if (name === 'grass') gradientTile(scene, x, y, GRASS_TOP, GRASS_BOTTOM); else if (name === 'woods') gradientTile(scene, x, y, WOODS_TOP, WOODS_BOTTOM); else if (name === 'clay') gradientTile(scene, x, y, CLAY_TOP, CLAY_BOTTOM); else if (name === 'desert') gradientTile(scene, x, y, SAND_TOP, SAND_BOTTOM); else scene.tile(x, y, TERRAIN[name]);
+  }
+  /** A copy of the scene whose solids are drawn relative to a tile's middle and lifted by `lift()`. */
+  const local = (x, y, lift) => {
+    const sub = Object.create(scene);
+    sub.solid = (pts, sides, colour, o) => scene.solid(pts.map(([a, b, c]) => [a + x, b + y, c + lift()]), sides, colour, o && o.inside ? { ...o, inside: [o.inside[0] + x, o.inside[1] + y, o.inside[2] + lift()] } : o);
+    sub.prism = (fp, z0, z1, colour, o) => scene.prism(fp.map(([a, b]) => [a + x, b + y]), z0 + lift(), z1 + lift(), colour, o);
+    sub.polygon = (pts, fill, stroke) => scene.polygon(pts.map(([a, b]) => [a + x, b + y]), fill, stroke);
+    return sub;
+  };
+  // Layer 1: every tile's thickness and hills. It is its own group, so it is painted before any prop;
+  // otherwise a hill's or slab's top face (sorted by its middle) covers props standing behind that middle.
+  scene.see(1, () => {
+    for (const [name, x, y] of GRID) {
+      let lift = 0;
+      const sub = local(x, y, () => lift);
+      scene.prism([0, 1, 2, 3, 4, 5].map((i) => hexCorner(x, y, i)), -0.14, 0, (name === 'grass' ? vivid(tint(groundColour(name, 0.9), 1.04), 1.25) : tint(groundColour(name, 0.3), name === 'desert' ? 1.06 : name === 'woods' || name === 'clay' ? 0.85 : 0.7)), { edge: 'rgba(0,0,0,.18)' });
+      for (const k of (name === 'clay' || name === 'desert' ? [] : LAND[name].hills)) {
+        lift = k.z0 || 0;
+        frustum(sub, k.x, k.y, k.r0, k.r1, 0, k.h, 6, (name === 'grass' ? vivid(tint(groundColour(name, k.y), 1.05 + 0.04 * (k.z0 ? 1 : 0)), 1.25) : tint(groundColour(name, k.y), 0.9 + 0.1 * (k.z0 ? 1 : 0))));
+      }
+    }
+  });
+  // Layer 2: the props, standing on the ground height of their spot.
+  for (const [name, x, y] of GRID) {
+    let lift = 0;
+    const sub = local(x, y, () => lift);
+    (name === 'clay' ? CLAY[opts.kind] : name === 'desert' ? DESERT[opts.kind] : PROPS[name])(sub, (px, py, draw) => { lift = name === 'clay' || name === 'desert' ? 0 : LAND[name].ground(px, py); draw(); lift = 0; }, opts);
+  }
+};
+
+const FAR = [0, -4.1], MIDDLE = [0, 0], NEAR = [0, 4.38];   // board spots: y where the camera looks down at 46, 56 and 70 degrees
+const clay = (kind) => board([['clay', 0, 0]], { kind });
+const desert = board([['desert', 0, 0]], { kind: 'ruins' });
+// The centres of the back, middle and front rows of tiles (rows are 1.5 apart; the board has five).
+const BACK_ROW = [0, -3], FRONT_ROW = [0, 3];
+stereoAB({
+  title: 'Number spot: empty desert',
+  units: 2.45,
+  aspect: 1.1,
+  middle: [0.5, 0.53],
+  depth: { floor: 0.45, above: 0.4 },
+  note: 'A quiet desert with the middle left for the number token: plain sand with the stand-in token on it (the game lays the real one on top), a few red mesas bunched in the back left, four cacti, low dunes and a few stones. No buildings and no water.',
+  variants: [
+    { id: 'A', name: 'Back row of tiles', at: BACK_ROW, draw: desert },
+    { id: 'B', name: 'Middle row', at: MIDDLE, draw: desert },
+    { id: 'C', name: 'Front row of tiles', at: FRONT_ROW, draw: desert },
+  ],
+});
+</script>
+</html>
