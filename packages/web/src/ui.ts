@@ -1,6 +1,6 @@
 /** Panels, buttons and dialogs. Reads the session's view and legal actions; holds no rules of its own. */
 import {
-  MAX_COUNTERS, RESOURCES, canPlay, cardCount, counters, handCount, publicPoints, sameTerms, total, totalPoints, tradeRatio,
+  MAX_COUNTERS, RESOURCES, canPlay, cardCount, counters, handCount, sameTerms, total, totalPoints, tradeRatio,
   type Action, type Card, type GameState, type Resource, type Resources, type TradeTerms,
 } from '../../engine/src/index.ts';
 import { runEffects, type Stage } from './effects.ts';
@@ -10,6 +10,7 @@ import { progress } from './session/saves.ts';
 import type { Session } from './session/session.ts';
 import { createStage } from './stage.ts';
 import { resourceIcon } from './render/icons.ts';
+import { pointsShown } from './points.ts';
 import { PLAYER_COLORS, RESOURCE_COLORS } from './theme.ts';
 import { appearance, setAppearance, type Appearance } from './appearance.ts';
 import { cursor, setCursor, type Cursor } from './cursor.ts';
@@ -260,7 +261,7 @@ export class GameUI {
       <div class="chip ${i === s.turn.player ? 'active' : ''}" data-player="${i}" style="--c:${PLAYER_COLORS[i]}">
         <div class="chip-name">${esc(this.session.names[i]!)}</div>
         <div class="chip-stats">
-          <b>${t('points', { n: this.session.controls(i) && i === this.session.seat() && !this.covered(s) ? totalPoints(s, i) : publicPoints(s, i) })}</b>
+          <b>${t('points', { n: pointsShown(this.session, s, i, this.hideHands, this.covered(s)) })}</b>
           <span title="${t('hand', { n: handCount(s, i) })}">✋${handCount(s, i)}</span>
           <span>🂠${cardCount(s, i)}</span>
           ${s.players[i]!.guardsPlayed ? `<span>⚔${s.players[i]!.guardsPlayed}</span>` : ''}
