@@ -613,10 +613,10 @@ function flower(scene, x, y, k) {
   post(scene, x, y, 0.008, 0, 0.08, '#4f8a3c');
   cone(scene, x, y, 0.035, 0.075, 0.04, 4, ['#f58fb0', '#fff3a0', '#ffffff', '#ef6a5a'][k % 4]);
 }
-function fence(scene, x, y, ang) {
-  for (const u of [-0.16, 0, 0.16]) post(scene, x + u * Math.cos(ang), y + u * Math.sin(ang), 0.015, 0, 0.12, '#9a6e44');
-  rbox(scene, x, y, 0.18, 0.008, ang, 0.05, 0.065, '#b88458');
-  rbox(scene, x, y, 0.18, 0.008, ang, 0.09, 0.105, '#b88458');
+function fence(scene, x, y, ang, len = 1) {
+  for (const u of [-0.16 * len, 0, 0.16 * len]) post(scene, x + u * Math.cos(ang), y + u * Math.sin(ang), 0.015, 0, 0.12, '#9a6e44');
+  rbox(scene, x, y, 0.18 * len, 0.008, ang, 0.05, 0.065, '#b88458');
+  rbox(scene, x, y, 0.18 * len, 0.008, ang, 0.09, 0.105, '#b88458');
 }
 
 /** A real pyramid of bricks: 3 x 3, then 2 x 2, then 1, seen from every side. */
@@ -717,8 +717,8 @@ const PROPS = {
     const k = opts.sheepScale || 1;
     const flock = [[-0.45, -0.32, 0.8 * k, 0.6], [0.4, 0.4, 0.85 * k, -0.5], [0.5, -0.4, 0.75 * k, 2.5], [-0.5, 0.4, 0.8 * k, 1.4]];
     for (const [x, y, s, turn] of flock) on(x, y, () => sheep(scene, x, y, s, turn));
-    on(0.05, -0.68, () => fence(scene, 0.05, -0.68, 0));
-    on(0.3, -0.62, () => fence(scene, 0.3, -0.62, 0.2));
+    on(0.05, -0.68, () => fence(scene, 0.05, -0.68, 0, 0.7));
+    on(0.3, -0.62, () => fence(scene, 0.3, -0.62, 0.2, 0.7));
     const P = [0.02, 0.06];                                              // the pond, in the middle
     scene.polygon(ring(P[0], P[1], 0.15, 16), '#b79b6a');                // muddy bank
     scene.polygon(ring(P[0], P[1], 0.11, 16), '#4fa9d2');                // water
@@ -915,9 +915,9 @@ stereoAB({
   depth: { floor: 0.45, above: 0.4 },
   note: 'The same flowers and mix, rebuilt with far fewer polygons to match the chunky scenery: a petal or leaf is a single flat tilted face, stems are three-sided posts, cups, bells and centres have four or five sides, and there are fewer petals (4 on the blossoms and buttercups, 8 on the dandelion, down from 5 and 14). Still 30% smaller than the last grassland page. Common: dandelions (9) and dandelion clocks (8), together about half of the flowers. Now and then: tulips (3), lavender (2), bluebells (4), pink clover (10), buttercups (11), forget-me-nots (12) and the pink and yellow blossoms (13). The sunflower, poppy, cornflower, marigold and white daisy are out. About 90 flowers in all, spread by a fixed random pattern. A, B and C show the tile on the game camera at the far edge (46 degrees), the middle (56) and the near edge (70) of the board, on one scale. Zoom to see the flowers.',
   variants: [
-    { id: 'A', name: 'Far edge of the board', at: FAR, draw: board([['grass', 0, 0]], { sheepScale: 0.8 }) },
-    { id: 'B', name: 'Middle of the board', at: MIDDLE, draw: board([['grass', 0, 0]], { sheepScale: 0.8 }) },
-    { id: 'C', name: 'Near edge of the board', at: NEAR, draw: board([['grass', 0, 0]], { sheepScale: 0.8 }) },
+    { id: 'A', name: 'Far edge of the board', at: FAR, draw: board([['grass', 0, 0]], { sheepScale: 0.4 }) },
+    { id: 'B', name: 'Middle of the board', at: MIDDLE, draw: board([['grass', 0, 0]], { sheepScale: 0.4 }) },
+    { id: 'C', name: 'Near edge of the board', at: NEAR, draw: board([['grass', 0, 0]], { sheepScale: 0.4 }) },
   ],
 });
 </script>

@@ -34,3 +34,17 @@ page (slider, wheel, drag, reset, optional starting `zoom`) and `scene.label`.
   back left corner, a few cacti, dunes and small stones. Back, middle and front rows of tiles (48, 56 and 65 degrees).
 - `desert-options.html`: kept for later, at the middle row: A dunes with a small oasis and a tiki tent, B a few cacti
   and a camp, C the picked one, D ruins with a step pyramid.
+
+## Wheat
+
+- `wheat.html`: wheat, the windmill farm (B in the options), picked 2026-12-24: dense blocks of standing wheat, a mill with
+  turning sails on a trodden yard, a barn, a silo, bales, a fence along the road, a hay wagon and a small scarecrow.
+  Far, middle and near edge of the board (46, 56 and 70 degrees).
+- `wheat-options.html`: all three wheat ideas, kept for later: A the harvest (cut field, stooks, hay wagon), B the
+  windmill farm, C the rolling field with a farmhouse. Shown at the middle of the board.
+
+## Size adjustments (2026-12-24, after comparing the whole board)
+
+- Clay: every quarry level is half as tall (0.075 instead of 0.15), with the cut-block stacks and ladders scaled to match.
+- Grassland: sheep are half their size (`sheepScale` 0.4) and the fences are 30% shorter.
+- Wheat: the scarecrow is 30% of its size.
