@@ -118,7 +118,24 @@ If Caddy itself runs in Docker, put both on one network and use `reverse_proxy h
 
 A seat's token travels in a request header, never in the address, so it stays out of access logs.
 
-The `TRUST_PROXY` setting mentioned in `compose.yaml` belongs to server work that is not released yet; it has no effect for now.
+**Behind a proxy, set `TRUST_PROXY=1`** (in `compose.yaml` under `environment:`, or in the shell for `npm start`). The
+server then takes each visitor's address from the end of the proxy's `X-Forwarded-For` header, when the connection
+comes from a private address. Without the setting that header is ignored, since anyone can write it, and everybody
+behind the proxy counts as one visitor sharing the limits below (the log says so once). Set it only when the proxy is
+the sole way in: with Caddy on the same machine publish the port as `"127.0.0.1:8787:8787"`; with Caddy in Docker
+remove `ports:`.
+
+Limits per visitor, kept in memory (`packages/server/src/http.ts`; IPv6 visitors count by their /64 network):
+
+| What | At once | Then |
+|---|---|---|
+| Requests to the game's API | 40 | 10 a second |
+| New games | 5 | one every 20 seconds |
+| Joining, or naming a game without a seat in it (guessing codes) | 12 | one every 5 seconds |
+
+Beyond that the server answers 429 with `Retry-After`; the page shows a message or tries again by itself, and nobody
+loses their seat. Devices behind one home address share these limits. Three whole games of 4 bots took 315 to 424
+requests each, about 4 a turn and at most 19. A request that takes more than 15 seconds to arrive is cut.
 
 One visitor (by network address) can keep 5 games at most; a sixth replaces their oldest unused one, or is
 refused if all are in use. A lobby nobody starts is dropped after an hour. The game has no password.

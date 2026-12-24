@@ -63,11 +63,25 @@ test('one visitor keeps at most five games', () => {
   stop.forEach((s) => s());
 });
 
-test('the forwarded address counts only when it comes from a proxy', () => {
-  assert.equal(visitorOf('::ffff:172.18.0.1', '198.51.100.4'), '198.51.100.4');
-  assert.equal(visitorOf('127.0.0.1', '1.1.1.1, 198.51.100.4'), '198.51.100.4');
-  assert.equal(visitorOf('203.0.113.9', '198.51.100.4'), '203.0.113.9');
-  assert.equal(visitorOf('192.168.1.20', undefined), '192.168.1.20');
+test('the forwarded address counts only behind a trusted proxy', () => {
+  assert.equal(visitorOf('::ffff:172.18.0.1', '198.51.100.4', true), '198.51.100.4');
+  assert.equal(visitorOf('127.0.0.1', '1.1.1.1, 198.51.100.4', true), '198.51.100.4', 'only what the proxy added');
+  assert.equal(visitorOf('::1', '::ffff:198.51.100.4', true), '198.51.100.4');
+  assert.equal(visitorOf('203.0.113.9', '198.51.100.4', true), '203.0.113.9', 'not from outside');
+  assert.equal(visitorOf('172.18.0.1', 'nonsense', true), '172.18.0.1');
+  assert.equal(visitorOf('172.18.0.1', undefined, true), '172.18.0.1');
+  // Without TRUST_PROXY nobody can choose their address, neighbours on a private network included.
+  assert.equal(visitorOf('192.168.1.20', '198.51.100.4', false), '192.168.1.20');
+  assert.equal(visitorOf('::ffff:c0a8:114', '198.51.100.4', false), '192.168.1.20');
+});
+
+test('addresses from one IPv6 network count as one visitor', () => {
+  const one = visitorOf('2001:db8:1:2::1', undefined, false);
+  assert.equal(one, '2001:db8:1:2::/64');
+  assert.equal(visitorOf('2001:0DB8:1:2:ffff:abcd:1:9', undefined, false), one);
+  assert.equal(visitorOf('10.0.0.2', '2001:db8:1:2::77', true), one);
+  assert.notEqual(visitorOf('2001:db8:1:3::1', undefined, false), one);
+  assert.equal(visitorOf('fe80::1%eth0', undefined, false), 'fe80:0:0:0::/64');
 });
 
 test('a seat holds three live streams: one more closes its oldest', () => {

@@ -22,7 +22,8 @@ export async function serverAvailable(): Promise<boolean> {
 /**
  * Follows a room's live updates (server-sent events read through fetch, because EventSource cannot
  * send the token in a header and the token must not be in the URL). A dropped connection is
- * retried; a refusal from the server (the room or seat no longer exists) ends it.
+ * retried, and so is "too many requests" (429), after the wait the server asks for. Any other refusal
+ * (the room or seat no longer exists) ends it.
  */
 export function watch(ticket: Ticket, onSnapshot: (s: Snapshot) => void, onGone: () => void): () => void {
   const abort = new AbortController();
@@ -35,6 +36,11 @@ export function watch(ticket: Ticket, onSnapshot: (s: Snapshot) => void, onGone:
         const res = await fetch(`/api/rooms/${ticket.code}/events`, {
           headers: { authorization: `Bearer ${ticket.token}` }, signal: abort.signal,
         });
+        if (res.status === 429) {
+          void res.body?.cancel();
+          await pause(Math.min(Number(res.headers.get('retry-after')) || 1, 30) * 1000);
+          continue;
+        }
         if (!res.ok || !res.body) {
           // Wait a moment: a page that is reloading also fails, and must keep its seat.
           gone = setTimeout(onGone, 1000);
