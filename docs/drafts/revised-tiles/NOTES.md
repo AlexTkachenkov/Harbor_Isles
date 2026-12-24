@@ -31,7 +31,7 @@ page (slider, wheel, drag, reset, optional starting `zoom`) and `scene.label`.
 
 ## Desert
 
-- `desert.html`: desert, picked "for now" 2026-12-24 (C of the options): temple ruins, the red mounds bunched in the
+- `desert.html`: desert, in the game since 2026-12-24 (C of the options): temple ruins, the red mounds bunched in the
   back left corner, a few cacti, dunes and small stones. Back, middle and front rows of tiles (48, 56 and 65 degrees).
 - `desert-options.html`: kept for later, at the middle row: A dunes with a small oasis and a tiki tent, B a few cacti
   and a camp, C the picked one, D ruins with a step pyramid.
