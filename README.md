@@ -125,6 +125,13 @@ refused if all are in use. A lobby nobody starts is dropped after an hour. The g
 
 Without Docker: `npm ci && npm run build && npm start`.
 
+Games are kept in one file, `rooms.json` (in the `harbor-data` volume, or `data/` without Docker; `DATA_FILE` changes
+the place). It holds the seat tokens, so only its owner can read it. Changes are saved together, at most every 2 seconds, and
+once more when the server is stopped normally (`docker compose up`, `stop`, Ctrl+C); a power cut or `kill -9` loses at most the
+last 2 seconds. If saving fails (disk full...), play goes on, the log says so once, and it is tried again every 30 seconds. If the file cannot
+be read at start, it is kept as `rooms.json.unreadable-<time>` and the server starts with no games: look at the log, and delete
+that copy when you no longer need it.
+
 ## Settings
 
 The regular page and the stereo page have the same menu, buttons and wording (only the layout differs), and the
