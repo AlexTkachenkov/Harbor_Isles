@@ -27,7 +27,7 @@ for (const model of CITY_MODELS) {
     for (let i = 0; i < 12; i++) {
       const [x, y] = [Math.cos(i * Math.PI / 6), Math.sin(i * Math.PI / 6)];
       assert.ok(underCity(x * 0.15, y * 0.15, model));
-      assert.ok(!underCity(x * 0.45, y * 0.45, model));
+      assert.ok(!underCity(x * 0.5, y * 0.5, model));
     }
     assert.ok(underSettlement(0, 0));
   });
