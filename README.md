@@ -139,6 +139,20 @@ same Settings screen, in the main menu and in the game's menu. Each choice is ke
 | Appearance | Auto (follows the device), Light, Dark: the page, its controls, the stereo ground and the board's sea |
 | Mouse pointer | Dot, Your mouse. On the stereo page the pointer is drawn once per eye: a white dot, or an arrow. On the regular page "Your mouse" is the normal cursor (the default) and "Dot" hides it and draws the dot. Each page keeps its own choice |
 
+## Zooming the board
+
+Both pages zoom the board up to eight times, the same way (`packages/web/src/zoom.ts`):
+
+| | |
+|---|---|
+| Zoom | The + and − buttons in the board's corner, the mouse wheel, a trackpad pinch, two fingers, or the + and − keys |
+| Move the zoomed board | Drag it, with the mouse or a finger |
+| Back to the whole board | The − button until it greys out, or the 0 key |
+
+A press that stays put still picks a spot. On the regular page every game opens with the whole board in view, and the
+browser's own zoom (Ctrl with + or −) keeps working. The stereo page remembers its zoom, and takes the browser's zoom
+keys and gestures for the board, because zooming the page would pull the two pictures apart.
+
 ## Stereogram edition
 
 `/stereo/` under the same address (locally `packages/web/dist/stereo/index.html`) has the menu and the game
