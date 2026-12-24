@@ -87,10 +87,10 @@ npm run build       # then open packages/web/dist/index.html
 
 ## State on 2026-12-24
 
-Done in the illustrated look: settlements, brick roads, harbor boats and their piers, the raider, the number tokens, all six land tiles.
-Next: new models for the roads, floating houses and possibly the dice. `README.md`,
-"Models to revise", is the list to keep up to date. Visual bugs are in `docs/KNOWN-BUGS.md`: check it before
-changing a model, and take a bug off it in the commit that fixes it.
+Done in the illustrated look: settlements, stone causeway roads, harbor boats and their piers, the raider, the number tokens, all six land tiles.
+Next: new models for the floating houses, cities and possibly the dice. `README.md`,
+"Models to revise", is the list to keep up to date. Bugs are in `docs/KNOWN-BUGS.md`: check it before
+changing a model, and take a bug off it in the commit that fixes it. Ideas are in `docs/POSSIBLE-FEATURES.md`.
 
 Known gaps: some server work (`TRUST_PROXY` and related) is not released yet, see README, "Host it";
 a Firebase host could look at other hands; only English texts; no expansions (`docs/RULES.md`, "Not yet covered").

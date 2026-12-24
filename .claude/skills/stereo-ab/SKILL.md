@@ -102,15 +102,17 @@ Built pieces stand still, flush with the tiles: their base is at stereo depth `D
   meet face to face, and move a part by changing its own size, not by sinking it into another.
 - **Face the viewer.** A model turned a little away from the viewer hides its face. Check which side shows.
 
+- **Start small.** The Size slider starts at 210 (322 on the large map), 30% below what it was, because the owner always had
+  to make it smaller to merge the two copies. Do not start larger; the slider still goes up.
 - **One change at a time.** Same scene, scale, colours and motion in every variant, so only the thing being
   chosen differs.
 - **Differences must be visible.** A change of about a pixel is not seen. A point of height `z` separates the
-  two copies by about `width * perUnit * z` pixels (0.22 high at width 300 is about 1.6px). Change sizes or
+  two copies by about `width * perUnit * z` pixels (0.22 high at width 210 is about 1.1px). Change sizes or
   depth by 30% or more, and say the numbers only if asked.
 - **"Tall" or "high" means how much something pops out** towards the viewer, not how long it is drawn. "Low
   buttons" means less depth.
-- **Animate with `scene.t`** (seconds). Keep the play/stop button; motion starts stopped when the system asks
-  for reduced motion. Things that float want a soft shadow on the ground.
+- **Animate with `scene.t`** (seconds). Motion always starts by itself, on every device, also when the system asks
+  for reduced motion: the owner asked for this. Keep the stop/play button. Things that float want a soft shadow on the ground.
 - **See-through things** go inside `scene.see(alpha, ...)`, so they fade as one object with no inner seams.
 - **To hide what is behind**, paint an opaque colour (`#fff`), not a theme colour.
 - **Follow-ups are small steps.** "Faster", "20% stronger", "slower by half": change that one number, keep the
