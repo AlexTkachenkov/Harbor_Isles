@@ -50,8 +50,7 @@ In `packages/web/src`:
 - World units: a tile's side is 1, x right, y towards the viewer, height up. `camera.ts` turns that into pixels, and in
   stereo shifts things sideways per eye. Everything on the board goes through it, so angle and size follow from the place.
   Only the floating houses that mark open spots (`house.ts`) look the same everywhere. They are the built settlement
-  (`settlement.ts`), painted once and stamped on every spot. The chosen settlement still looks the same everywhere too,
-  which is a known bug.
+  (`settlement.ts`), painted once and stamped on every spot; the chosen one stands as it will once built.
 - `renderer.ts` paints in this order: sea and beach, tiles, piers and the shadows of hovering houses, land, highlights,
   number tokens, built roads, windmills, raider; that picture is kept, and over it, about 30 times a second: windmill
   sails, boats, floating roads, buildings, spots to choose.
