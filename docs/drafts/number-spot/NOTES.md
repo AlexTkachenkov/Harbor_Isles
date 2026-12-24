@@ -15,3 +15,7 @@ redrawn with the spot. One tile at a time.
 - `desert.html`: an empty desert (second draft, the temple ruins are gone). Plain sand in the middle with a stand-in token, a few
   red mesas in the back left, four cacti, low dunes and a few stones. No buildings and no water. Back, middle and front rows
   of tiles (48, 56 and 65 degrees).
+
+In the game since 2026-12-24 (illustrated look): these three, and the woods, mountain and wheat of `../number-space/`, are
+`packages/web/src/render/tiles/`. Differences from the drafts: no stand-in tokens, no slab under a tile (tiles lie on the
+beach there), and the scarecrow has its approved size (30%), which the number-space wheat draft had missed.
