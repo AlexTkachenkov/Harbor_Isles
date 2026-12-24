@@ -29,6 +29,27 @@ folder, so nothing in it can show up in `git status`, block a pull, or end up in
 - Last step of every comparison: run `git status --short`. A/B work must add nothing to it. If something
   appears, move it into `mockups/` or remove it, and tell the user what it was.
 
+## Use the game's real elements (required)
+
+The owner judges a draft against what is really on the board, so **every comparison that stands on the board is built
+on the game's own tiles, number tokens and buildings**, never on flat coloured hexagons or hand-copied stand-ins.
+Build it with `game.mjs`, which takes these from `origin/main` (`git fetch` first):
+
+```sh
+node .claude/skills/stereo-ab/game.mjs mockups/<name>.js mockups/<name>.html
+```
+
+`mockups/<name>.js` is only "THE COMPARISON" (the calls and `stereoAB(...)`); it replaces steps 1 and 2 below.
+`game-kit.js` gives it `gameBoard(scene, [[terrain, x, y, number]])`, `gameCoin` and `gameHouse`, and `G` holds the
+game's code (`G.PLAYER_COLORS`, `G.paving`, `G.waveHeight`, ...). Give every variant `at: [0, 0]`. If something
+current is missing (piers, raider, a harbor boat), add its export in `game.mjs` and a helper in `game-kit.js`; do not
+redraw it by hand.
+
+**Match the game's level of detail and character.** Read the tile files in `packages/web/src/render/tiles/` before
+drawing: they are full of small faceted things (fences, barrels, carts, tufts, stones, tools) in varied tones. A new
+piece made of a few plain blocks looks unfinished beside them. The owner asked for this after a set of road drafts
+was "too simplistic".
+
 ## Steps
 
 1. Copy `template.html` (next to this file) to `mockups/<short-name>.html` at the repository root. Never
