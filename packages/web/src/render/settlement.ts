@@ -4,7 +4,8 @@
  *
  * Shape only, so it can be tested alone; renderer.ts draws it. Its points are places in the world. A
  * built one goes through the board camera, so it looks different at the back of the board and at the
- * front; one still hovering over its spot is drawn the same everywhere (PARALLEL).
+ * front; those that hover, small over the open spots and full size over the chosen one, are drawn the same
+ * everywhere (PARALLEL).
  * "House units" below are those of the mockup; SIZE turns them into board units.
  */
 import type { Shape } from './boat.ts';
