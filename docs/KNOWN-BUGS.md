@@ -7,12 +7,17 @@ reading the code and is a starting point, not a confirmed cause. File names are 
 
 2. **Hovering houses bob too far up and down.**
    Where to look: `travel` (and `height`) in `HOVER`, `house.ts`.
-3. **Harbor rates (2:1, 3:1) show in the wrong places, and over the terrain.**
-   Where to look: `labels` in `renderer.ts`. A rate is always placed the same distance below its boat, whichever side of the island
-   the boat is on, so at the far side it lands on the tiles. It is also painted after them.
-5. **The raider (robber) is shown at the wrong angle.**
-   Where to look: it is still a flat upright picture (`sprite()` in `renderer.ts`, `raider` in `art.ts`), not a model seen through
-   the board's camera. A new model would solve this (README, "Models to revise").
+7. **The hovering houses do not match the settlement model.** They should be the house that gets built.
+   Where to look: `houses()` in `renderer.ts` draws the older, plain gabled house of `houseFaces()` in `house.ts`; the built
+   settlement, with its wing and chimney, is `settlementShapes()` in `settlement.ts`.
+8. **After the first click, before the second one confirms, the settlement has the same angle everywhere.** It should have the
+   angle of its place on the board, as a built one does.
+   Where to look: `tentative()` in `renderer.ts` places it with `Camera.stand()` and takes the default view `PARALLEL` of
+   `settlementShapes()`; a built one goes through `standing()` with `camera.towards(x, y)`. The hovering houses share one
+   angle on purpose; this is only about the chosen settlement.
+9. **In that same state the marker on the ground is the old one**, a white disc with a dot in the player's colour. It should be
+   the shadow and ring of the hovering houses.
+   Where to look: `floating()` in `renderer.ts` leaves the chosen spot out, so `spots()` draws `marker()` there.
 
 ## Noticed while adding the land tiles
 

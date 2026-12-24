@@ -2,7 +2,8 @@
 
 A browser settlement-and-trade board game for 2 to 4 players. Own name, art and texts.
 
-New here, or a new Claude session: `CLAUDE.md` explains how the whole thing fits together.
+New here, or a new Claude session: `CLAUDE.md` explains how the whole thing fits together, `docs/SPEC.md` what the game
+is meant to be and what has been decided, and `docs/RULES.md` the rules.
 
 Play it: https://alextkachenkov.github.io/Harbor_Isles/ (stereo edition: add `stereo/`).
 
@@ -19,20 +20,20 @@ Asked for on 2026-12-24: each of these gets a new model in the illustrated look.
 
 | Asset | What is in the game now |
 |---|---|
-| Docks (the piers to the ships) | Plain brown lines from the coast to the boat |
 | Roads | Two rows of flat 3D bricks: on the ground once built, floating while you choose one |
-| Number tokens (the coins with the numbers) | Flat cream discs |
 | Floating houses (places for a new settlement) | A see-through 3D house that bobs over its shadow and a ring |
-| Raider (the robber) | The flat picture of the simple look |
 | Dice (possible) | The plain dice of the page, not drawn on the board |
 
 ### Everything else
 
 | Asset | Where it stands |
 |---|---|
+| Number tokens | A flat chit of light wood with a rounded edge, its number and pips on top (`coin.ts`, B3 in `docs/drafts/number-coins/`) |
 | Land tiles, with their trees, mountains and sheep | All six are in: woodland, grassland, wheat (with a turning windmill), clay, mountain and desert, each with room for its number |
 | Settlements | In: a house with a wing, angled and sized by where it stands |
-| Harbor boats | In, angled and sized by where they float |
+| Harbor boats | In, angled and sized by where they float, each with its rate on the water beside it |
+| Piers | In: two narrow oak piers for each boat, one from each corner, as long as it takes to reach the hull |
+| Raider (the robber) | In: a hooded thief with a lantern, angled and sized by where it stands |
 | Buttons | Low dotted buttons are in, in the stereo edition |
 | Cities | Not started |
 | Sea and beach | Not started |
@@ -50,8 +51,8 @@ stereo. Build new models the same way: give their points as [x, y, height] in th
 What lies on the ground (piers, the shadow and ring under a hovering house) is painted before the land tiles, so that
 trees and mountains in front hide it.
 
-The exception is what hovers while you choose a spot: the floating houses and the chosen settlement look the same
-everywhere.
+The exception is the floating houses that show where a settlement can go: they look the same everywhere. The settlement
+shown after the first click still does too, but should not: it is to follow its place on the board (`docs/KNOWN-BUGS.md`, 8).
 
 ### Mockup viewing angle
 
@@ -63,7 +64,7 @@ This was picked for the harbor boats on 2026-12-23; use it for new mockups.
 | `const TILT` (how much the ground is foreshortened) | `0.72`, about 36° above the board | `0.5`, about 27° above the board |
 | `depth.perUnit` (how far things pop out in stereo) | `0.024` | `0.015` |
 
-The degrees are `atan(TILT)`. In the game, only what hovers is drawn at the picked angle; what stands or floats on the
+The degrees are `atan(TILT)`. In the game, only the floating houses (and, until bug 8 is fixed, the chosen settlement) are drawn at the picked angle; what stands or floats on the
 board follows the game's camera (see "3D models and the board camera" above), which looks down from much higher,
 about 56° in the middle of the board.
 
@@ -78,7 +79,8 @@ B1 from `mockups/boats-b.html` is in the game. Kept for later: A (sloop), C (lon
 | `packages/engine` | The rules. Pure TypeScript, no screen, no network. |
 | `packages/ai` | Computer opponents. They see only what a player sees; new difficulty ranks plug into `BOTS`. |
 | `packages/server` | Self-hosted referee for online play: join by code, hidden hands stay on the server. |
-| `packages/web` | The browser game. `src/effects.ts` maps every rule event to its animation and log line; `src/render/art.ts` holds the board art, `src/render/boat.ts` the 3D harbor boat, `src/render/settlement.ts` the 3D settlement, `src/render/tiles/` the 3D land tiles (one file for each kind of land) and `src/render/land.ts` what paints them, `art/icons` the resource icons; `src/i18n` the texts. `src/visuals.ts` is the switch between the simple and the illustrated look, `src/appearance.ts` light or dark, `src/cursor.ts` the mouse pointer (dot or your mouse), `src/motion.ts` animations on or off, and `src/render/paving.ts` holds the brick roads and the settings of the wave they float on while being chosen. |
+| `packages/web` | The browser game. `src/effects.ts` maps every rule event to its animation and log line; `src/render/art.ts` holds the board art, `src/render/boat.ts` the 3D harbor boat, `src/render/rate.ts` where a harbor's rate goes beside it, `src/render/settlement.ts` the 3D settlement, `src/render/raider.ts` the 3D raider, `src/render/tiles/` the 3D land tiles (one file for each kind of land) and `src/render/land.ts` what paints them, `art/icons` the resource icons; `src/i18n` the texts. `src/visuals.ts` is the switch between the simple and the illustrated look, `src/appearance.ts` light or dark, `src/cursor.ts` the mouse pointer (dot or your mouse), `src/motion.ts` animations on or off, and `src/render/paving.ts` holds the brick roads and the settings of the wave they float on while being chosen. |
+| `docs/SPEC.md` | The rolling specification: goal, what exists, how online play works, open questions and decisions. |
 | `docs/RULES.md` | The rules the engine follows. |
 | `docs/KNOWN-BUGS.md` | Known visual bugs, not fixed yet. |
 | `docs/drafts` | Approved art drafts, each folder with its notes. |

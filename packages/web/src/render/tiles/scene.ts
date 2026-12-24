@@ -113,13 +113,14 @@ export class Scene {
     this.ground = ground;
   }
 
-  finish(floor: [string, string], rest = 0): Model {
-    const scaled = (v: Vec): Vec => [v[0] * TILE, v[1] * TILE, v[2] * TILE];
+  /** `size` is what the model is scaled by: a tile's own size, unless it is not a tile. */
+  finish(floor: [string, string], rest = 0, size = TILE): Model {
+    const scaled = (v: Vec): Vec => [v[0] * size, v[1] * size, v[2] * size];
     const layers = this.layers.filter((l) => l.length).map((layer) => layer.map((f) => (
-      { ...f, points: f.points.map(scaled), middle: scaled(f.middle), bias: f.bias * TILE })));
+      { ...f, points: f.points.map(scaled), middle: scaled(f.middle), bias: f.bias * size })));
     let top = 0;
     for (const layer of layers) for (const f of layer) for (const p of f.points) top = Math.max(top, p[2]);
-    return { floor, layers, top, rest: rest * TILE };
+    return { floor, layers, top, rest: rest * size };
   }
 
   /** What `draw` adds stands on the land at this place. */
