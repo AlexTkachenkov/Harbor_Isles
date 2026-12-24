@@ -143,6 +143,9 @@ Starting points when a comparison involves them. The code wins where it differs,
 - **Buttons**: very low, opaque white, border `#c9ccd1`, grey dots every 4px of radius 1.05, base level with
   the screen. Code for the game's rounded buttons: `packages/web/src/stereo/rounded.ts` and `faces.ts`.
 
+- **Land tiles** (in the game): one file per terrain in `packages/web/src/render/tiles/`. Its `scene.ts` has the kit's
+  `solid`, `prism`, `cone`, `frustum`, `box` and `scatter`, so a tile draft ports nearly line by line.
+
 The game's own stereo rendering is in `packages/web/src/stereo/` and `packages/web/src/render/`. After a pick,
 port it there, keep `npm test` and `npm run typecheck` green, and remove any A/B switch from the game.
 

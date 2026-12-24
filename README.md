@@ -2,6 +2,10 @@
 
 A browser settlement-and-trade board game for 2 to 4 players. Own name, art and texts.
 
+New here, or a new Claude session: `CLAUDE.md` explains how the whole thing fits together.
+
+Play it: https://alextkachenkov.github.io/Harbor_Isles/ (stereo edition: add `stereo/`).
+
 ## Currently working on
 
 Turning the art of the stereo edition into real 3D, in its illustrated look (`/stereo/`, "Visuals: Illustrated").
@@ -60,6 +64,8 @@ B1 from `mockups/boats-b.html` is in the game. Kept for later: A (sloop), C (lon
 | `packages/server` | Self-hosted referee for online play: join by code, hidden hands stay on the server. |
 | `packages/web` | The browser game. `src/effects.ts` maps every rule event to its animation and log line; `src/render/art.ts` holds the board art, `src/render/boat.ts` the 3D harbor boat, `src/render/settlement.ts` the 3D settlement, `src/render/tiles/` the 3D land tiles (one file for each kind of land) and `src/render/land.ts` what paints them, `art/icons` the resource icons; `src/i18n` the texts. `src/visuals.ts` is the switch between the simple and the illustrated look, `src/appearance.ts` light or dark, `src/cursor.ts` the mouse pointer (dot or your mouse), `src/motion.ts` animations on or off, and `src/render/paving.ts` holds the brick roads and the settings of the wave they float on while being chosen. |
 | `docs/RULES.md` | The rules the engine follows. |
+| `docs/drafts` | Approved art drafts, each folder with its notes. |
+| `CLAUDE.md` | How the platform fits together, for new sessions. |
 
 ## Develop
 
@@ -96,16 +102,9 @@ harbor.example.com {
 
 If Caddy itself runs in Docker, put both on one network and use `reverse_proxy harbor-isles:8787`.
 
-Behind a proxy, set `TRUST_PROXY=1` (in `compose.yaml` under `environment:`, or in the shell for `npm start`) so the
-server takes each visitor's address from the proxy's `X-Forwarded-For` header. Without it the header is ignored, because
-anyone connecting directly could otherwise claim any address; all visitors then count as the proxy's one address.
-Set it only when the proxy is the sole way in.
-
 A seat's token travels in a request header, never in the address, so it stays out of access logs.
 
-Limits per visitor (IPv6 visitors count by their /64 network): a burst of 60 requests, then 10 a second, and
-5 new games, then one every 20 seconds; beyond that the server answers 429 with `Retry-After`. Rooms are saved to disk
-half a second after a change, and on shutdown.
+The `TRUST_PROXY` setting mentioned in `compose.yaml` belongs to server work that is not released yet; it has no effect for now.
 
 One visitor (by network address) can keep 5 games at most; a sixth replaces their oldest unused one, or is
 refused if all are in use. A lobby nobody starts is dropped after an hour. The game has no password.

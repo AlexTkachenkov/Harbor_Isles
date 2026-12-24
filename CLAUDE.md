@@ -1,0 +1,85 @@
+# Harbor Isles: guide for Claude sessions
+
+A browser settlement-and-trade board game for 2 to 4 players, with its own name, art and texts. TypeScript, no
+framework, no runtime dependencies except Firebase for one online mode. Read this first, then `README.md` (setup,
+hosting, settings, art status) and `docs/RULES.md` (the rules; their numbers R1, R2... are used in tests and effects).
+**This repository is public: never commit private addresses, host names, credentials or personal details.**
+
+## Where it runs
+
+| Place | What | How it updates |
+|---|---|---|
+| GitHub Pages (production): https://alextkachenkov.github.io/Harbor_Isles/ | Regular page at `/`, stereo page at `/stereo/`. Static; online play goes through Firebase | Every push to `main` runs `.github/workflows/pages.yml`: tests, typecheck, build, publish. A failure keeps the old version online |
+| Self-hosted server, port 8787 (Docker, optional) | Regular page only, with online play refereed by the server | By hand: rebuild the container. Never part of a push; do it only when the owner asks |
+
+**Pushing `main` is publishing.** Push only when the owner asks.
+
+## Parts
+
+Code depends only downwards: web and server and ai use engine; engine uses nothing.
+
+| Path | Holds |
+|---|---|
+| `packages/engine` | The rules, pure and deterministic. `apply(state, action)` is the only way a game changes; it returns a new state and events, or an error. `legalActions`, `viewFor` (hides other hands, deck and seed) and `eventsFor`. Numbers and costs are data in `data.ts` |
+| `packages/ai` | Bots. They get `viewFor` output only. All three difficulties currently use the same `simpleBot`; new ones plug into `BOTS` |
+| `packages/server` | Self-hosted referee: `http.ts` (page, JSON API, server-sent events), `rooms.ts` (rooms, seats, saving) |
+| `packages/web/src` | The game in the browser, below |
+
+In `packages/web/src`:
+
+- `main.ts` is the regular page's menu, `ui.ts` its panels and buttons. `effects.ts` maps every engine event to a log
+  line and an animation (the build fails if one is missing); `stage.ts` carries them out.
+- `session/session.ts` is the interface the screen talks to. `local.ts`: one device or against bots.
+  `remote.ts`: self-hosted server. `online/`: picks between the server and Firebase, where the host's browser is referee
+  and `database.rules.json` guards the data.
+- `render/` draws the board on a canvas: see "Drawing".
+- `stereo/` is the side-by-side 3D edition: the same game drawn once per eye, its menu, pointer, and `duo*` for one
+  seat split over two phones.
+- `visuals.ts`, `appearance.ts`, `motion.ts`, `cursor.ts` are the four settings, kept per device in localStorage.
+- `i18n/en.json` has every text on screen; use `t()`. `theme.ts` has the colours.
+
+`build.mjs` bundles each page into one self-contained HTML file in `packages/web/dist/` (not committed).
+
+## Drawing
+
+- Two looks: **simple** (emoji and flat pictures, `art.ts`) and **illustrated** (3D, the default). New art goes behind
+  `illustrated()`; the simple look must stay exactly as it is.
+- World units: a tile's side is 1, x right, y towards the viewer, height up. `camera.ts` turns that into pixels, and in
+  stereo shifts things sideways per eye. Everything on the board goes through it, so angle and size follow from the place.
+  Only what hovers while choosing a spot (`house.ts`) looks the same everywhere.
+- `renderer.ts` paints in this order: sea and beach, tiles, land, highlights, piers, number tokens, built roads, raider; that
+  picture is kept, and over it, about 30 times a second: windmill sails, boats, floating roads, buildings, spots to choose.
+- **Land tiles** (`render/tiles/`): one file per terrain (`forest`, `pasture`, `field`, `claypit`, `mountain`, `wasteland`),
+  each returning a model of lit faces built with `scene.ts`. `flowers.ts` and `props.ts` are shared pieces. Models are in the
+  drafts' units and `finish()` scales them to 0.95. Keep the middle clear for the number token (radius 0.31).
+- `land.ts` paints each tile once onto its own canvas and reuses it, because a tile has up to 3,200 faces. While
+  zooming or dragging, the old pictures are stretched; they are repainted once the board rests. Anything that moves on a
+  tile has to be drawn separately, like the sails (`sails()` in `field.ts`).
+- Shapes hold no canvas code, so they are tested in plain Node.
+
+## Working here
+
+```sh
+npm install
+npm test            # Node 22.18 or newer; run with Node 24 to match the publishing workflow
+npm run typecheck
+npm run build       # then open packages/web/dist/index.html
+```
+
+- Tests run the `.ts` files directly, so only syntax that can be stripped is allowed: no enums or constructor parameter
+  properties; imports end in `.ts`.
+- All three commands must pass before a push. Look at board changes in a browser, in both looks and both pages.
+- Several Claude sessions work in the same checkout. Fetch first, leave uncommitted changes you did not make alone, and
+  use a `git worktree` for your own branch.
+- If git reports "dubious ownership", run it as the folder's owner instead of changing git's settings.
+- Design ideas are shown as A/B pages with the `stereo-ab` skill, in `mockups/` (ignored by git). The owner picks by letter;
+  approved drafts are kept in `docs/drafts/`, each folder with a `NOTES.md`. Change the game only after a pick.
+
+## State on 2026-12-24
+
+Done in the illustrated look: settlements, brick roads, harbor boats, all six land tiles with room for their numbers.
+Not started: cities, raider, number tokens, dice, sea, beach, piers, cards and panels. The table in `README.md` is
+the list to keep up to date.
+
+Known gaps: some server work (`TRUST_PROXY` and related) is not released yet, see README, "Host it";
+a Firebase host could look at other hands; only English texts; no expansions (`docs/RULES.md`, "Not yet covered").
