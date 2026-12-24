@@ -160,6 +160,8 @@ machine stays supported; README, "Host it", has the steps and the limits.
 - In both looks the resources, buildings and moves are the same; only the drawing differs.
 - README has the state of each model and the list of models to revise. Approved drafts are in `docs/drafts/`.
 - Every rule event has an animation and a log line, in `packages/web/src/effects.ts`. The build fails if one is missing.
+- The line above the hand keeps what you got and lost since your last turn: rolls, robberies, trades, discards and cards. It is
+  the newest first, empties when your turn ends, and like the log starts empty after a reload. What you paid to build isn't in it.
 
 ## 8. Next
 
