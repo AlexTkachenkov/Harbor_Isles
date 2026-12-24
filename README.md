@@ -21,7 +21,7 @@ Asked for on 2026-12-24: each of these gets a new model in the illustrated look.
 | Asset | What is in the game now |
 |---|---|
 | Roads | Two rows of flat 3D bricks: on the ground once built, floating while you choose one |
-| Floating houses (places for a new settlement) | A see-through 3D house that bobs over its shadow and a ring |
+| Floating houses (places for a new settlement) | The settlement that would be built, smaller, see-through and with a white outline, bobbing over its shadow and a ring. How far, how high and how fast is `HOVER` in `src/render/house.ts`; `travel` was halved to 0.027 on 2026-12-24 |
 | Dice (possible) | The plain dice of the page, not drawn on the board |
 
 ### Everything else
@@ -47,6 +47,9 @@ point. The angle is not set by hand: it follows from where the model is, from ab
 edge to 70° at the near edge, and far ones come out smaller, like the tiles. This holds on the flat board and in
 stereo. Build new models the same way: give their points as [x, y, height] in the world, and hide far faces using
 `camera.towards(x, y)`.
+
+What lies on the ground (piers, the shadow and ring under a hovering house) is painted before the land tiles, so that
+trees and mountains in front hide it.
 
 The exception is the floating houses that show where a settlement can go: they look the same everywhere. The settlement
 shown after the first click still does too, but should not: it is to follow its place on the board (`docs/KNOWN-BUGS.md`, 8).
