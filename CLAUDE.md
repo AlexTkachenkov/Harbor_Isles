@@ -41,6 +41,8 @@ In `packages/web/src`:
 - `render/` draws the board on a canvas: see "Drawing".
 - `stereo/` is the side-by-side 3D edition: the same game drawn once per eye, its menu, pointer, and `duo*` for one
   seat split over two phones. `short.css` is its layout for a phone held sideways: the bar beside the pair, lower rows.
+- `turn-call.ts` is the big call when your own turn starts, alone in its file so that it can be replaced;
+  `turn-sign.ts` holds the signs that stay until the turn ends.
 - `visuals.ts`, `appearance.ts`, `motion.ts`, `cursor.ts` are the four settings, kept per device in localStorage.
 - `i18n/en.json` has every text on screen; use `t()`. `theme.ts` has the colours.
 
@@ -58,6 +60,7 @@ In `packages/web/src`:
 - `renderer.ts` paints in this order: sea and beach, tiles, piers and the shadows of hovering houses, land, highlights,
   number tokens, built roads, windmills, raider; that picture is kept, and over it, about 30 times a second: windmill
   sails, boats, floating roads, buildings, spots to choose.
+  After the floating roads the windmills come back out of the kept picture, so that every road runs behind them.
   A boat is painted from the water up: its shadow and waves, then the piers again out of the kept picture, then the ship.
 - **Land tiles** (`render/tiles/`): one file per terrain (`forest`, `pasture`, `field`, `claypit`, `mountain`, `wasteland`),
   each returning a model of lit faces built with `scene.ts`. `flowers.ts` and `props.ts` are shared pieces. Models are in the
