@@ -6,6 +6,7 @@
  */
 import { copyText } from '../clipboard.ts';
 import type { OnlineBackend, OnlineRoom, RoomEvents } from '../online/backend.ts';
+import { inviteLink } from '../online/invite.ts';
 import { serverBackend } from '../online/server.ts';
 import { LocalSession } from '../session/local.ts';
 import { serverAvailable } from '../session/remote.ts';
@@ -146,7 +147,7 @@ const stereoMenu = createMenu($('menu'), choices, {
   async change(profile) {
     try { await room?.change(profile); return null; } catch (e) { return errorText((e as Error).message); }
   },
-  copyLink: (code) => copyText(`${location.origin}${location.pathname}?join=${code}`),
+  copyLink: (code) => copyText(inviteLink(code, location.href)),
   leaveOnline() {
     // Leaving a running game goes back to the main menu; leaving the room before the game does too.
     menu();
