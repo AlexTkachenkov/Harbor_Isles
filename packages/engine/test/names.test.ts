@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { NAME_LENGTH, cleanName, shownNames } from '../src/index.ts';
 
 test('ordinary names in any script stay as they are', () => {
-  for (const name of ['Ann', 'O\'Neil & "co"', 'בן', 'אלכס טקצ\'נק', 'שָׁלוֹם', 'محمد', 'José', 'Zoë 2', '李雷', 'अमित', '😀', '👩‍🚀 Eve', '👨‍👩‍👧', '❤️', '👍🏽', '🏳️‍🌈', '1️⃣', '🇮🇱'])
+  for (const name of ['Ann', 'O\'Neil & "co"', 'בן', 'נועה ג\'ירף', 'שָׁלוֹם', 'محمد', 'José', 'Zoë 2', '李雷', 'अमित', '😀', '👩‍🚀 Eve', '👨‍👩‍👧', '❤️', '👍🏽', '🏳️‍🌈', '1️⃣', '🇮🇱'])
     assert.equal(cleanName(name), name.normalize('NFC'));
 });
 
