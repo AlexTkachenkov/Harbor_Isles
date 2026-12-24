@@ -7,8 +7,9 @@
 import { copyText } from '../clipboard.ts';
 import type { OnlineBackend, OnlineRoom, RoomEvents } from '../online/backend.ts';
 import { serverBackend } from '../online/server.ts';
-import { LocalSession, type Saved } from '../session/local.ts';
+import { LocalSession } from '../session/local.ts';
 import { serverAvailable } from '../session/remote.ts';
+import { pageSaves, resumeLabels } from '../session/saves.ts';
 import type { Session } from '../session/session.ts';
 import { t } from '../i18n/index.ts';
 import { setFirstColor } from '../theme.ts';
@@ -17,29 +18,18 @@ import { createDuo } from './duo.ts';
 import { createStereoGame, type StereoGame } from './game.ts';
 import { createMenu, type Choices } from './menu.ts';
 
-// Its own saved game, so it never touches the one on the main page.
-const KEY = 'harbor-isles.stereo.game.v1';
 const $ = (id: string) => document.getElementById(id)!;
 
 let ui: GameUI | null = null;
-let current: Saved | null = null;
 let local: LocalSession | null = null;
 let board: StereoGame | null = null;
 
-function load(): Saved | null {
-  try {
-    const saved = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Saved | null;
-    return saved?.state?.version === 1 ? saved : null;
-  } catch { return null; }
-}
-function save(saved: Saved) {
-  current = saved;
-  try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch { /* private browsing: play without saving */ }
-}
-const resumable = () => {
-  const saved = current ?? load();
-  return saved && saved.state.winner === null ? saved : null;
-};
+const offers = () => resumeLabels(saves.games());
+/** The regular page's saved game is this one too. */
+const saves = pageSaves({
+  taken() { menu(t('menu.taken')); },
+  changed() { if (!ui) stereoMenu.offer(offers()); },
+});
 
 const choices: Choices = {
   solo: true,
@@ -133,11 +123,12 @@ const stereoMenu = createMenu($('menu'), choices, {
     const { solo, players, color, level, hide } = choices;
     const names = Array.from({ length: players }, (_, i) =>
       solo && i ? t('setup.botName', { n: i }) : choices.names[i]?.trim() || t('setup.name', { n: i + 1 }));
-    play(LocalSession.create(names, solo ? { hide: false, difficulty: level, color } : { hide }, save));
+    play(LocalSession.create(names, solo ? { hide: false, difficulty: level, color } : { hide }, saves.open()));
   },
-  resume() {
-    const saved = resumable();
-    if (saved) play(new LocalSession(saved, save));
+  resume(index) {
+    const saved = saves.pick(index);
+    if (saved) play(new LocalSession(saved, saves.open()));
+    else stereoMenu.offer(offers());
   },
   async enter(nickname, code) {
     if (!backend) return t('error.offline');
@@ -165,16 +156,18 @@ const stereoMenu = createMenu($('menu'), choices, {
   },
 });
 
-function menu() {
+/** `note` says why the menu came up by itself. */
+function menu(note = '') {
   ui = null;
   local?.stop();
   local = null;
+  saves.release();
   room?.leave();
   room = null;
   $('modal').hidden = true;
   $('game').hidden = true;
   $('menu').hidden = false;
-  stereoMenu.show(resumable() !== null);
+  stereoMenu.show(offers(), note);
   duo.changed();
 }
 
