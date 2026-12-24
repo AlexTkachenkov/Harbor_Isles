@@ -362,7 +362,7 @@ function addOnlineControls(backend: OnlineBackend) {
     button.disabled = true;
     $('onlineError').textContent = '';
     try {
-      if (code && await backend.move?.waits(code)) {
+      if (code && backend.move && await backend.move.waits(code)) {
         const moved = await backend.move.take(code, roomEvents);
         forgetLink();
         if ('saved' in moved) return play(new LocalSession(readSaved(moved.saved)!, saves.open()));
