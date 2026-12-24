@@ -35,7 +35,7 @@ In `packages/web/src`:
   `saves.ts`: the one saved game that both pages share, played by one tab at a time.
   `remote.ts`: self-hosted server. `online/`: picks between the server and Firebase, where the host's browser is referee
   and `database.rules.json` guards the data. `online/lobby.ts` and `online/name-box.ts` are the change of name and color
-  before the start, on both pages; the picked colors reach the board through `setSeatColors()` in `theme.ts`.
+  before the start, on both pages (`mover.ts` moves a running game to another device); the picked colors reach the board through `setSeatColors()` in `theme.ts`.
 - `zoom.ts` zooms and moves the board on both pages (buttons, wheel, fingers, keys) and tells a tap from a drag.
 - `render/` draws the board on a canvas: see "Drawing".
 - `stereo/` is the side-by-side 3D edition: the same game drawn once per eye, its menu, pointer, and `duo*` for one
