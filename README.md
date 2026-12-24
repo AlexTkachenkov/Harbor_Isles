@@ -21,7 +21,7 @@ Asked for on 2026-12-24: each of these gets a new model in the illustrated look.
 | Asset | What is in the game now |
 |---|---|
 | Floating houses (places for a new settlement) | The settlement that would be built, smaller, see-through and with a white outline, bobbing over its shadow and a ring. How far, how high and how fast is `HOVER` in `src/render/house.ts`; `travel` was halved to 0.027 on 2026-12-24 |
-| Cities | A flat picture from the simple look, not a 3D model |
+| Cities | Three 3D drafts in `src/render/city.ts` (`walls`, `hall`, `light`), built like the settlement and about three times as tall. `CITY` says which one the game builds; the owner still has to pick, then the other two go |
 | Dice (possible) | The plain dice of the page, not drawn on the board |
 
 ### Everything else

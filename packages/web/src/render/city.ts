@@ -46,7 +46,9 @@ interface Face { points: Vec[]; fill: string; near: number }
 /** Collects the faces of a city that its camera sees, part by part: a later part is painted over an earlier one. */
 class Builder {
   private parts: Face[][] = [];
-  constructor(readonly colour: string, readonly view: Vec) {}
+  readonly colour: string;
+  readonly view: Vec;
+  constructor(colour: string, view: Vec) { this.colour = colour; this.view = view; }
 
   /** Start the next part. Within it, faces are painted by layer, then far to near. */
   part() { this.parts.push([]); }
@@ -153,6 +155,9 @@ const DRAFTS: Record<CityModel, (b: Builder) => void> = {
       b.gabled(0.2, 0.32, 0.24, 0.17, 0.3, 0.18);
       b.pane(0.2, 0.49, 0.12, 0.24, 0.05, GLASS, 3);
     } });
+    // The yard inside the walls.
+    b.part();
+    b.block(corners, 0, corners, 0.03, PALE, 0, 0.9);
     for (const piece of pieces.sort((x, y) => x.v - y.v)) { b.part(); piece.draw(); }
   },
 
@@ -167,15 +172,15 @@ const DRAFTS: Record<CityModel, (b: Builder) => void> = {
     b.part();
     const tower = (half: number) => square(0, 0.46, half);
     b.block(tower(0.27), 0, tower(0.27), 0.12, STONE);
-    b.block(tower(0.23), 0.12, tower(0.22), 1.06, PLASTER, 1);
+    b.block(tower(0.23), 0.12, tower(0.22), 1.3, PLASTER, 1);
     b.pane(0, 0.69, 0.12, 0.36, 0.1, DOOR, 3);
-    b.block(tower(0.26), 0.72, tower(0.26), 0.78, STONE, 2);
+    b.block(tower(0.26), 0.88, tower(0.26), 0.94, STONE, 2);
     // The clock.
-    const dial = (radius: number) => ring(0, 0.92, radius, 12).map(([u, z]) => at(u, 0.69, z));
-    b.face(dial(0.12), STONE, at(0, 0, 0.92), 4);
-    b.face(dial(0.09), FLAME, at(0, 0, 0.92), 5);
-    b.pane(0.227, 0.46, 0.84, 1, 0.07, GLASS, 4, true);
-    b.spire(tower(0.31), 1.06, 1.68, 6);
+    const dial = (radius: number) => ring(0, 1.13, radius, 12).map(([u, z]) => at(u, 0.69, z));
+    b.face(dial(0.14), STONE, at(0, 0, 1.13), 4);
+    b.face(dial(0.105), FLAME, at(0, 0, 1.13), 5);
+    b.pane(0.227, 0.46, 1.03, 1.2, 0.07, GLASS, 4, true);
+    b.spire(tower(0.28), 1.3, 1.92, 6);
   },
 
   light(b) {
@@ -188,12 +193,12 @@ const DRAFTS: Record<CityModel, (b: Builder) => void> = {
     const [u, v] = [-0.26, -0.26];
     b.block(ring(u, v, 0.34, 12), 0.09, ring(u, v, 0.32, 12), 0.2, STONE);
     // A pale tower with a band in the player's colour.
-    b.block(ring(u, v, 0.29, 12), 0.2, ring(u, v, 0.26, 12), 0.6, PLASTER, 1);
-    b.block(ring(u, v, 0.26, 12), 0.6, ring(u, v, 0.24, 12), 0.84, b.colour, 2);
-    b.block(ring(u, v, 0.24, 12), 0.84, ring(u, v, 0.22, 12), 1.08, PLASTER, 3);
-    b.block(ring(u, v, 0.31, 12), 1.08, ring(u, v, 0.31, 12), 1.14, STONE, 4);
-    b.block(ring(u, v, 0.17, 8), 1.14, ring(u, v, 0.17, 8), 1.34, FLAME, 5, 1.1);
-    b.spire(ring(u, v, 0.26, 12), 1.34, 1.66, 6);
+    b.block(ring(u, v, 0.29, 12), 0.2, ring(u, v, 0.26, 12), 0.68, PLASTER, 1);
+    b.block(ring(u, v, 0.26, 12), 0.68, ring(u, v, 0.24, 12), 0.92, b.colour, 2);
+    b.block(ring(u, v, 0.24, 12), 0.92, ring(u, v, 0.22, 12), 1.16, PLASTER, 3);
+    b.block(ring(u, v, 0.31, 12), 1.16, ring(u, v, 0.31, 12), 1.22, STONE, 4);
+    b.block(ring(u, v, 0.18, 8), 1.22, ring(u, v, 0.18, 8), 1.54, FLAME, 5, 1.1);
+    b.spire(ring(u, v, 0.215, 12), 1.54, 1.86, 6);
     b.part();
     b.gabled(-0.42, 0.36, 0.33, 0.24, 0.34, 0.22, true, 0.09);
     b.pane(-0.42, 0.69, 0.18, 0.4, 0.08, DOOR, 3);
