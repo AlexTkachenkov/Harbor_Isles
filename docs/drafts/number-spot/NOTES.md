@@ -12,3 +12,7 @@ redrawn with the spot. One tile at a time.
 - `clay.html`: first draft. The three benches are pushed to the back (still half height), the water pit moved to the front
   left, and the work yard (windlass, brick piles, wheelbarrow, barrel, spoil mounds) sits at the sides and the front.
   The middle is swept, flat floor with a stand-in token. Far, middle and near edge of the board.
+- `desert.html`: first draft, temple ruins. The temple's paved octagonal court is now the number spot in the middle of the
+  tile, with a stand-in token. The gate (two columns and a lintel) is at the back, broken columns and fallen blocks stand
+  round the court, the red mounds are in the back left, and a small spring with two palms is new in the front right.
+  Back, middle and front rows of tiles (48, 56 and 65 degrees).
