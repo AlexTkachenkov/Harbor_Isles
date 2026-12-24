@@ -125,6 +125,11 @@ hooks do not exist yet.
 The host enters a nickname and creates a game, which gives a 6-character code and a link. Up to three others open the link,
 or type the code, and choose a nickname. The host starts the game with 2 to 4 players. Nobody can join after that.
 
+Until the start, everyone in the room can change their own name and pick any of the four colors that nobody else has; the
+others see it at once. A newcomer gets the usual color of the seat, or the first free one if that is taken. The referee
+hands the colors out, so when two players want the same one, the first gets it and the other is told. With four players
+every color is in use, so none can be swapped. Name and color are fixed once the game starts, and a reload keeps them.
+
 Players send actions; only the referee changes the game, and each player receives only their own view. There are two referees:
 
 | | Firebase | Self-hosted server |

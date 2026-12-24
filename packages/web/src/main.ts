@@ -4,10 +4,12 @@ import { logoSvg } from './render/logo.ts';
 import { Renderer } from './render/renderer.ts';
 import { LocalSession, type Saved } from './session/local.ts';
 import { DIFFICULTIES, type Difficulty } from '../../ai/src/index.ts';
-import type { OnlineBackend, OnlineRoom, RoomEvents } from './online/backend.ts';
+import type { OnlineBackend, OnlineRoom, Profile, RoomEvents } from './online/backend.ts';
+import { createNameBox } from './online/name-box.ts';
 import { serverBackend } from './online/server.ts';
 import { serverAvailable } from './session/remote.ts';
-import { COLOR_CHOICES, setFirstColor } from './theme.ts';
+import { COLOR_CHOICES, setFirstColor, setSeatColors } from './theme.ts';
+import { patch } from './patch.ts';
 import { pageSaves } from './session/saves.ts';
 import type { Session } from './session/session.ts';
 import { GameUI } from './ui.ts';
@@ -18,6 +20,7 @@ import { setVisuals, visuals } from './visuals.ts';
 import { createZoom, zoomButtons } from './zoom.ts';
 
 const $ = (id: string) => document.getElementById(id)!;
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const hot = (window as unknown as { claude?: { hot?: { data?: unknown; snapshot?: (f: () => unknown) => void; ready?: (f: (d: unknown) => void) => void } } }).claude?.hot;
 
 startCursor('flat');
@@ -54,7 +57,8 @@ function begin(session: Session, hide: boolean) {
   $('log').innerHTML = '';
   // Every game starts with the whole board in view.
   zoom.look(1, 0, 0);
-  setFirstColor(session instanceof LocalSession ? session.color : 0);
+  if (session instanceof LocalSession) setFirstColor(session.color);
+  else setSeatColors(session.colors);
   const role = session instanceof LocalSession ? 'local' : session.seat() === 0 ? 'host' : 'guest';
   // Local games are saved, so the main menu can simply replace them. Online games keep running behind it.
   ui = new GameUI(session, renderer, hide, role, { menu: role === 'local' ? menu : pause, leave: menu });
@@ -152,7 +156,7 @@ function drawMenu() {
     <div class="row modes">${choice('modeAi', t('setup.mode.ai'), solo)}${choice('modeShared', t('setup.mode.shared'), !solo)}</div>
     <div class="row"><h3>${t('setup.players')}</h3>${[2, 3, 4].map((n) => choice(`players${n}`, String(n), picks.players === n)).join('')}</div>
     <div id="names">${[0, 1, 2, 3].map((i) =>
-      `<input data-id="name${i}" maxlength="14" aria-label="${t('stereo.name', { n: i + 1 })}" style="--c:${COLOR_CHOICES[solo ? myColor : i]}" value="${picks.names[i]!.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)}" ${i >= (solo ? 1 : picks.players) ? 'hidden' : ''}>`).join('')}</div>
+      `<input data-id="name${i}" maxlength="14" aria-label="${t('stereo.name', { n: i + 1 })}" style="--c:${COLOR_CHOICES[solo ? myColor : i]}" value="${esc(picks.names[i]!)}" ${i >= (solo ? 1 : picks.players) ? 'hidden' : ''}>`).join('')}</div>
     ${solo
       ? `<div class="colors" role="group" aria-label="${t('setup.color')}">${COLOR_CHOICES.map((c, i) =>
            `<button data-id="color${i}" class="${i === myColor ? 'on' : ''}" aria-pressed="${i === myColor}" style="--c:${c}" aria-label="${t(`color.${i}`)}"></button>`).join('')}</div>
@@ -237,14 +241,43 @@ const forgetLink = () => {
   if (location.hash) history.replaceState(null, '', location.pathname + location.search);
 };
 
+/** The code of the room on screen. */
+let room = '';
+const sayOnline = (text: string) => {
+  const note = document.getElementById('onlineError');
+  if (note) note.textContent = text;
+};
+/** Change this player's name or colour in the lobby. */
+async function change(profile: Profile) {
+  try {
+    await onlineRoom?.change(profile);
+    sayOnline('');
+  } catch (e) { sayOnline(errorText((e as Error).message)); }
+}
+const nameBox = createNameBox((name) => change({ name }));
+
 const roomEvents: RoomEvents = {
   lobby: (lobby) => {
-    $('menu').innerHTML = `<div class="sheet">
+    if (room !== lobby.code) nameBox.reset();
+    room = lobby.code;
+    const color = lobby.colors[lobby.seat]!;
+    const html = `<div class="sheet">
       <div class="code-row"><h1 class="code">${lobby.code}</h1><button id="copy">🔗 ${t('online.copy')}</button></div>
       <p>${t('online.share')}</p>
-      <div class="lobby">${lobby.names.map((n, i) => `<div style="--c:${COLOR_CHOICES[i]}">${n.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)}</div>`).join('')}</div>
+      <h3>${t('online.players')}</h3>
+      <div class="lobby">${lobby.names.map((n, i) => `<div style="--c:${COLOR_CHOICES[lobby.colors[i]!]}">${esc(n)}</div>`).join('')}</div>
+      <h3>${t('online.you')}</h3>
+      <input id="lobbyName" maxlength="14" autocomplete="off" spellcheck="false" aria-label="${t('online.name')}" style="--c:${COLOR_CHOICES[color]}" value="${esc(nameBox.value(lobby.names[lobby.seat]!))}">
+      <div class="colors" id="lobbyColors" role="group" aria-label="${t('setup.color')}">${COLOR_CHOICES.map((c, i) => {
+        const taken = i !== color && lobby.colors.includes(i);
+        const label = taken ? t('color.taken', { color: t(`color.${i}`) }) : t(`color.${i}`);
+        return `<button data-color="${i}" class="${i === color ? 'on' : ''}" aria-pressed="${i === color}" ${taken ? 'disabled' : ''} style="--c:${c}" aria-label="${label}" title="${label}"></button>`;
+      }).join('')}</div>
       ${lobby.seat === 0 ? `<button class="primary" id="go" ${lobby.names.length < 2 ? 'disabled' : ''}>${t('online.start')}</button>` : `<p>${t('online.wait')}</p>`}
       <small id="onlineError"></small><button id="back">${t('online.leave')}</button></div>`;
+    // Somebody else coming or going must not disturb a name being typed.
+    if (document.getElementById('lobbyName')) patch($('menu'), html);
+    else $('menu').innerHTML = html;
     $('back').onclick = menu;
     $('copy').onclick = async () => {
       const button = $('copy');
@@ -255,7 +288,22 @@ const roomEvents: RoomEvents = {
       const note = document.getElementById('onlineError');
       if (!copied && note) { note.className = 'link'; note.textContent = link; }
     };
-    if (lobby.seat === 0) $('go').onclick = () => void onlineRoom?.start().catch((e: Error) => ($('onlineError').textContent = errorText(e.message)));
+    const input = $('lobbyName') as HTMLInputElement;
+    input.oninput = () => nameBox.type(input.value);
+    input.onkeydown = (e) => { if (e.key === 'Enter') input.blur(); };
+    input.onblur = () => {
+      void nameBox.send();
+      nameBox.left();
+      input.value = nameBox.value(lobby.names[lobby.seat]!);
+    };
+    $('lobbyColors').onclick = (e) => {
+      const picked = (e.target as HTMLElement).closest<HTMLElement>('[data-color]')?.dataset.color;
+      if (picked !== undefined && Number(picked) !== color) void change({ color: Number(picked) });
+    };
+    if (lobby.seat === 0) $('go').onclick = async () => {
+      await nameBox.send();
+      await onlineRoom?.start().catch((e: Error) => sayOnline(errorText(e.message)));
+    };
   },
   session: (session) => begin(session, false),
   gone: () => {

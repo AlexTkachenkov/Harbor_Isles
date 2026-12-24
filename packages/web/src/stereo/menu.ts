@@ -9,6 +9,9 @@ import { logoSvg } from '../render/logo.ts';
 import { appearance, setAppearance, type Appearance } from '../appearance.ts';
 import { cursor, setCursor } from '../cursor.ts';
 import { animations, setAnimations } from '../motion.ts';
+import type { Lobby, Profile } from '../online/backend.ts';
+import { createNameBox } from '../online/name-box.ts';
+import { patch } from '../patch.ts';
 import { COLOR_CHOICES } from '../theme.ts';
 import { setVisuals, visuals } from '../visuals.ts';
 import { attachPointer, type AttachedPointer } from './pointer.ts';
@@ -27,14 +30,14 @@ export interface MenuActions {
   /** Online play. Each answers with an error text to show, or null when it went through. */
   enter(nickname: string, code: string): Promise<string | null>;
   startOnline(): Promise<string | null>;
+  /** Change this player's name or colour in the online room. */
+  change(profile: Profile): Promise<string | null>;
   /** Copy the link that opens this page with the game's code filled in. */
   copyLink(code: string): Promise<boolean>;
   leaveOnline(): void;
   returnToGame(): void;
 }
 
-/** Who is in the online room, until the game starts. */
-export interface Lobby { code: string; seat: number; names: string[] }
 /** What the menu shows: the game's setup, its settings, the online room, or "your online game is still running". */
 type Page = 'setup' | 'settings' | 'lobby' | 'running' | 'sure';
 
@@ -73,6 +76,12 @@ export function createMenu(root: HTMLElement, choices: Choices, actions: MenuAct
   let busy = false;
   let notice = '';
   let lobby: Lobby | null = null;
+  /** Change this player's name or colour in the online room, and say so if it could not be done. */
+  const change = async (profile: Profile) => {
+    notice = (await actions.change(profile).catch(() => t('error.offline'))) ?? '';
+    render();
+  };
+  const nameBox = createNameBox((name) => change({ name }));
   /** Which seat leaves a running online game: leaving ends it for everyone when it is the host. */
   let role: 'host' | 'guest' = 'guest';
   /** After "Copy link": whether it worked, and the link to select by hand when it didn't. */
@@ -87,8 +96,8 @@ export function createMenu(root: HTMLElement, choices: Choices, actions: MenuAct
     // Nearer things move inwards for eyes looking through the screen, outwards for crossed eyes.
     const way = (side ? -1 : 1) * (cross ? -1 : 1);
     const tab = side ? ' tabindex="-1"' : '';
-    const button = (id: string, text: string, on: boolean | null = null, extra = '', style = '') =>
-      `<button class="z ${on ? 'on' : ''} ${extra}" data-id="${id}"${tab}${on === null ? '' : ` aria-pressed="${on}"`} style="${style}"><span class="z">${text}</span></button>`;
+    const button = (id: string, text: string, on: boolean | null = null, extra = '', style = '', disabled = false) =>
+      `<button class="z ${on ? 'on' : ''} ${extra}" data-id="${id}"${tab}${disabled ? ' disabled' : ''}${on === null ? '' : ` aria-pressed="${on}"`} style="${style}"><span class="z">${text}</span></button>`;
     const fields = Array.from({ length: choices.solo ? 1 : choices.players }, (_, i) =>
       `<input class="z" data-id="name${i}"${tab} maxlength="14" autocomplete="off" spellcheck="false" style="--c:${COLOR_CHOICES[choices.solo ? choices.color : i]}" aria-label="${t('stereo.name', { n: i + 1 })}" value="${esc(choices.names[i] ?? '')}">`).join('');
     const caption = (text: string) => `<div class="line"><span class="z caption">${text}</span></div>`;
@@ -132,7 +141,14 @@ export function createMenu(root: HTMLElement, choices: Choices, actions: MenuAct
         <div class="line"><h1 class="z code">${esc(lobby.code)}</h1></div>
         <div class="line">${button('copy', copied ? (copied.ok ? `✓ ${t('online.copied')}` : t('online.copyFailed')) : `🔗 ${t('online.copy')}`)}</div>
         ${copied && !copied.ok ? `<div class="line"><span class="z caption link">${esc(copied.link)}</span></div>` : note(t('online.share'))}
-        <div class="opts who">${lobby.names.map((n, i) => `<div class="z" style="--c:${COLOR_CHOICES[i]}">${esc(n)}</div>`).join('')}</div>
+        <div class="opts who">${lobby.names.map((n, i) => `<div class="z" style="--c:${COLOR_CHOICES[lobby!.colors[i]!]}">${esc(n)}</div>`).join('')}</div>
+        ${caption(t('online.you'))}
+        <input class="z" data-id="lobbyName"${tab} maxlength="14" autocomplete="off" spellcheck="false" style="--c:${COLOR_CHOICES[lobby.colors[lobby.seat]!]}" aria-label="${t('online.name')}" value="${esc(nameBox.value(lobby.names[lobby.seat]!))}">
+        <div class="line swatches">${COLOR_CHOICES.map((c, i) => {
+          const mine = lobby!.colors[lobby!.seat] === i;
+          const taken = !mine && lobby!.colors.includes(i);
+          return button(`mine${i}`, `<b class="sr">${taken ? t('color.taken', { color: t(`color.${i}`) }) : t(`color.${i}`)}</b>`, mine, 'swatch', `--c:${c}`, taken);
+        }).join('')}</div>
         ${lobby.seat === 0 ? `<div class="line">${button('go', t('online.start'), null, 'primary')}</div>` : note(t('online.wait'))}
         ${notice ? note(notice, '#c8434f') : ''}
         <div class="line">${button('leaveRoom', t('online.leave'))}</div>
@@ -168,6 +184,13 @@ export function createMenu(root: HTMLElement, choices: Choices, actions: MenuAct
 
   function render() {
     const active = document.activeElement as HTMLElement | null;
+    // Somebody else coming or going must not disturb a name being typed.
+    if (page === 'lobby' && lobby && eyes[0]!.querySelector('[data-id="lobbyName"]')) {
+      eyes.forEach((eye, side) => patch(eye, markup(side)));
+      mark('focused', active && root.contains(active) ? active.dataset.id : undefined);
+      fit();
+      return pointer?.refresh();
+    }
     const focused = active && root.contains(active) && active.dataset.id
       ? { id: active.dataset.id, side: eyes.findIndex((eye) => eye.contains(active)) } : null;
     eyes.forEach((eye, side) => (eye.innerHTML = markup(side)));
@@ -182,7 +205,11 @@ export function createMenu(root: HTMLElement, choices: Choices, actions: MenuAct
     if (id === 'resume') return actions.resume();
     if (id === 'settings' || id === 'back') page = id === 'settings' ? 'settings' : 'setup';
     else if (id === 'enter') return void enter();
-    else if (id === 'go') return void run(actions.startOnline());
+    else if (id === 'go') return void run(nameBox.send().then(() => actions.startOnline()));
+    else if (id.startsWith('mine')) {
+      const color = Number(id.slice(4));
+      return void (lobby && lobby.colors[lobby.seat] !== color && change({ color }));
+    }
     else if (id === 'copy') return void copy();
     else if (id === 'leaveRoom') { actions.leaveOnline(); page = 'setup'; lobby = null; notice = ''; }
     else if (id === 'return') return actions.returnToGame();
@@ -240,6 +267,7 @@ export function createMenu(root: HTMLElement, choices: Choices, actions: MenuAct
     const el = e.target as HTMLInputElement;
     const id = el.dataset.id!;
     if (id === 'myName') nickname = el.value;
+    else if (id === 'lobbyName') nameBox.type(el.value);
     else if (id === 'code') {
       code = el.value;
       // The button changes between "Create" and "Join" without drawing the menu again, which would lose the cursor.
@@ -250,7 +278,17 @@ export function createMenu(root: HTMLElement, choices: Choices, actions: MenuAct
     }
   });
   pair.addEventListener('focusin', (e) => mark('focused', target(e)?.dataset.id));
-  pair.addEventListener('focusout', () => mark('focused', undefined));
+  pair.addEventListener('focusout', (e) => {
+    mark('focused', undefined);
+    const el = e.target as HTMLInputElement;
+    if (el.dataset.id !== 'lobbyName' || !lobby) return;
+    void nameBox.send();
+    nameBox.left();
+    for (const box of root.querySelectorAll<HTMLInputElement>('[data-id="lobbyName"]')) box.value = nameBox.value(lobby.names[lobby.seat]!);
+  });
+  pair.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && target(e)?.dataset.id === 'lobbyName') target(e)!.blur();
+  });
 
   pair.addEventListener('pointermove', (e) => mark('lit', target(e)?.dataset.id));
   pair.addEventListener('pointerleave', () => mark('lit', undefined));
@@ -306,6 +344,7 @@ export function createMenu(root: HTMLElement, choices: Choices, actions: MenuAct
     },
     /** The online room, until the game starts. */
     showLobby(next: Lobby) {
+      if (lobby?.code !== next.code) nameBox.reset();
       lobby = next;
       page = 'lobby';
       notice = '';

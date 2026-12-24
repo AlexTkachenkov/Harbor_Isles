@@ -106,6 +106,7 @@ button .icon { margin-left: .15em; }
 .code-row { display: flex; justify-content: center; align-items: center; gap: 10px; }
 #menu h1.code { letter-spacing: 3px; cursor: text; -webkit-user-select: all; user-select: all; }
 .code-row button { min-height: 32px; padding: 4px 10px; font-size: 13px; }
+#lobbyName { min-width: 0; background: var(--panel); border: 1.5px solid var(--line); border-left: 6px solid var(--c); border-radius: 8px; padding: 7px 10px; -webkit-user-select: text; user-select: text; }
 .lobby div { border-left: 6px solid var(--c); padding: 6px 10px; font-weight: 700; }
 #menu small { color: var(--muted); }
 /* "Resume" with the round under it, as tall as the button beside it. */

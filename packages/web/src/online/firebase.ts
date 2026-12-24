@@ -6,8 +6,8 @@
  * Data layout (database.rules.json enforces who may touch what):
  *   rooms/CODE/meta           { host, started, at }
  *   rooms/CODE/seats/0..3     { uid, name }
- *   rooms/CODE/views/UID      that player's view, as JSON text
- *   rooms/CODE/actions/ID     moves waiting for the referee
+ *   rooms/CODE/views/UID      that player's view, as JSON text; before the start, everyone's colours (lobby.ts)
+ *   rooms/CODE/actions/ID     moves waiting for the referee; before the start, changes of name or colour
  *   rooms/CODE/replies/UID    the referee's answer to a player's last move
  *   secrets/CODE              the full game, readable by the host only
  */
@@ -23,8 +23,9 @@ import {
 } from '../../../engine/src/index.ts';
 import type { Session } from '../session/session.ts';
 import { signInAsGuest } from './auth.ts';
-import { keepTicket, keptTicket, type OnlineBackend, type OnlineRoom, type RoomEvents } from './backend.ts';
+import { keepTicket, keptTicket, type Lobby, type OnlineBackend, type OnlineRoom, type Profile, type RoomEvents } from './backend.ts';
 import { firebaseConfig } from './config.ts';
+import { profileRequest, readColors, readProfileRequest, seatColors, writeColors, type Colors } from './lobby.ts';
 import { readSnapshot, type Snapshot } from './snapshot.ts';
 
 const app = initializeApp(firebaseConfig);
@@ -42,7 +43,7 @@ const REPLY_WAIT = 12_000;
 
 interface Ticket { code: string; firebase: true }
 interface Member { seat: number; uid: string; name: string }
-interface Secret { seq: number; state: GameState; players: { uid: string; name: string }[] }
+interface Secret { seq: number; state: GameState; players: { uid: string; name: string; color?: number }[] }
 
 const randoms = (n: number) => crypto.getRandomValues(new Uint32Array(n));
 const newCode = () => [...randoms(6)].map((n) => ALPHABET[n % ALPHABET.length]).join('');
@@ -72,6 +73,15 @@ function members(snapshot: DataSnapshot): Member[] {
   return list.sort((a, b) => a.seat - b.seat);
 }
 
+/** What the screen shows of a room before the game starts. */
+function lobbyOf(code: string, uid: string, seated: Member[], known: Colors): Lobby {
+  const colors = seatColors(seated, known);
+  return {
+    code, seat: seated.findIndex((m) => m.uid === uid),
+    names: seated.map((m) => m.name), colors: seated.map((m) => colors[m.uid]!),
+  };
+}
+
 /** What the screen sees of an online game, for the host and for guests. */
 class FirebaseSession implements Session {
   private listeners: ((events: GameEvent[]) => void)[] = [];
@@ -87,6 +97,7 @@ class FirebaseSession implements Session {
   }
 
   get names() { return this.latest.names; }
+  get colors() { return this.latest.colors; }
   seat() { return this.latest.seat; }
   controls(player: PlayerId) { return player === this.latest.seat; }
   view() { return this.latest.view; }
@@ -105,6 +116,9 @@ class FirebaseSession implements Session {
 class Host implements OnlineRoom {
   private stops: Unsubscribe[] = [];
   private seated: Member[] = [];
+  private colors: Colors = {};
+  /** While the first deal is being written. */
+  private starting: Promise<void> | null = null;
   private secret: Secret | null = null;
   private session: FirebaseSession | null = null;
   private code: string;
@@ -121,25 +135,79 @@ class Host implements OnlineRoom {
     keepTicket<Ticket>({ code: this.code, firebase: true });
     const saved = (await get(ref(db, `secrets/${this.code}`))).val() as string | null;
     if (saved) this.begin(JSON.parse(saved) as Secret);
-    this.stops.push(onValue(room(this.code, 'seats'), (snapshot) => {
-      this.seated = members(snapshot);
-      if (!this.secret) this.events.lobby({ code: this.code, seat: 0, names: this.seated.map((m) => m.name) });
-    }));
+    // After a reload in the lobby, the colours are in the host's own view.
+    else this.colors = readColors((await get(room(this.code, `views/${this.uid}`))).val()) ?? {};
+    this.stops.push(
+      onValue(room(this.code, 'seats'), (snapshot) => {
+        this.seated = members(snapshot);
+        this.lobby();
+      }),
+      onChildAdded(room(this.code, 'actions'), (child) => this.receive(child)),
+    );
+  }
+
+  /** Show the room as it is now, and tell everyone their colours if somebody came or went. */
+  private lobby() {
+    if (this.secret || this.starting) return;
+    const colors = seatColors(this.seated, this.colors);
+    const news = writeColors(colors) !== writeColors(this.colors);
+    this.colors = colors;
+    if (news) void update(ref(db), this.colorViews()).catch(() => {});
+    this.events.lobby(lobbyOf(this.code, this.uid, this.seated, colors));
+  }
+
+  private colorViews(): Record<string, unknown> {
+    return Object.fromEntries(this.seated.map((m) => [`rooms/${this.code}/views/${m.uid}`, writeColors(this.colors)]));
+  }
+
+  async change(profile: Profile) {
+    const error = this.setProfile(this.uid, profile);
+    if (error) throw new Error(error);
+  }
+
+  /** Give a player a new name or colour, if they may have it. Returns an error code, or null. */
+  private setProfile(uid: string, { name, color }: Profile, extra: Record<string, unknown> = {}): string | null {
+    if (this.secret || this.starting) return 'alreadyStarted';
+    const member = this.seated.find((m) => m.uid === uid);
+    if (!member) return 'notSeated';
+    const changes = { ...extra };
+    if (name !== undefined) {
+      try { changes[`rooms/${this.code}/seats/${member.seat}/name`] = cleanName(name); } catch { return 'needName'; }
+    }
+    if (color !== undefined) {
+      if (this.seated.some((m) => m.uid !== uid && this.colors[m.uid] === color)) return 'colorTaken';
+      this.colors = { ...this.colors, [uid]: color };
+      Object.assign(changes, this.colorViews());
+    }
+    // As with moves, this browser sees its own writes at once.
+    void update(ref(db), changes).catch(() => {});
+    this.lobby();
+    return null;
   }
 
   async start() {
-    if (this.secret) throw new Error('alreadyStarted');
+    if (this.secret || this.starting) throw new Error('alreadyStarted');
     if (this.seated.length < 2) throw new Error('needPlayers');
-    const players = this.seated.map(({ uid, name }) => ({ uid, name }));
+    const players = this.seated.map(({ uid, name }) => ({ uid, name, color: this.colors[uid]! }));
     const seed = [...randoms(4)].join('-');
     const secret: Secret = { seq: 1, state: createGame({ players: players.length, seed }), players };
-    await this.write(secret, []).catch(fail);
-    this.begin(secret);
+    this.starting = this.write(secret, []);
+    try {
+      await this.starting;
+      this.begin(secret);
+    } catch (e) {
+      fail(e);
+    } finally {
+      this.starting = null;
+      this.lobby(); // shows nothing once the game is on
+    }
   }
 
   private snapshot(secret: Secret, seat: number, events: GameEvent[]): Snapshot {
     return {
       seq: secret.seq, seat, names: secret.players.map((p) => p.name),
+      // A game saved before colours could be picked has the usual ones.
+      colors: secret.players.map((p, i) => p.color ?? i),
       view: viewFor(secret.state, seat), events: eventsFor(events, seat),
     };
   }
@@ -157,7 +225,6 @@ class Host implements OnlineRoom {
   private begin(secret: Secret) {
     this.secret = secret;
     this.session = new FirebaseSession(this.code, this.snapshot(secret, 0, []), async (action) => this.play(0, action));
-    this.stops.push(onChildAdded(room(this.code, 'actions'), (child) => this.receive(child)));
     this.events.session(this.session);
   }
 
@@ -176,15 +243,26 @@ class Host implements OnlineRoom {
   }
 
   private receive(child: DataSnapshot) {
+    // A guest can be quicker than the answer to the first deal, so their move waits for it.
+    if (this.starting) return void this.starting.catch(() => {}).then(() => this.receive(child));
     const { uid, id, action } = child.val() as { uid: string; id: number; action: string };
-    const seat = this.secret!.players.findIndex((p) => p.uid === uid);
     const done = { [`rooms/${this.code}/actions/${child.key}`]: null };
+    if (!this.secret) {
+      const profile = readProfileRequest(action);
+      return this.answer(uid, id, profile ? this.setProfile(uid, profile, done) : 'badAction', done);
+    }
+    const seat = this.secret.players.findIndex((p) => p.uid === uid);
     if (seat < 1) return void update(ref(db), done);
     let error: string | null = 'badAction';
     try {
       const parsed = JSON.parse(action) as Action;
       if (parsed && typeof parsed === 'object') error = this.play(seat, parsed, done);
     } catch { /* not JSON */ }
+    this.answer(uid, id, error, done);
+  }
+
+  /** Tell a player what became of their request. One that went through has already left the queue. */
+  private answer(uid: string, id: number, error: string | null, done: Record<string, unknown>) {
     const reply = { [`rooms/${this.code}/replies/${uid}`]: { id, error } };
     void update(ref(db), error ? { ...reply, ...done } : reply);
   }
@@ -203,7 +281,11 @@ class Host implements OnlineRoom {
 class Guest implements OnlineRoom {
   private stops: Unsubscribe[] = [];
   private session: FirebaseSession | null = null;
+  private seated: Member[] = [];
+  private colors: Colors = {};
   private moves = 0;
+  /** Changes of name and colour go one at a time, because there is one place for the answer. */
+  private changing: Promise<unknown> = Promise.resolve();
   private code: string;
   private uid: string;
   private events: RoomEvents;
@@ -225,16 +307,17 @@ class Guest implements OnlineRoom {
         if (!finished) this.events.gone();
       }),
       onValue(room(this.code, 'seats'), (snapshot) => {
-        if (this.session) return;
-        const list = members(snapshot);
-        const seat = list.findIndex((m) => m.uid === this.uid);
-        if (seat >= 0) this.events.lobby({ code: this.code, seat, names: list.map((m) => m.name) });
+        this.seated = members(snapshot);
+        this.lobby();
       }),
       onValue(room(this.code, `views/${this.uid}`), (snapshot) => {
         const text = snapshot.val() as string | null;
         if (!text) return;
         const view = readSnapshot(text);
-        if (!view) return;
+        if (!view) {
+          this.colors = readColors(text) ?? this.colors;
+          return this.lobby();
+        }
         if (this.session) return this.session.receive(view);
         this.session = new FirebaseSession(this.code, view, (action) => this.send(action));
         this.events.session(this.session);
@@ -242,8 +325,22 @@ class Guest implements OnlineRoom {
     );
   }
 
-  /** Put a move in the queue and wait for the referee's answer. */
-  private send(action: Action): Promise<string | null> {
+  private lobby() {
+    if (this.session) return;
+    const lobby = lobbyOf(this.code, this.uid, this.seated, this.colors);
+    if (lobby.seat >= 0) this.events.lobby(lobby);
+  }
+
+  async change(profile: Profile) {
+    const wish = profile.name === undefined ? profile : { ...profile, name: cleanName(profile.name) };
+    const answer = this.changing.then(() => this.send(profileRequest(wish)));
+    this.changing = answer;
+    const error = await answer;
+    if (error) throw new Error(error);
+  }
+
+  /** Put a move, or a change in the lobby, in the queue and wait for the referee's answer. */
+  private send(action: object): Promise<string | null> {
     const id = Date.now() * 100 + (this.moves++ % 100);
     return new Promise((resolve) => {
       let stop: Unsubscribe | null = null;
