@@ -159,6 +159,9 @@ machine stays supported; README, "Host it", has the steps and the limits.
 - A canvas board seen through one camera. Two looks: **Simple** (flat pictures) and **Illustrated** (3D models, the default).
 - In both looks the resources, buildings and moves are the same; only the drawing differs.
 - README has the state of each model and the list of models to revise. Approved drafts are in `docs/drafts/`.
+- When your own turn starts, "Your turn!" crosses the board, and is said again if you were in another tab. A frame round the board,
+  a tinted prompt and the tab's title stay for the whole turn, also with animations off. A screen that several players
+  share keeps the short banner with the name.
 - Every rule event has an animation and a log line, in `packages/web/src/effects.ts`. The build fails if one is missing.
 
 ## 8. Next
