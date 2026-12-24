@@ -93,3 +93,52 @@ test('names and colours change in the lobby, for everyone, under the rules as th
   }
   assert.deepEqual(refused, [], 'the rules allowed every write');
 });
+
+test('messages and whispers reach only their readers, under the rules as they are', async () => {
+  const tabs = { ann: await tab('ann2'), ben: await tab('ben2'), cal: await tab('cal2') };
+  people.next = 'ann2';
+  const host = await tabs.ann.backend.create('Ann', tabs.ann.events);
+  await settle();
+  const { code } = tabs.ann.seen.lobby!;
+  for (const who of ['ben', 'cal'] as const) {
+    people.next = `${who}2`;
+    await tabs[who].backend.join(code, who, tabs[who].events);
+  }
+  await settle();
+  await host.start();
+  await settle();
+  const session = (t: Awaited<ReturnType<typeof tab>>) => t.seen.session!;
+  const texts = (t: Awaited<ReturnType<typeof tab>>) => session(t).chat!.all().map((m) => m.text);
+  let boards = 0;
+  for (const t of Object.values(tabs)) session(t).subscribe(() => { boards++; });
+
+  assert.equal(await session(tabs.ann).chat!.say('hello <all>', null), null);
+  assert.equal(await session(tabs.ben).chat!.say(' for Cal ', 2), null);
+  assert.equal(await session(tabs.cal).chat!.say('for Ann', 0), null);
+  await settle();
+  assert.deepEqual(texts(tabs.ann), ['hello <all>', 'for Ann'], 'a whisper between guests is not shown to the host');
+  assert.deepEqual(texts(tabs.ben), ['hello <all>', 'for Cal']);
+  assert.deepEqual(texts(tabs.cal), ['hello <all>', 'for Cal', 'for Ann']);
+  assert.equal(boards, 0, 'talking does not disturb the board');
+
+  assert.equal(await session(tabs.ben).chat!.say('   ', null), 'emptyMessage');
+  assert.equal(await session(tabs.ben).chat!.say('me', 1), 'badRequest');
+  // A message and a move at the same moment each get their own answer.
+  const [talk, move] = await Promise.all([
+    session(tabs.ben).chat!.say('both', null), session(tabs.ben).send({ type: 'nonsense' } as never)]);
+  assert.equal(talk, null);
+  assert.match(String(move), /unknownAction|notYourTurn/);
+  for (let i = 0; i < 3; i++) assert.equal(await session(tabs.ben).chat!.say(`${i}`, null), null);
+  assert.equal(await session(tabs.ben).chat!.say('too many', null), 'chatTooFast');
+
+  // Everybody still has their own part of it after a reload, the host too.
+  const before = Object.fromEntries(Object.entries(tabs).map(([who, t]) => [who, texts(t)]));
+  for (const who of ['ann', 'cal'] as const) {
+    ticket = JSON.stringify({ code, firebase: true });
+    const later = await tab(`${who}2`);
+    await later.backend.resume(later.events);
+    await settle();
+    assert.deepEqual(texts(later), before[who]);
+  }
+  assert.deepEqual(refused, [], 'the rules allowed every write');
+});
