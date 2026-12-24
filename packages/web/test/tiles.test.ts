@@ -22,7 +22,8 @@ test('every land has a tile, modelled in finite points with a real colour on eac
 });
 
 test('nothing stands where the number token lies', () => {
-  for (const land of LANDS) {
+  // The desert never gets a number, so it may be built on in the middle.
+  for (const land of LANDS.filter((l) => l !== 'wasteland')) {
     const { layers, rest } = tile(land);
     for (const f of layers.flat()) for (const [x, y, up] of f.points) {
       if (Math.hypot(x, y) < TOKEN) assert.ok(up <= rest + 0.01, `${land}: something ${up} high at ${x}, ${y}`);
