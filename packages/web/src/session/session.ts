@@ -4,6 +4,7 @@
  * only this seat's redacted view.
  */
 import type { Action, GameEvent, GameState, PlayerId } from '../../../engine/src/index.ts';
+import type { Chat } from './chat.ts';
 
 export interface Session {
   readonly names: string[];
@@ -11,6 +12,8 @@ export interface Session {
   readonly colors?: number[];
   /** The join code, for online games. */
   readonly code?: string;
+  /** What the players say to each other, for online games. */
+  readonly chat?: Chat;
   /** The seat this screen is acting for right now. */
   seat(): PlayerId;
   /** True if this screen may act for that seat. */

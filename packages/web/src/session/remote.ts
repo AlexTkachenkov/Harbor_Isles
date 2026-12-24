@@ -1,9 +1,10 @@
 /** Play against a self-hosted server (packages/server). The server is the referee. */
-import { legalActions, type Action, type GameEvent, type GameState } from '../../../engine/src/index.ts';
+import { legalActions, type Action, type ChatMessage, type GameEvent, type GameState } from '../../../engine/src/index.ts';
+import { Chat } from './chat.ts';
 import type { Session } from './session.ts';
 
 export interface Ticket { code: string; token: string }
-export interface Snapshot { code: string; seat: number; names: string[]; colors: number[]; view: GameState | null; events: GameEvent[] }
+export interface Snapshot { code: string; seat: number; names: string[]; colors: number[]; view: GameState | null; events: GameEvent[]; chat?: ChatMessage[] }
 
 export async function call<T = { error?: string | null }>(path: string, data: object): Promise<T> {
   const res = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) });
@@ -65,10 +66,12 @@ export class RemoteSession implements Session {
   private listeners: ((events: GameEvent[]) => void)[] = [];
   private latest: Snapshot;
   private ticket: Ticket;
+  readonly chat: Chat;
 
   constructor(ticket: Ticket, first: Snapshot) {
     this.ticket = ticket;
     this.latest = first;
+    this.chat = new Chat('server', first.chat ?? [], (text, to) => this.post('chat', { text, to }));
   }
 
   get names() { return this.latest.names; }
@@ -78,15 +81,19 @@ export class RemoteSession implements Session {
   controls(player: number) { return player === this.latest.seat; }
   view() { return this.latest.view!; }
   legal() { return legalActions(this.view(), this.seat()); }
-  async send(action: Action) {
+  send(action: Action) { return this.post('action', { action }); }
+  private async post(verb: string, data: object): Promise<string | null> {
     try {
-      const reply = await call(`/api/rooms/${this.ticket.code}/action`, { token: this.ticket.token, action });
+      const reply = await call(`/api/rooms/${this.ticket.code}/${verb}`, { token: this.ticket.token, ...data });
       return reply.error ?? null;
     } catch { return 'offline'; }
   }
   subscribe(listener: (events: GameEvent[]) => void) { this.listeners.push(listener); }
   receive(snapshot: Snapshot) {
+    const before = this.latest;
     this.latest = snapshot;
+    // A message changes nothing on the board, so whatever the player is doing there goes on.
+    if (this.chat.receive(snapshot.chat ?? []) && !snapshot.events.length && JSON.stringify(before.view) === JSON.stringify(snapshot.view)) return;
     for (const listener of this.listeners) listener(snapshot.events);
   }
 }
