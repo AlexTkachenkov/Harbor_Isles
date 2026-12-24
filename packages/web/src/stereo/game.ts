@@ -23,7 +23,7 @@ const ZOOM_KEY = 'harbor-isles.stereo.zoom';
 /** How far a fully raised button stands out, in pixels between the copies at the usual size. */
 const BUTTON_RISE = 1.4;
 /** The parts GameUI writes, repeated in the right-hand copy. */
-const COPIED = ['players', 'prompt', 'hand', 'actions', 'modal'];
+const COPIED = ['players', 'prompt', 'news', 'hand', 'actions', 'modal'];
 
 export interface StereoGame extends PairedBoard {
   /** Call each time the game comes on screen: picks up the menu's size and eye settings. */
@@ -168,12 +168,13 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
     setEyes(menu.classList.contains('cross'));
   };
 
-  // A long dialog scrolled in one copy scrolls in the other, or the eyes see two different things.
+  // A long dialog or the news line scrolled in one copy scrolls in the other, or the eyes see two different things.
   for (const eye of eyes) {
     eye.addEventListener('scroll', (e) => {
       const from = e.target as HTMLElement;
       const sheets = eyes.map((other) => other.querySelector<HTMLElement>('.sheet'));
       if (from.classList.contains('sheet')) for (const sheet of sheets) if (sheet && sheet !== from) sheet.scrollTop = from.scrollTop;
+      if (from.id === 'news') for (const other of eyes) if (other !== eye) within(other, 'news').scrollLeft = from.scrollLeft;
     }, true);
   }
 
