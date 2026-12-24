@@ -994,10 +994,10 @@ function temple(scene, on) {
 }
 /** Dunes, a few cacti and small stones around the temple. */
 function scraps(scene, on, seed, avoid) {
-  for (const [x, y, sz, a] of [[-0.4, 0.6, 0.8, 0.3], [0.72, -0.28, 0.7, -0.4], [-0.1, 0.8, 0.75, 0]]) on(x, y, () => dune(scene, x, y, sz, a));
-  const taken = [...avoid, [0, 0, 0.52], [-0.4, 0.6, 0.2], [0.72, -0.28, 0.16], [-0.1, 0.8, 0.18]];
-  fill(on, seed, 3, 0.3, 0.12, taken, (x, y, r, k) => saguaro(scene, x, y, 0.55 + 0.3 * r, k * 2));
-  fill(on, seed + 10, 12, 0.11, 0.07, taken, (x, y, r) => boulder(scene, x, y, 0.3 + r * 0.25));
+  for (const [x, y, sz, a] of [[-0.4, 0.6, 0.8, 0.3], [0.72, -0.28, 0.7, -0.4], [0.3, 0.68, 0.75, 0], [0.55, 0.1, 0.6, 0.5]]) on(x, y, () => dune(scene, x, y, sz, a));
+  const taken = [...avoid, [0, 0, 0.52], [-0.4, 0.6, 0.2], [0.72, -0.28, 0.16], [0.3, 0.68, 0.18], [0.55, 0.1, 0.14]];
+  fill(on, seed, 4, 0.3, 0.12, taken, (x, y, r, k) => saguaro(scene, x, y, 0.55 + 0.35 * r, k * 2));
+  fill(on, seed + 10, 7, 0.14, 0.07, taken, (x, y, r) => boulder(scene, x, y, 0.3 + r * 0.25));
 }
 const DESERT = {
   // A: rolling dunes, a small oasis, a tiki tent and two camels
@@ -1026,14 +1026,15 @@ const DESERT = {
   },
   // C: the temple ruins, with the red mounds bunched into the back left corner
   ruins(scene, on) {
+    // An empty desert: a few red mesas in the back left, a handful of cacti, low dunes and stones. The middle is plain sand for the number token.
     for (const [x, y, sz, rot] of [[-0.62, -0.3, 0.68, 0.3], [-0.5, -0.55, 0.55, 1], [-0.76, -0.04, 0.4, 0]]) on(x, y, () => mesa(scene, x, y, sz, rot));
-    temple(scene, on);
-    const O = [0.5, 0.58];                                              // a muddy spring with two palms, in the front right
-    flat(scene, ring(O[0], O[1], 0.12, 10), 0.002, '#9cb257');
-    flat(scene, ring(O[0], O[1], 0.07, 9), 0.004, '#4aa3b8');
-    for (const [dx, dy, sz, lean] of [[-0.09, -0.07, 0.5, 3.8], [0.07, -0.09, 0.42, 5.4]]) on(O[0] + dx, O[1] + dy, () => palm(scene, O[0] + dx, O[1] + dy, sz, lean));
-    scraps(scene, on, 73, [[-0.55, -0.4, 0.4], [0, -0.6, 0.25], [O[0], O[1], 0.22], [0.52, 0.44, 0.1], [-0.5, 0.5, 0.1]]);
+    flat(scene, ring(0, 0, TOKEN + 0.08, 24), 0.002, '#d6c392');                  // lightly swept sand under the token
+    flat(scene, ring(0.04, 0.05, 0.31, 24), 0.004, '#a58f5f');
+    flat(scene, ring(0, 0, 0.31, 24), 0.006, '#fbf3dc');                          // a stand-in for the game's token
+    for (let i = 0; i < 5; i++) flat(scene, [[-0.12 + i * 0.06 - 0.016, 0.1], [-0.12 + i * 0.06 + 0.016, 0.1], [-0.12 + i * 0.06 + 0.016, 0.13], [-0.12 + i * 0.06 - 0.016, 0.13]], 0.008, '#b7283a');
+    scraps(scene, on, 73, [[-0.55, -0.4, 0.4]]);
   },
+
 
   // D: a sandstone step pyramid and two obelisks instead of the mounds
   pyramid(scene, on) {
@@ -1088,12 +1089,12 @@ const desert = board([['desert', 0, 0]], { kind: 'ruins' });
 // The centres of the back, middle and front rows of tiles (rows are 1.5 apart; the board has five).
 const BACK_ROW = [0, -3], FRONT_ROW = [0, 3];
 stereoAB({
-  title: 'Number spot: desert temple ruins',
+  title: 'Number spot: empty desert',
   units: 2.45,
   aspect: 1.1,
   middle: [0.5, 0.53],
   depth: { floor: 0.45, above: 0.4 },
-  note: 'The temple ruins with the number spot in the middle: the temple court is now a paved octagon in the centre of the tile with the stand-in token on it (the game lays the real one on top), the gate and the broken columns stand round it, the red mounds are bunched in the back left, and a small spring with two palms sits in the front right.',
+  note: 'A quiet desert with the middle left for the number token: plain sand with the stand-in token on it (the game lays the real one on top), a few red mesas bunched in the back left, four cacti, low dunes and a few stones. No buildings and no water.',
   variants: [
     { id: 'A', name: 'Back row of tiles', at: BACK_ROW, draw: desert },
     { id: 'B', name: 'Middle row', at: MIDDLE, draw: desert },
