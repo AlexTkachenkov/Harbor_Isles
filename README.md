@@ -29,7 +29,7 @@ Asked for on 2026-12-24: each of these gets a new model in the illustrated look.
 | Asset | Where it stands |
 |---|---|
 | Number tokens | A flat chit of light wood with a rounded edge, its number and pips on top (`coin.ts`, B3 in the colours of option A, `docs/drafts/number-coins/`) |
-| Land tiles, with their trees, mountains and sheep | All six are in: woodland, grassland, wheat (with a turning windmill), clay, mountain and desert, each with room for its number |
+| Land tiles, with their trees, mountains and sheep | All six are in: woodland, grassland, wheat (with a turning windmill), clay, mountain and desert (temple ruins); each has room for its number, except the desert, which has none |
 | Settlements | In: a house with a wing, angled and sized by where it stands |
 | Harbor boats | In, angled and sized by where they float, each with its rate on the water beside it |
 | Piers | In: two narrow oak piers for each boat, one from each corner, as long as it takes to reach the hull |
@@ -142,12 +142,25 @@ same Settings screen, in the main menu and in the game's menu. Each choice is ke
 ## Stereogram edition
 
 `/stereo/` under the same address (locally `packages/web/dist/stereo/index.html`) has the menu and the game
-in side-by-side 3D: look through the screen until the two dots become three. Games on this device have their
-own saved game. Online play is on the main screen, above the local setup: a nickname and a code box, with
+in side-by-side 3D: look through the screen until the two dots become three. It shares the saved game with the
+regular page (see below). Online play is on the main screen, above the local setup: a nickname and a code box, with
 "Create new online game" (empty code) or "Join game". The lobby, the game and the menu over a running game
 are drawn in both eyes. `/stereo/?join=CODE` fills in the code box. It uses the same rooms as the regular
 page, so players on either page can share a game. Online play there needs Firebase (see below): the self-hosted
 server serves only the regular page.
+
+## The saved game
+
+A game on one device is saved in the browser after every move, and "Resume" in the main menu brings it back. The
+regular and the stereo page share this one game, so a game started on either can be resumed on the other. It stays
+in that browser: it does not move between a computer and a phone, or between two browsers.
+
+- Starting a new game replaces the saved one, whichever page it was started on.
+- Only one tab plays the saved game. Resuming it in a second tab sends the first one back to its menu, which says why.
+- Until 24 December 2026 each page had its own saved game. A browser with an unfinished one on both pages gets two
+  Resume buttons, marked with how far each game is, until one of them is finished.
+
+The code is `packages/web/src/session/saves.ts`.
 
 ## GitHub Pages
 

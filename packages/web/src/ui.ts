@@ -6,6 +6,7 @@ import {
 import { runEffects, type Stage } from './effects.ts';
 import { t } from './i18n/index.ts';
 import type { Highlights, Renderer, Spot } from './render/renderer.ts';
+import { progress } from './session/saves.ts';
 import type { Session } from './session/session.ts';
 import { createStage } from './stage.ts';
 import { resourceIcon } from './render/icons.ts';
@@ -304,7 +305,7 @@ export class GameUI {
   /** The corner of the action dock: the join code (online only) and the round. */
   private gameInfo(s: GameState): string {
     // A round is one turn for every player; turns are counted from the end of setup.
-    const round = s.turn.number ? t('info.round', { n: Math.ceil(s.turn.number / s.config.players) }) : t('info.setup');
+    const round = progress(s);
     const code = this.session.code ? `<span>${t('info.game')} <b>${esc(this.session.code)}</b></span>` : '';
     return `<div class="info">${code}<span>${round}</span></div>`;
   }

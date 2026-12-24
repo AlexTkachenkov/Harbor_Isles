@@ -93,6 +93,7 @@
   "menu.keep": "Keep playing",
   "menu.main": "Main menu",
   "menu.saved": "This game is saved. Resume it from the main menu.",
+  "menu.taken": "This game is now open in another tab. Resume brings it back here.",
   "menu.leave": "Leave game",
   "menu.leave.host": "Leaving ends the game for everyone.",
   "menu.leave.guest": "You can't rejoin, and the game will stall on your turns.",
