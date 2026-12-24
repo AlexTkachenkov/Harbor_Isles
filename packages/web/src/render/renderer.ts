@@ -364,6 +364,11 @@ export class Renderer {
         const [x, y] = this.harborSpot(edge);
         this.standing(x, y, pierShapes([a.x, a.y], [b.x, b.y], [x, y], [EYE[0] - x, EYE[1] - y, EYE[2]]), DEPTH.beach);
       }
+      // So do the shadows of what hovers. They keep still while the houses bob, so they need no repainting.
+      for (const id of this.floating()) this.mark(board.vertices[id]!.x, board.vertices[id]!.y, HOVER.size);
+      const chosen = this.chosen();
+      // The chosen one is as big as a built one, and so is what lies under it.
+      if (chosen) this.mark(chosen.x, chosen.y, 1 / HOUSE);
       this.land.draw(c, board.hexes, this.width, this.height);
       for (const h of board.hexes) this.highlight(h);
     }
@@ -574,8 +579,6 @@ export class Renderer {
       const e = board.edges[id]!;
       this.marker((board.vertices[e.a]!.x + board.vertices[e.b]!.x) / 2, (board.vertices[e.a]!.y + board.vertices[e.b]!.y) / 2);
     }
-    // The chosen one is as big as a built one, and so is what lies under it.
-    if (chosen) this.mark(chosen.x, chosen.y, 1 / HOUSE);
     if (floating.length) this.houses(floating.map((id) => board.vertices[id]!));
     if (this.ghost?.kind === 'edge' && !paved) this.trail(this.ghost.id, this.ghostColor, 0.1, 0.85);
     if (this.ghost?.kind === 'vertex') {
@@ -686,11 +689,11 @@ export class Renderer {
     return this.highlights.vertices.filter((id) => !s.buildings[id] && id !== chosen);
   }
 
-  /** What lies on the ground under a hovering settlement: a shadow, which shrinks as a house rises, and a ring around the spot. */
-  private mark(x: number, y: number, size: number, rise = 0) {
+  /** What lies on the ground under a hovering settlement: a shadow and a ring around the spot. */
+  private mark(x: number, y: number, size: number) {
     const c = this.ctx;
     // Both lie on the board, so in stereo they are no nearer than the tiles.
-    this.disc(x, y, 0.2 * size * (1 - rise * 2), 'rgba(0,0,0,.25)', 0, DEPTH.tile);
+    this.disc(x, y, 0.2 * size, 'rgba(0,0,0,.25)', 0, DEPTH.tile);
     this.path(circle(x, y, 0.25 * size), 0, DEPTH.tile);
     c.strokeStyle = 'rgba(255,255,255,.9)';
     c.lineWidth = 1.5;
@@ -700,7 +703,6 @@ export class Renderer {
   /** The floating houses: the settlement that would be built, smaller and the same everywhere. */
   private houses(at: { x: number; y: number }[]) {
     const floor = lift(still() ? 0 : this.step * BOB_STEP, HOVER);
-    for (const { x, y } of at) this.mark(x, y, HOVER.size, floor - HOVER.height);
     const picture = this.house();
     if (!picture) return;
     this.veil(HOVER.opacity, (l) => {

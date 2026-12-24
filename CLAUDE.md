@@ -50,7 +50,8 @@ In `packages/web/src`:
   stereo shifts things sideways per eye. Everything on the board goes through it, so angle and size follow from the place.
   Only the floating houses that mark open spots (`house.ts`) look the same everywhere. They are the built settlement
   (`settlement.ts`), painted once and stamped on every spot; the chosen one stands as it will once built.
-- `renderer.ts` paints in this order: sea and beach, tiles, piers, land, highlights, number tokens, built roads, raider; that
+- `renderer.ts` paints in this order: sea and beach, tiles, piers and the shadows of hovering houses, land, highlights,
+  number tokens, built roads, raider; that
   picture is kept, and over it, about 30 times a second: windmill sails, boats, floating roads, buildings, spots to choose.
 - **Land tiles** (`render/tiles/`): one file per terrain (`forest`, `pasture`, `field`, `claypit`, `mountain`, `wasteland`),
   each returning a model of lit faces built with `scene.ts`. `flowers.ts` and `props.ts` are shared pieces. Models are in the
