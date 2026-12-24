@@ -1,68 +1,235 @@
-import { t } from './i18n/index.ts';
+/**
+ * The page: which screen is up, the game on it, and online play. There are two displays, the regular one and stereo
+ * (display.ts). Each has a menu and a board of its own in its own part of the page, and only the one in use is in the
+ * document, so the ids that GameUI writes to are always that display's. Switching keeps the session, and with it the
+ * game or the online seat: only the screen is made again.
+ */
+import { DIFFICULTIES } from '../../ai/src/index.ts';
 import { copyText } from './clipboard.ts';
-import { logoSvg } from './render/logo.ts';
+import { startCursor } from './cursor.ts';
+import { display, displayLocked, setDisplay, showDisplay, type Display } from './display.ts';
+import { createFlatMenu } from './flat-menu.ts';
+import { t } from './i18n/index.ts';
+import { joinLink, readAddress } from './links.ts';
+import type { Lobby, OnlineBackend, OnlineRoom, RoomEvents } from './online/backend.ts';
+import { serverBackend } from './online/server.ts';
 import { Renderer } from './render/renderer.ts';
 import { LocalSession, type Saved } from './session/local.ts';
-import { DIFFICULTIES, type Difficulty } from '../../ai/src/index.ts';
-import type { OnlineBackend, OnlineRoom, Profile, RoomEvents } from './online/backend.ts';
-import { createNameBox } from './online/name-box.ts';
-import { serverBackend } from './online/server.ts';
 import { serverAvailable } from './session/remote.ts';
-import { COLOR_CHOICES, setFirstColor, setSeatColors } from './theme.ts';
-import { patch } from './patch.ts';
 import { pageSaves } from './session/saves.ts';
 import type { Session } from './session/session.ts';
-import { broughtGame } from './switch.ts';
-import { GameUI } from './ui.ts';
-import { appearance, setAppearance, type Appearance } from './appearance.ts';
-import { cursor, setCursor, startCursor } from './cursor.ts';
-import { animations, setAnimations } from './motion.ts';
-import { setVisuals, visuals } from './visuals.ts';
+import { createDuo, kept as linkedPhones } from './stereo/duo.ts';
+import { createStereoGame, type StereoGame } from './stereo/game.ts';
+import { createMenu, type Choices, type MenuActions, type MenuView } from './stereo/menu.ts';
+import { setFirstColor, setSeatColors } from './theme.ts';
+import { GameUI, type Exits, type PairedBoard, type Role, type Shared } from './ui.ts';
 import { createZoom, zoomButtons } from './zoom.ts';
 
 const $ = (id: string) => document.getElementById(id)!;
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const hot = (window as unknown as { claude?: { hot?: { data?: unknown; snapshot?: (f: () => unknown) => void; ready?: (f: (d: unknown) => void) => void } } }).claude?.hot;
 
-startCursor('flat');
+/** The game on screen, whichever display shows it. */
+let game: { session: Session; hide: boolean; role: Role } | null = null;
 let ui: GameUI | null = null;
-let local: LocalSession | null = null;
-let solo = true;
-let myColor = 0;
-const renderer = new Renderer($('canvas') as HTMLCanvasElement);
-// Before the effects layer, so that banners and messages pass over the buttons.
-$('fx').insertAdjacentHTML('beforebegin', zoomButtons());
-const zoom = createZoom({
-  look: (to, x, y) => renderer.look(to, x, y),
-  drag: () => renderer.drag,
-  root: $('board'),
-  active: () => !$('game').hidden && Boolean($('modal').hidden),
-});
-zoom.listen(renderer.canvas, (x, y) => ui?.tap(x, y));
+let backend: OnlineBackend | null = null;
+let room: OnlineRoom | null = null;
+/** The online room as last heard, until its game starts. */
+let lobby: Lobby | null = null;
 
+/** What the menu has picked. Both displays' menus show and change the same choices. */
+const choices: Choices = {
+  solo: true, players: 4, color: 0, level: DIFFICULTIES[0], hide: true,
+  names: [1, 2, 3, 4].map((n) => t('setup.name', { n })),
+  nickname: '', code: '',
+};
+
+/** The saved game, also shared with other tabs. */
 const saves = pageSaves({
-  taken() {
-    menu();
-    notice = t('menu.taken');
-    drawMenu();
-  },
-  changed() {
-    if (!ui && !onlineRoom && saves.resumable() !== resumable) drawMenu();
-  },
+  taken() { menu(t('menu.taken')); },
+  changed() { if (!ui && !room) screen().menu.offer(saves.resumable()); },
 });
 
-function begin(session: Session, hide: boolean) {
+/* ---------- the two displays ---------- */
+
+interface Screen {
+  menu: MenuView;
+  /** Bring the board on for a session, and give it to the game screen. */
+  board(session: Session): Renderer | PairedBoard;
+}
+interface StereoScreen extends Screen { duo: ReturnType<typeof createDuo> }
+
+const flatPart = $('display');
+/** Each display's part of the page, untouched until that display is first used. */
+const parts: Record<Display, HTMLElement> = { stereo: flatPart.cloneNode(true) as HTMLElement, flat: flatPart };
+let flat: Screen | null = null;
+let stereo: StereoScreen | null = null;
+
+const actions: MenuActions = {
+  display(next) {
+    if (next === display()) return;
+    switchTo(next);
+    screen().menu.showSettings();
+  },
+  start() {
+    const { solo, players, color, level, hide } = choices;
+    const names = Array.from({ length: players }, (_, i) =>
+      solo && i ? t('setup.botName', { n: i }) : choices.names[i]?.trim() || t('setup.name', { n: i + 1 }));
+    play(LocalSession.create(names, solo ? { hide: false, difficulty: level, color } : { hide }, saves.open()));
+  },
+  resume() {
+    const saved = saves.game();
+    if (saved) play(new LocalSession(saved, saves.open()));
+    else screen().menu.offer(null);
+  },
+  async enter(nickname, code) {
+    if (!backend) return t('error.offline');
+    try {
+      const entered = await (code ? backend.join(code, nickname, roomEvents) : backend.create(nickname, roomEvents));
+      room?.leave();
+      room = entered;
+      // A used link or code is dropped, so a later menu doesn't offer an old game.
+      choices.code = '';
+      forgetAddress();
+      return null;
+    } catch (e) {
+      return errorText((e as Error).message);
+    }
+  },
+  async startOnline() {
+    try { await room?.start(); return null; } catch (e) { return errorText((e as Error).message); }
+  },
+  async change(profile) {
+    try { await room?.change(profile); return null; } catch (e) { return errorText((e as Error).message); }
+  },
+  copyLink: (code) => copyText(joinLink(location.href, code)),
+  // Leaving a running game goes back to the main menu; leaving the room before the game does too.
+  leaveOnline: () => menu(),
+  returnToGame() {
+    $('menu').hidden = true;
+    $('game').hidden = false;
+    ui?.suspend(false);
+  },
+};
+
+function flatScreen(): Screen {
+  const part = parts.flat;
+  const find = <T extends HTMLElement>(id: string) => part.querySelector<T>(`#${id}`)!;
+  const renderer = new Renderer(find<HTMLCanvasElement>('canvas'));
+  // Before the effects layer, so that banners and messages pass over the buttons.
+  find('fx').insertAdjacentHTML('beforebegin', zoomButtons());
+  const zoom = createZoom({
+    look: (to, x, y) => renderer.look(to, x, y),
+    drag: () => renderer.drag,
+    root: find('board'),
+    active: () => part.isConnected && !find('game').hidden && Boolean(find('modal').hidden),
+  });
+  zoom.listen(renderer.canvas, (x, y) => ui?.tap(x, y));
+  return {
+    menu: createFlatMenu(find('menu'), choices, actions),
+    board() {
+      find('fx').innerHTML = '';
+      // Every game starts with the whole board in view.
+      zoom.look(1, 0, 0);
+      return renderer;
+    },
+  };
+}
+
+/** Side by side, on one screen or (for games on this device) split over two phones on the same seat (stereo/duo.ts). */
+function stereoScreen(): StereoScreen {
+  const menuRoot = $('menu'), gameRoot = $('game');
+  let board: StereoGame | null = null;
+  /** The stereo board, made the first time a game is shown. */
+  const theBoard = () => {
+    if (board) return board;
+    board = createStereoGame(gameRoot, menuRoot, (x, y) => (duo.mirroring ? duo.tap(x, y) : ui?.tap(x, y)));
+    duo.boardMade();
+    return board;
+  };
+  const view = createMenu(menuRoot, choices, actions);
+  const duo = createDuo({
+    menu: menuRoot,
+    game: gameRoot,
+    board: theBoard,
+    ui: () => ui,
+    mirrorUi(session, hide, color) {
+      $('log').innerHTML = '';
+      setFirstColor(color);
+      return new GameUI(session, theBoard(), hide, 'local', { menu: () => {}, leave: () => {}, display: () => {} });
+    },
+    home: menu,
+  });
+  return {
+    menu: view,
+    duo,
+    board(session) {
+      theBoard().show();
+      if (session instanceof LocalSession) duo.watch(session);
+      return duo.tee(theBoard());
+    },
+  };
+}
+
+/** The display in use, made the first time. It has to be in the document by then (see attach). */
+const screen = (): Screen => (display() === 'stereo' ? (stereo ??= stereoScreen()) : (flat ??= flatScreen()));
+
+/** Put the display in use on the page, in place of the other. */
+function attach() {
+  const part = parts[display()];
+  if (!part.isConnected) $('display').replaceWith(part);
+  startCursor(display());
+  screen().menu.setOnline(backend !== null);
+}
+
+/** Go on in the other display with whatever is on screen: the game, the online room or the menu. */
+function switchTo(next: Display, keep = true) {
+  if (next === display() || displayLocked()) return;
+  stereo?.duo.unlink();
+  const paused = ui !== null && $('game').hidden;
+  const open = ui?.retire();
+  if (keep) setDisplay(next);
+  else showDisplay(next);
+  attach();
+  if (game) {
+    begin(open);
+    if (paused) pause();
+  } else {
+    showMenu();
+    if (lobby) screen().menu.showLobby(lobby);
+    else screen().menu.show(saves.resumable());
+  }
+  if (next === 'stereo') stereo?.duo.open();
+}
+
+/* ---------- a game on screen ---------- */
+
+function showMenu() {
+  $('modal').hidden = true;
+  $('game').hidden = true;
+  $('menu').hidden = false;
+}
+
+/** Make the screen for `game`. `open` is what the screen before it had open, when only the display changed. */
+function begin(open?: Shared) {
+  const { session, hide, role } = game!;
+  lobby = null;
   $('menu').hidden = true;
   $('game').hidden = false;
-  $('fx').innerHTML = '';
+  const board = screen().board(session);
   $('log').innerHTML = '';
-  // Every game starts with the whole board in view.
-  zoom.look(1, 0, 0);
   if (session instanceof LocalSession) setFirstColor(session.color);
   else setSeatColors(session.colors);
-  const role = session instanceof LocalSession ? 'local' : session.seat() === 0 ? 'host' : 'guest';
   // Local games are saved, so the main menu can simply replace them. Online games keep running behind it.
-  ui = new GameUI(session, renderer, hide, role, { menu: role === 'local' ? menu : pause, leave: menu });
+  const exits: Exits = { menu: () => (role === 'local' ? menu() : pause()), leave: () => menu(), display: switchTo };
+  ui = new GameUI(session, board, hide, role, exits);
+  if (open) ui.adopt(open);
+}
+
+function play(session: LocalSession) {
+  game = { session, hide: session.hide, role: 'local' };
+  begin();
+  session.wake();
+  stereo?.duo.changed();
 }
 
 /** The main menu over a running online game: nothing is left or lost until "Leave game". */
@@ -70,26 +237,22 @@ function pause() {
   ui?.suspend(true);
   $('game').hidden = true;
   $('menu').hidden = false;
-  const sheet = (body: string) => ($('menu').innerHTML = `<div class="sheet"><h1 class="logo">${logoSvg(t('app.title'))}</h1>${body}</div>`);
-  const ask = () => {
-    sheet(`<p>${t('online.running')}</p>
-      <button class="primary" id="return">${t('online.return')}</button>
-      <button class="danger" id="abandon">${t('menu.leave')}</button>
-      <p>${t('online.keepTab')}</p>`);
-    $('return').onclick = () => {
-      $('menu').hidden = true;
-      $('game').hidden = false;
-      ui?.suspend(false);
-    };
-    $('abandon').onclick = () => {
-      sheet(`<p>${t(`menu.leave.${ui?.role ?? 'guest'}`)}</p>
-        <button class="primary" id="stay">${t('action.cancel')}</button>
-        <button class="danger" id="sure">${t('menu.leaveSure')}</button>`);
-      $('stay').onclick = ask;
-      $('sure').onclick = menu;
-    };
-  };
-  ask();
+  screen().menu.showRunning(ui?.role === 'host' ? 'host' : 'guest');
+}
+
+/** The main menu, with nothing running. `note` says why it came up by itself. */
+function menu(note = '') {
+  ui?.retire();
+  ui = null;
+  if (game?.session instanceof LocalSession) game.session.stop();
+  game = null;
+  lobby = null;
+  saves.release();
+  room?.leave();
+  room = null;
+  showMenu();
+  screen().menu.show(saves.resumable(), note);
+  stereo?.duo.changed();
 }
 
 // Closing the tab gives up an online seat, so ask first.
@@ -97,128 +260,17 @@ window.addEventListener('beforeunload', (e) => {
   if (ui && ui.role !== 'local' && ui.unfinished()) e.preventDefault();
 });
 
-function play(session: LocalSession) {
-  local = session;
-  begin(session, session.hide);
-  session.wake();
-}
-
-/**
- * What the main menu has picked. The choices, buttons and wording are the same as the stereo menu's
- * (stereo/menu.ts); only the layout differs.
- */
-const picks = {
-  players: 4,
-  level: DIFFICULTIES[0] as Difficulty,
-  hide: true,
-  names: [1, 2, 3, 4].map((n) => t('setup.name', { n })),
-};
-/** The settings take the place of the game's setup until "Back". */
-let settings = false;
-/** Why the menu came up by itself, if it did. */
-let notice = '';
-/** How far the game on the Resume button is. Null when there is no such button. */
-let resumable: string | null = null;
-
-function menu() {
-  ui = null;
-  local?.stop();
-  local = null;
-  saves.release();
-  leave();
-  $('modal').hidden = true;
-  $('game').hidden = true;
-  $('menu').hidden = false;
-  settings = false;
-  notice = '';
-  drawMenu();
-}
-
-function drawMenu() {
-  resumable = saves.resumable();
-  // Pressing a button draws the menu again, so keep what was typed in the online boxes.
-  const typed = { myName: (document.getElementById('myName') as HTMLInputElement | null)?.value, code: (document.getElementById('code') as HTMLInputElement | null)?.value };
-  const choice = (id: string, text: string, on: boolean | null = null, extra = '') =>
-    `<button data-id="${id}" class="${on ? 'on' : ''} ${extra}"${on === null ? '' : ` aria-pressed="${on}"`}>${text}</button>`;
-  const caption = (text: string) => `<h3>${text}</h3>`;
-  const options = `
-    ${caption(t('settings.graphics'))}
-    <div class="row">${(['simple', 'illustrated'] as const).map((v) => choice(`look-${v}`, t(`settings.${v}`), visuals() === v)).join('')}</div>
-    ${caption(t('settings.animations'))}
-    <div class="row">${choice('motion-on', t('settings.on'), animations())}${choice('motion-off', t('settings.off'), !animations())}</div>
-    ${caption(t('settings.appearance'))}
-    <div class="row">${(['auto', 'light', 'dark'] as const).map((a) => choice(`appearance-${a}`, t(`settings.${a}`), appearance() === a)).join('')}</div>
-    ${caption(t('settings.pointer'))}
-    <div class="row">${(['dot', 'mouse'] as const).map((c) => choice(`pointer-${c}`, t(`settings.${c}`), cursor() === c)).join('')}</div>
-    ${choice('back', t('settings.back'))}`;
-  const setup = `
-    <p>${t('app.tagline')}</p>
-    <div id="onlineSlot"></div>
-    <div class="row modes">${choice('modeAi', t('setup.mode.ai'), solo)}${choice('modeShared', t('setup.mode.shared'), !solo)}</div>
-    <div class="row"><h3>${t('setup.players')}</h3>${[2, 3, 4].map((n) => choice(`players${n}`, String(n), picks.players === n)).join('')}</div>
-    <div id="names">${[0, 1, 2, 3].map((i) =>
-      `<input data-id="name${i}" maxlength="14" aria-label="${t('stereo.name', { n: i + 1 })}" style="--c:${COLOR_CHOICES[solo ? myColor : i]}" value="${esc(picks.names[i]!)}" ${i >= (solo ? 1 : picks.players) ? 'hidden' : ''}>`).join('')}</div>
-    ${solo
-      ? `<div class="colors" role="group" aria-label="${t('setup.color')}">${COLOR_CHOICES.map((c, i) =>
-           `<button data-id="color${i}" class="${i === myColor ? 'on' : ''}" aria-pressed="${i === myColor}" style="--c:${c}" aria-label="${t(`color.${i}`)}"></button>`).join('')}</div>
-         <div class="row">${DIFFICULTIES.map((d) => choice(`level-${d}`, t(`setup.${d}`), picks.level === d)).join('')}</div>`
-      : `<div class="row">${choice('hide', t(picks.hide ? 'stereo.hideOn' : 'stereo.hideOff'), picks.hide)}</div>`}
-    <div class="row">${choice('start', t('setup.start'), null, 'primary')}${resumable ? choice('resume', `${t('stereo.resume')}<small>${resumable}</small>`) : ''}</div>
-    ${notice ? `<p>${notice}</p>` : ''}
-    ${choice('settings', t('settings.title'))}`;
-  $('menu').innerHTML = `<div class="sheet"><h1 class="logo">${logoSvg(t('app.title'))}</h1>${settings ? options : setup}</div>`;
-  if (!settings && online) {
-    addOnlineControls(online);
-    if (typed.myName !== undefined) ($('myName') as HTMLInputElement).value = typed.myName;
-    if (typed.code) ($('code') as HTMLInputElement).value = typed.code;
-  }
-}
-
-function pressMenu(id: string) {
-  if (id === 'start') {
-    const names = Array.from({ length: picks.players }, (_, i) =>
-      solo && i ? t('setup.botName', { n: i }) : picks.names[i]?.trim() || t('setup.name', { n: i + 1 }));
-    return play(LocalSession.create(names, solo ? { hide: false, difficulty: picks.level, color: myColor } : { hide: picks.hide }, saves.open()));
-  }
-  if (id === 'resume') {
-    const saved = saves.game();
-    return saved ? play(new LocalSession(saved, saves.open())) : drawMenu();
-  }
-  if (id === 'settings' || id === 'back') settings = id === 'settings';
-  else if (id.startsWith('look-')) setVisuals(id === 'look-simple' ? 'simple' : 'illustrated');
-  else if (id.startsWith('motion-')) setAnimations(id === 'motion-on');
-  else if (id.startsWith('appearance-')) setAppearance(id.slice(11) as Appearance);
-  else if (id.startsWith('pointer-')) setCursor(id === 'pointer-mouse' ? 'mouse' : 'dot');
-  else if (id === 'modeAi') solo = true;
-  else if (id === 'modeShared') solo = false;
-  else if (id === 'hide') picks.hide = !picks.hide;
-  else if (id.startsWith('players')) picks.players = Number(id.slice(7));
-  else if (id.startsWith('color')) myColor = Number(id.slice(5));
-  else {
-    const level = DIFFICULTIES.find((d) => `level-${d}` === id);
-    if (level) picks.level = level;
-  }
-  drawMenu();
-}
-
-$('menu').addEventListener('click', (e) => {
-  const el = (e.target as HTMLElement).closest<HTMLElement>('[data-id]');
-  if (el instanceof HTMLButtonElement) pressMenu(el.dataset.id!);
-});
-$('menu').addEventListener('input', (e) => {
-  const el = e.target as HTMLInputElement;
-  if (el.dataset.id?.startsWith('name')) picks.names[Number(el.dataset.id.slice(4))] = el.value;
+document.addEventListener('click', (e) => {
+  const at = e.target as HTMLElement;
+  // The button under the stereo menu and game.
+  if (at.closest('[data-regular]')) return switchTo('flat');
+  const el = at.closest<HTMLElement>('[data-act]');
+  if (!el || (el as HTMLButtonElement).disabled) return;
+  if (stereo?.duo.mirroring) stereo.duo.press(el);
+  else if (ui) void ui.click(el);
 });
 
 /* ---------- online play: a game server if one serves this page, otherwise Firebase ---------- */
-
-let online: OnlineBackend | null = null;
-let onlineRoom: OnlineRoom | null = null;
-
-function leave() {
-  onlineRoom?.leave();
-  onlineRoom = null;
-}
 
 async function findBackend(): Promise<OnlineBackend | null> {
   if (await serverAvailable()) return serverBackend;
@@ -233,145 +285,65 @@ function errorText(code: string) {
   return text.startsWith('error.') ? t('error.generic') : text;
 }
 
-/** The address that opens this page with the game's code already filled in. */
-const joinLink = (code: string) => `${location.origin}${location.pathname}#${code}`;
-/** The code in the address, when this page was opened from a join link. */
-const linkedCode = () => location.hash.slice(1).replace(/[^A-Za-z0-9]/g, '');
-/** A used link is dropped from the address, so a later menu doesn't offer an old game. */
-const forgetLink = () => {
-  if (location.hash) history.replaceState(null, '', location.pathname + location.search);
-};
-
-/** The code of the room on screen. */
-let room = '';
-const sayOnline = (text: string) => {
-  const note = document.getElementById('onlineError');
-  if (note) note.textContent = text;
-};
-/** Change this player's name or colour in the lobby. */
-async function change(profile: Profile) {
-  try {
-    await onlineRoom?.change(profile);
-    sayOnline('');
-  } catch (e) { sayOnline(errorText((e as Error).message)); }
-}
-const nameBox = createNameBox((name) => change({ name }));
-
 const roomEvents: RoomEvents = {
-  lobby: (lobby) => {
-    if (room !== lobby.code) nameBox.reset();
-    room = lobby.code;
-    const color = lobby.colors[lobby.seat]!;
-    const html = `<div class="sheet">
-      <div class="code-row"><h1 class="code">${lobby.code}</h1><button id="copy">🔗 ${t('online.copy')}</button></div>
-      <p>${t('online.share')}</p>
-      <h3>${t('online.players')}</h3>
-      <div class="lobby">${lobby.names.map((n, i) => `<div style="--c:${COLOR_CHOICES[lobby.colors[i]!]}">${esc(n)}</div>`).join('')}</div>
-      <h3>${t('online.you')}</h3>
-      <input id="lobbyName" maxlength="14" autocomplete="off" spellcheck="false" aria-label="${t('online.name')}" style="--c:${COLOR_CHOICES[color]}" value="${esc(nameBox.value(lobby.names[lobby.seat]!))}">
-      <div class="colors" id="lobbyColors" role="group" aria-label="${t('setup.color')}">${COLOR_CHOICES.map((c, i) => {
-        const taken = i !== color && lobby.colors.includes(i);
-        const label = taken ? t('color.taken', { color: t(`color.${i}`) }) : t(`color.${i}`);
-        return `<button data-color="${i}" class="${i === color ? 'on' : ''}" aria-pressed="${i === color}" ${taken ? 'disabled' : ''} style="--c:${c}" aria-label="${label}" title="${label}"></button>`;
-      }).join('')}</div>
-      ${lobby.seat === 0 ? `<button class="primary" id="go" ${lobby.names.length < 2 ? 'disabled' : ''}>${t('online.start')}</button>` : `<p>${t('online.wait')}</p>`}
-      <small id="onlineError"></small><button id="back">${t('online.leave')}</button></div>`;
-    // Somebody else coming or going must not disturb a name being typed.
-    if (document.getElementById('lobbyName')) patch($('menu'), html);
-    else $('menu').innerHTML = html;
-    $('back').onclick = menu;
-    $('copy').onclick = async () => {
-      const button = $('copy');
-      const link = joinLink(lobby.code);
-      const copied = await copyText(link);
-      button.textContent = copied ? `✓ ${t('online.copied')}` : t('online.copyFailed');
-      // No clipboard: show the link so it can be selected by hand.
-      const note = document.getElementById('onlineError');
-      if (!copied && note) { note.className = 'link'; note.textContent = link; }
-    };
-    const input = $('lobbyName') as HTMLInputElement;
-    input.oninput = () => nameBox.type(input.value);
-    input.onkeydown = (e) => { if (e.key === 'Enter') input.blur(); };
-    input.onblur = () => {
-      void nameBox.send();
-      nameBox.left();
-      input.value = nameBox.value(lobby.names[lobby.seat]!);
-    };
-    $('lobbyColors').onclick = (e) => {
-      const picked = (e.target as HTMLElement).closest<HTMLElement>('[data-color]')?.dataset.color;
-      if (picked !== undefined && Number(picked) !== color) void change({ color: Number(picked) });
-    };
-    if (lobby.seat === 0) $('go').onclick = async () => {
-      await nameBox.send();
-      await onlineRoom?.start().catch((e: Error) => sayOnline(errorText(e.message)));
-    };
+  lobby(next) {
+    lobby = next;
+    showMenu();
+    screen().menu.showLobby(next);
   },
-  session: (session) => begin(session, false),
-  gone: () => {
-    onlineRoom = null;
+  session(session) {
+    // A game that was on screen when a room took over makes way for it.
+    ui?.retire();
+    if (game?.session instanceof LocalSession) game.session.stop();
+    game = { session, hide: false, role: session.seat() === 0 ? 'host' : 'guest' };
+    begin();
+  },
+  gone() {
+    room = null;
     menu();
-    const note = document.getElementById('onlineError');
-    if (note) note.textContent = t('online.closed');
+    screen().menu.say(t('online.closed'));
   },
 };
 
-function addOnlineControls(backend: OnlineBackend) {
-  const box = document.createElement('div');
-  box.className = 'online';
-  box.innerHTML = `
-    <input id="myName" maxlength="14" placeholder="${t('online.name')}">
-    <input id="code" maxlength="6" placeholder="${t('online.code')}" autocapitalize="characters" autocomplete="off"
-      value="${linkedCode()}">
-    <button id="enter" class="primary"></button>
-    <small id="onlineError"></small><h3>${t('online.local')}</h3>`;
-  $('onlineSlot').replaceWith(box);
-  const value = (id: string) => ($(id) as HTMLInputElement).value.trim();
-  const button = $('enter') as HTMLButtonElement;
-  // One button: an empty code box makes a new game, a filled one joins it.
-  const label = () => (button.textContent = t(value('code') ? 'online.join' : 'online.create'));
-  $('code').oninput = label;
-  label();
-  if (linkedCode()) $('myName').focus();
-  button.onclick = async () => {
-    const code = value('code');
-    button.disabled = true;
-    $('onlineError').textContent = '';
-    try {
-      const entered = code
-        ? await backend.join(code.replace(/[^A-Za-z0-9]/g, ''), value('myName'), roomEvents)
-        : await backend.create(value('myName'), roomEvents);
-      leave();
-      onlineRoom = entered;
-      forgetLink();
-    } catch (e) {
-      const note = document.getElementById('onlineError');
-      if (note) note.textContent = errorText((e as Error).message);
-    }
-    button.disabled = false;
-  };
+/* ---------- opening the page ---------- */
+
+/** Once the address has done its work, a reload or a bookmark opens the page as usual. */
+function forgetAddress() {
+  if (location.hash || location.search) history.replaceState(null, '', location.pathname);
 }
 
-document.addEventListener('click', (e) => {
-  const el = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
-  if (el && ui && !(el as HTMLButtonElement).disabled) void ui.click(el);
+const asked = readAddress(location.href);
+if (asked.stereo) setDisplay('stereo');
+// Being one of two linked phones needs stereo, whatever this phone usually shows.
+if (asked.phone || linkedPhones()) showDisplay('stereo');
+if (!asked.join) forgetAddress();
+choices.code = asked.join;
+
+// A link pasted into an open tab only changes the address.
+window.addEventListener('hashchange', () => {
+  const { join, phone } = readAddress(location.href);
+  if (phone) {
+    forgetAddress();
+    if (!displayLocked()) switchTo('stereo', false);
+    stereo?.duo.open(phone);
+  } else if (join && !ui && !room) screen().menu.prefill(join);
 });
 
-// A join link pasted into an open tab only changes the address, so redraw the menu for it.
-window.addEventListener('hashchange', () => { if (!ui && !onlineRoom) menu(); });
-
 function start(data: unknown) {
+  attach();
   const kept = data as Saved | null | undefined;
   if (kept?.state) play(new LocalSession(kept, saves.open()));
-  else {
-    menu();
-    // Coming from the stereo page in the middle of a game.
-    if (broughtGame()) pressMenu('resume');
-  }
-  void findBackend().then(async (backend) => {
-    online = backend;
-    if (!backend) return;
-    onlineRoom = await backend.resume(roomEvents);
-    if (!onlineRoom && !ui) menu();
+  else menu();
+  stereo?.duo.open(asked.phone);
+  void findBackend().then(async (found) => {
+    backend = found;
+    // Two phones find each other through Firebase, which a game server's own page doesn't have.
+    document.documentElement.classList.toggle('no-duo', found === serverBackend);
+    if (!found) return;
+    screen().menu.setOnline(true);
+    // An online game from before a reload takes its seat back; a join link fills in the code box.
+    room = await found.resume(roomEvents);
+    if (!room && !ui && asked.join) screen().menu.prefill(asked.join);
   });
 }
 hot?.snapshot?.(() => (ui ? saves.latest() : null));

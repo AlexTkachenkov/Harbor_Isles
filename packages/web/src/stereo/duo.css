@@ -4,8 +4,10 @@
 /* The pair's own size buttons and hint make way for these. */
 #game.duo .stereo-bar > [data-size], #game.duo .stereo-bar > .hint,
 #menu.duo .stereo-bar > #smaller, #menu.duo .stereo-bar > #bigger, #menu.duo .stereo-bar > #stereoHint { display: none; }
-/* Switching to the regular page would cut the other phone off, so unlink first. */
+/* Switching to the regular display would cut the other phone off, so unlink first. */
 .duo .stereo-bar > [data-regular] { display: none; }
+/* A game server's page has no Firebase, which phones link through. */
+.no-duo [data-duo="open"] { display: none; }
 /* The other copy stays laid out, so both boards keep the same size, but is not seen. */
 .duo .eyes { position: relative; }
 .duo-0 .eye[data-side="1"], .duo-1 .eye[data-side="0"] { position: absolute; top: 8px; bottom: 8px; left: 0; visibility: hidden; pointer-events: none; }

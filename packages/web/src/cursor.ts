@@ -1,9 +1,9 @@
 /**
  * Which mouse pointer the player sees: 'dot' is a small white circle, 'mouse' is the usual pointer.
- * The choice is kept on this device, separately for each page, because their starting points differ:
+ * The choice is kept on this device, separately for each display, because their starting points differ:
  *  - the stereo pair (pointer.ts) draws a pointer of its own, one copy per eye, since the real cursor
  *    can only be in one place: a dot to begin with, or an arrow in the style of the usual one.
- *  - the regular page has the real cursor to begin with ('mouse'); 'dot' hides it and draws the dot.
+ *  - the regular display has the real cursor to begin with ('mouse'); 'dot' hides it and draws the dot.
  * The style sheets look at the classes the page carries, so a change shows at once.
  */
 export type Cursor = 'dot' | 'mouse';
@@ -38,20 +38,23 @@ export function setCursor(next: Cursor) {
   try { localStorage.setItem(KEYS[page], current); } catch { /* private browsing */ }
 }
 
-/** The regular page calls this once: it has its own starting point, and draws the dot itself. */
+/** The regular display's own dot, made the first time it is on. */
+let dot: HTMLElement | null = null;
+/** Call when a display comes on: each has its own choice, and the regular one has the dot drawn for it. */
 export function startCursor(which: Page) {
   page = which;
   current = kept();
   mark();
-  if (which !== 'flat' || typeof document === 'undefined') return;
-  const dot = document.createElement('i');
-  dot.className = 'flat-dot-marker';
-  dot.hidden = true;
-  document.body.append(dot);
+  if (dot) dot.hidden = true;
+  if (dot || which !== 'flat' || typeof document === 'undefined') return;
+  const marker = dot = document.createElement('i');
+  marker.className = 'flat-dot-marker';
+  marker.hidden = true;
+  document.body.append(marker);
   document.addEventListener('pointermove', (e) => {
-    const show = current === 'dot' && e.pointerType !== 'touch';
-    dot.hidden = !show;
-    if (show) dot.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`;
+    const show = page === 'flat' && current === 'dot' && e.pointerType !== 'touch';
+    marker.hidden = !show;
+    if (show) marker.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`;
   });
-  document.documentElement.addEventListener('pointerleave', () => { dot.hidden = true; });
+  document.documentElement.addEventListener('pointerleave', () => { marker.hidden = true; });
 }

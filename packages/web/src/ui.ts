@@ -3,6 +3,7 @@ import {
   RESOURCES, canPlay, cardCount, handCount, publicPoints, total, totalPoints, tradeRatio,
   type Action, type Card, type GameState, type Resource, type Resources,
 } from '../../engine/src/index.ts';
+import { display, displayLocked, type Display } from './display.ts';
 import { runEffects, type Stage } from './effects.ts';
 import { t } from './i18n/index.ts';
 import type { Highlights, Renderer, Spot } from './render/renderer.ts';
@@ -25,6 +26,8 @@ export interface Exits {
   menu(): void;
   /** Give the game up. */
   leave(): void;
+  /** Go on with the same game in the other display. */
+  display(next: Display): void;
 }
 /** A board that brings its own effects layer: the stereo pair, which draws everything twice. */
 export interface PairedBoard extends Pick<Renderer, 'update' | 'hit'> {
@@ -59,11 +62,14 @@ export class GameUI {
   private busy = false;
 
   private suspended = false;
+  /** Another screen has taken this one's place (see retire). */
+  private retired = false;
 
   constructor(private session: Session, private renderer: Renderer | PairedBoard, private hideHands: boolean, readonly role: Role, private exits: Exits) {
     const names = () => session.names, view = () => session.view();
     this.stage = 'createStage' in renderer ? renderer.createStage(names, view) : createStage($('fx'), renderer, names, view);
     session.subscribe((events) => {
+      if (this.retired) return;
       this.ghost = null;
       this.render();
       runEffects(events, this.stage, this.log);
@@ -75,6 +81,12 @@ export class GameUI {
   share(): Shared {
     const { mode, dialog, ghost, tab, give, want, bankGive, counterFor, seenSeat } = this;
     return { visuals: visuals(), animations: animations(), mode, dialog, ghost, tab, give, want, bankGive, counterFor, seenSeat, log: this.log.slice(-40) };
+  }
+
+  /** This screen is done. The answer is what it had open, for a new one to `adopt`. */
+  retire(): Shared {
+    this.retired = true;
+    return { ...this.share(), animations: undefined, log: this.log };
   }
 
   /** Show what another screen on this seat is showing. */
@@ -160,6 +172,7 @@ export class GameUI {
       case 'buy': await this.send({ type: 'buyCard', player }); break;
       case 'end': this.mode = null; this.dialog = null; await this.send({ type: 'endTurn', player }); break;
       case 'open': this.dialog = arg as Dialog; this.resetPickers(); this.mode = null; break;
+      case 'display': return this.exits.display(arg as Display);
       case 'look': setVisuals(arg as Visuals); break;
       case 'motion': setAnimations(arg === 'on'); break;
       case 'appearance': setAppearance(arg as Appearance); break;
@@ -234,6 +247,7 @@ export class GameUI {
   }
 
   render() {
+    if (this.retired) return;
     const s = this.session.view();
     const seat = this.session.seat();
     const covered = this.covered(s);
@@ -355,6 +369,8 @@ export class GameUI {
       const choice = (act: string, arg: string, label: string, on: boolean) =>
         `<button data-act="${act}" data-arg="${arg}" class="${on ? 'on' : ''}" aria-pressed="${on}">${label}</button>`;
       body = `<h2>${t('settings.title')}</h2>
+        ${displayLocked() ? '' : `<h3>${t('settings.display')}</h3><div class="row">${(['flat', 'stereo'] as const).map((d) =>
+          choice('display', d, t(`settings.${d}`), display() === d)).join('')}</div>`}
         <h3>${t('settings.graphics')}</h3><div class="row">${(['simple', 'illustrated'] as const).map((v) =>
           choice('look', v, t(`settings.${v}`), visuals() === v)).join('')}</div>
         <h3>${t('settings.animations')}</h3><div class="row">${[true, false].map((on) =>

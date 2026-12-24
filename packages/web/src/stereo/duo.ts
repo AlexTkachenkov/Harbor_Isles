@@ -6,7 +6,9 @@
  */
 import { legalActions, type GameEvent } from '../../../engine/src/index.ts';
 import { copyText } from '../clipboard.ts';
+import { lockDisplay } from '../display.ts';
 import { t } from '../i18n/index.ts';
+import { phoneLink } from '../links.ts';
 import type { LocalSession } from '../session/local.ts';
 import type { Session } from '../session/session.ts';
 import type { GameUI, PairedBoard } from '../ui.ts';
@@ -38,6 +40,10 @@ const TICKET = 'harbor-isles.stereo.duo';
 const SCALE_KEY = 'harbor-isles.stereo.duo.scale';
 const PATIENCE = 6000;
 interface Ticket { role: 'host' | 'mirror'; code: string; side: 0 | 1 }
+/** The link this tab had before a reload, if any. */
+export function kept(): Ticket | null {
+  try { return JSON.parse(sessionStorage.getItem(TICKET) ?? 'null') as Ticket | null; } catch { return null; }
+}
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -131,6 +137,7 @@ export function createDuo(host: DuoHost) {
   /** Show one copy, the one for this side, or both again (null). */
   function layout(next: 0 | 1 | null) {
     side = next;
+    lockDisplay(side !== null);
     for (const el of [host.menu, host.game]) {
       el.classList.toggle('duo', side !== null);
       el.classList.toggle('duo-0', side === 0);
@@ -193,9 +200,6 @@ export function createDuo(host: DuoHost) {
       if (ticket) sessionStorage.setItem(TICKET, JSON.stringify(ticket));
       else sessionStorage.removeItem(TICKET);
     } catch { /* a reload will lose the link */ }
-  }
-  function kept(): Ticket | null {
-    try { return JSON.parse(sessionStorage.getItem(TICKET) ?? 'null') as Ticket | null; } catch { return null; }
   }
 
   /** The connection is its own file, loaded only when phones are linked. */
@@ -261,7 +265,7 @@ export function createDuo(host: DuoHost) {
   }
 
   function showCode(code: string) {
-    const address = `${location.origin}${location.pathname}#${code}`;
+    const address = phoneLink(location.href, code);
     show(`<h2>${t('duo.title')}</h2>
       <p class="note">${t('duo.share')}</p>
       ${qrSvg(address, t('duo.qr'))}
@@ -503,6 +507,8 @@ export function createDuo(host: DuoHost) {
     },
     /** A game is about to start on this phone. Call before its screen subscribes to it. */
     watch(next: LocalSession) {
+      // Back from the regular display with the same game: it is watched already.
+      if (session === next) return;
       session = next;
       game = Math.max(game + 1, Date.now());
       effects = [];
@@ -521,19 +527,19 @@ export function createDuo(host: DuoHost) {
     tap(x: number, y: number) {
       send({ do: 'spot', spot: host.board().hit(x, y) });
     },
-    /** Call once the menu is up: picks up a link from before a reload, or from a join link. */
-    open() {
+    /** Call once stereo is on screen: picks up a link from before a reload, or the code from another phone's link. */
+    open(code = '') {
       bars();
+      if (hosting || mirroring) return;
       const ticket = kept();
-      const code = location.hash.slice(1).replace(/[^A-Za-z0-9]/g, '').toUpperCase();
-      if (code) history.replaceState(null, '', location.pathname + location.search);
       if (code && !(ticket?.role === 'host' && ticket.code === code)) offer(code);
       else if (ticket?.role === 'host') void start(ticket);
       else if (ticket) void join(ticket.code);
     },
-    /** A join link pasted into an open tab. */
-    linked(code: string) {
-      if (!hosting && !mirroring) offer(code);
+    /** The regular display is taking over, which has no use for a second phone. */
+    unlink() {
+      if (hosting || mirroring) end();
+      hide();
     },
   };
 }
