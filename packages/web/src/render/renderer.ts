@@ -370,6 +370,8 @@ export class Renderer {
       this.pave(c, laid, DEPTH.tile + 0.02, (color) => tint(color, 0.3));
       c.restore();
     }
+    // The windmills stand in front of the roads behind them; their sails follow with what moves.
+    if (relief) this.land.mills(c, board.hexes);
 
     // Everything that stands up, far to near.
     const standing: { y: number; draw: () => void }[] = [];
@@ -532,7 +534,7 @@ export class Renderer {
   private spots() {
     const { board, buildings } = this.state!;
     if (illustrated()) {
-      this.land.mills(this.ctx, board.hexes, still() ? 0 : (this.step * BOB_STEP) / 1000);
+      this.land.sails(this.ctx, board.hexes, still() ? 0 : (this.step * BOB_STEP) / 1000);
       this.boats();
     }
     const floating = this.floating();

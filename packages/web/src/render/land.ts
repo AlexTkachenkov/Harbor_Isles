@@ -9,7 +9,7 @@ import type { Hex } from '../../../engine/src/index.ts';
 import { EYE, type Camera, type Point } from './camera.ts';
 import { houseDepth } from './house.ts';
 import { tile } from './tiles/index.ts';
-import { sails } from './tiles/field.ts';
+import { mill, sails } from './tiles/field.ts';
 import { TILE, showing, type Face, type Vec } from './tiles/scene.ts';
 
 /** Milliseconds without movement before tiles are painted afresh. */
@@ -90,8 +90,13 @@ export class Land {
     if (stale) this.timer = window.setTimeout(() => { this.fresh = true; this.again(); }, REST);
   }
 
+  /** The windmills without their sails. Paint them after the built roads, which can run behind them. */
+  mills(c: CanvasRenderingContext2D, hexes: Hex[]) {
+    for (const hex of hexes) if (hex.terrain === 'field') this.faces(c, hex, mill);
+  }
+
   /** The sails of the windmills, which turn, at this time in seconds. */
-  mills(c: CanvasRenderingContext2D, hexes: Hex[], time: number) {
+  sails(c: CanvasRenderingContext2D, hexes: Hex[], time: number) {
     const faces = sails(time);
     for (const hex of hexes) if (hex.terrain === 'field') this.faces(c, hex, faces);
   }
