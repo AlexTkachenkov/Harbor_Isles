@@ -48,3 +48,6 @@ page (slider, wheel, drag, reset, optional starting `zoom`) and `scene.label`.
 - Clay: every quarry level is half as tall (0.075 instead of 0.15), with the cut-block stacks and ladders scaled to match.
 - Grassland: sheep are half their size (`sheepScale` 0.4) and the fences are 30% shorter.
 - Wheat: the scarecrow is 30% of its size.
+
+- `full-board.html`: the standard 19-tile board with every approved tile (desert is a stand-in: option A of its second round),
+  saved 2026-12-24 before the number-spot revision. It has no number tokens.
