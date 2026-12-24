@@ -12,9 +12,6 @@ in the same commit. Ideas and new features are in `POSSIBLE-FEATURES.md`.
 11. **The message that you can't afford a trade is hidden behind the offer.** Answering "Accept" without the resources shows
     a short message under the offer's own panel. Wanted: "Accept" is greyed out when you don't have what is asked. Where to
     look: `tradeBody()` in `ui.ts`, where the reply buttons are never disabled. The panel (`#modal`) lies over messages.
-12. **A road covers the windmill in front of it.** Seen on a built road after that was fixed the same day. A
-    built road is drawn right on `main` in a test picture, so the page may have been an older one: check again on a fresh
-    page. Roads still being chosen do float over the mill (`spots()` in `render/renderer.ts` paints them last).
 13. **An invite link made in stereo opens the stereo page.** Whoever gets it should land on the regular page. Where to look:
     `copyLink` in `stereo/main.ts` uses its own address with `?join=CODE`; the regular page reads `#CODE` (`joinLink` in
     `main.ts`). The link that joins two phones on one seat (`stereo/duo.ts`) must keep opening stereo.
