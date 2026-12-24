@@ -1,6 +1,6 @@
 /** Panels, buttons and dialogs. Reads the session's view and legal actions; holds no rules of its own. */
 import {
-  RESOURCES, canPlay, cardCount, handCount, publicPoints, total, totalPoints, tradeRatio,
+  RESOURCES, canPlay, cardCount, handCount, total, totalPoints, tradeRatio,
   type Action, type Card, type GameState, type Resource, type Resources,
 } from '../../engine/src/index.ts';
 import { runEffects, type Stage } from './effects.ts';
@@ -10,11 +10,13 @@ import { progress } from './session/saves.ts';
 import type { Session } from './session/session.ts';
 import { createStage } from './stage.ts';
 import { resourceIcon } from './render/icons.ts';
+import { pointsShown } from './points.ts';
 import { PLAYER_COLORS, RESOURCE_COLORS } from './theme.ts';
 import { appearance, setAppearance, type Appearance } from './appearance.ts';
 import { cursor, setCursor, type Cursor } from './cursor.ts';
 import { animations, setAnimations, showAnimations } from './motion.ts';
 import { ownTheft, Receipts, SHOWN_FOR } from './receipts.ts';
+import { ownTurn, showTurnSign } from './turn-sign.ts';
 import { setVisuals, showVisuals, visuals, type Visuals } from './visuals.ts';
 
 type Mode = 'trail' | 'settlement' | 'city' | null;
@@ -63,6 +65,8 @@ export class GameUI {
   private hand: { seat: number; resources: Resources } | null = null;
 
   private suspended = false;
+  /** It is the turn of the one person at this screen. */
+  private ownTurn = false;
 
   constructor(private session: Session, private renderer: Renderer | PairedBoard, private hideHands: boolean, readonly role: Role, private exits: Exits) {
     const names = () => session.names, view = () => session.view();
@@ -72,11 +76,19 @@ export class GameUI {
       const seat = session.seat(), hand = this.hand;
       const known = hand?.seat === seat ? ownTheft(events, seat, hand.resources, session.view().players[seat]!.resources) : events;
       this.receipts.note(known, performance.now());
+      const before = this.ownTurn;
       this.render();
       runEffects(events, this.stage, this.log);
       this.renderLog();
+      // The turns of the setup have no event of their own.
+      if (!before || events.some((e) => e.type === 'turnStarted')) this.callTurn();
     });
     this.render();
+    this.callTurn();
+  }
+
+  private callTurn() {
+    if (this.ownTurn) this.stage.yourTurn(this.session.seat());
   }
 
   share(): Shared {
@@ -245,6 +257,8 @@ export class GameUI {
     const seat = this.session.seat();
     const covered = this.covered(s);
     if (s.turn.phase !== 'main') this.mode = null;
+    this.ownTurn = ownTurn(this.session, s);
+    showTurnSign(this.ownTurn ? seat : null, s.turn.phase === 'preRoll' || s.turn.phase.startsWith('setup'));
     const stays = this.dialog === 'log' || this.dialog === 'menu' || this.dialog === 'settings' || this.dialog === 'leave';
     if (s.turn.player !== seat && s.turn.phase !== 'discard' && !stays) this.dialog = null;
     this.renderPlayers(s);
@@ -258,7 +272,7 @@ export class GameUI {
       <div class="chip ${i === s.turn.player ? 'active' : ''}" data-player="${i}" style="--c:${PLAYER_COLORS[i]}">
         <div class="chip-name">${esc(this.session.names[i]!)}</div>
         <div class="chip-stats">
-          <b>${t('points', { n: this.session.controls(i) && i === this.session.seat() && !this.covered(s) ? totalPoints(s, i) : publicPoints(s, i) })}</b>
+          <b>${t('points', { n: pointsShown(this.session, s, i, this.hideHands, this.covered(s)) })}</b>
           <span title="${t('hand', { n: handCount(s, i) })}">✋${handCount(s, i)}</span>
           <span>🂠${cardCount(s, i)}</span>
           ${s.players[i]!.guardsPlayed ? `<span>⚔${s.players[i]!.guardsPlayed}</span>` : ''}
@@ -276,7 +290,8 @@ export class GameUI {
     const prompt = waiting ? t('prompt.waiting', { name })
       : this.ghost ? t('prompt.confirm')
       : this.mode ? t('prompt.pick')
-      : t(`prompt.${s.turn.phase}`, { name: s.winner === null ? name : esc(this.session.names[s.winner]!), n: s.turn.phase === 'discard' ? s.discards[seat] ?? 0 : s.freeTrails });
+      : this.ownTurn && (s.turn.phase === 'preRoll' || s.turn.phase === 'main') ? t(`prompt.${s.turn.phase}.yours`)
+      : t(`prompt.${s.turn.phase}`, { name: this.ownTurn ? t('turn.yours') : s.winner === null ? name : esc(this.session.names[s.winner]!), n: s.turn.phase === 'discard' ? s.discards[seat] ?? 0 : s.freeTrails });
     const dice = s.turn.dice ? `<span class="dice">${s.turn.dice.map((v) => '⚀⚁⚂⚃⚄⚅'[v - 1]).join('')}</span>` : '';
     $('prompt').innerHTML = `<span>${prompt}</span>${dice}`;
 
@@ -332,7 +347,10 @@ export class GameUI {
   suspend(suspended: boolean) {
     this.suspended = suspended;
     if (suspended) $('modal').hidden = true;
-    else this.render();
+    else {
+      this.render();
+      this.callTurn();
+    }
   }
 
   private renderLog() {

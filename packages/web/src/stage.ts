@@ -4,6 +4,7 @@ import type { Anchor, Stage } from './effects.ts';
 import { animations } from './motion.ts';
 import type { Renderer } from './render/renderer.ts';
 import { PLAYER_COLORS } from './theme.ts';
+import { playTurnCall } from './turn-call.ts';
 
 const reduced = () => !animations();
 
@@ -35,7 +36,23 @@ export function createStage(
     return el;
   };
 
+  let endTurnCall = () => {};
+  /** Said again when the person comes back to this tab, if it is still that turn. */
+  const yourTurn = (player: number) => {
+    if (document.hidden) {
+      document.addEventListener('visibilitychange', () => {
+        const s = view();
+        if (s.winner === null && s.turn.player === player) yourTurn(player);
+      }, { once: true });
+      return;
+    }
+    layer.querySelector('.banner')?.remove();
+    endTurnCall();
+    endTurnCall = playTurnCall(layer, PLAYER_COLORS[player]!);
+  };
+
   return {
+    yourTurn,
     name: (p) => names()[p] ?? '',
     color: (p) => PLAYER_COLORS[p]!,
     fly(from, to, icon, count = 1) {
@@ -65,6 +82,7 @@ export function createStage(
       spawn('toast', text, 2200);
     },
     dice(values) {
+      endTurnCall();
       layer.querySelector('.roll')?.remove();
       const el = spawn('roll', '', 1300);
       const faces = values.map(() => el.appendChild(document.createElement('span')));

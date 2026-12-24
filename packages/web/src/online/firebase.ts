@@ -189,8 +189,8 @@ class Host implements OnlineRoom {
     if (this.secret || this.starting) throw new Error('alreadyStarted');
     if (this.seated.length < 2) throw new Error('needPlayers');
     const players = this.seated.map(({ uid, name }) => ({ uid, name, color: this.colors[uid]! }));
-    const seed = [...randoms(4)].join('-');
-    const secret: Secret = { seq: 1, state: createGame({ players: players.length, seed }), players };
+    // Not a text seed: that is cut to 32 bits, few enough to find the whole deck by trying them against the board.
+    const secret: Secret = { seq: 1, state: createGame({ players: players.length, seed: freshRng() }), players };
     this.starting = this.write(secret, []);
     try {
       await this.starting;
