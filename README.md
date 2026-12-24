@@ -209,4 +209,8 @@ everyone's colors to each player's own view (`src/online/lobby.ts`). This works 
 nothing has to be pasted into the console for it. `test/online.test.ts` plays it through on an in-memory stand-in for
 the database that follows `database.rules.json`.
 
+**Chat.** A message goes to the host through the queue of moves too. What a player may read comes back under
+`rooms/CODE/replies/UID/chat`, a place that only they can read, so this also needs no new rules. The checks and limits are in
+`packages/engine/src/chat.ts`, which the self-hosted server shares.
+
 `npm run test:firebase` checks the rules against local emulators (needs Java 17 or newer).
