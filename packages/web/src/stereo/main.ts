@@ -13,6 +13,7 @@ import { pageSaves } from '../session/saves.ts';
 import type { Session } from '../session/session.ts';
 import { t } from '../i18n/index.ts';
 import { setFirstColor, setSeatColors } from '../theme.ts';
+import { showTurnSign } from '../turn-sign.ts';
 import { GameUI } from '../ui.ts';
 import { createDuo } from './duo.ts';
 import { createStereoGame, type StereoGame } from './game.ts';
@@ -161,6 +162,7 @@ const stereoMenu = createMenu($('menu'), choices, {
 /** `note` says why the menu came up by itself. */
 function menu(note = '') {
   ui = null;
+  showTurnSign(null);
   local?.stop();
   local = null;
   saves.release();
