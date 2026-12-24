@@ -181,4 +181,4 @@ machine stays supported; README, "Host it", has the steps and the limits.
 | 23 Dec 2026 | Pass-and-play stays beside solo and online play |
 | 24 Dec 2026 | The raider is the hooded thief with a lantern |
 | 24 Dec 2026 | The specification and the rules are kept as text files in this repository |
-| 24 Dec 2026 | The regular and the stereo edition share one saved game |
+| 24 Dec 2026 | The regular and the stereo edition share one saved game, and there is never a second one |

@@ -11,8 +11,8 @@ import type { Saved } from './local.ts';
  * tab: it saves nothing more and goes back to its menu, so a game never splits in two.
  */
 const KEY = 'harbor-isles.game.v1';
-/** Where the stereo page kept its own game until 2026-12-24. Now holds a second game, if there were two. */
-const SECOND = 'harbor-isles.stereo.game.v1';
+/** Where the stereo page kept its own game until 2026-12-24. */
+const OLD_STEREO = 'harbor-isles.stereo.game.v1';
 
 type Stored = Saved & { tab?: string };
 /** Keeps a game's latest state. False when another tab has taken the game over: nothing was saved. */
@@ -49,32 +49,24 @@ export function createSaves(events: SavesEvents, storage: () => Pick<Storage, 'g
     events.taken();
   }
 
-  /** The games to resume, the shared one first. There are two only if both pages had one before they shared. */
-  function games(): Saved[] {
-    const first = unfinished(unkept ?? read(KEY));
-    const second = unfinished(read(SECOND));
-    if (first || !second) return [first, second].filter((saved) => saved !== null);
-    if (!unkept) {
-      try {
-        storage().setItem(KEY, JSON.stringify(second));
-        storage().removeItem(SECOND);
-      } catch { /* it stays where it is */ }
-    }
-    return [second];
+  /** The game to resume, if there is one. A game only the stereo page had moves in; there is never a second one. */
+  function game(): Saved | null {
+    const shared = unfinished(unkept ?? read(KEY));
+    if (unkept) return shared;
+    const old = unfinished(read(OLD_STEREO));
+    try {
+      if (!shared && old) storage().setItem(KEY, JSON.stringify(old));
+      storage().removeItem(OLD_STEREO);
+    } catch { /* it stays where it is */ }
+    return shared ?? old;
   }
 
   return {
-    games,
-    /** Take a game from `games()` to play. The other one, if any, stays saved as the second. */
-    pick(index: number): Saved | null {
-      const list = games();
-      if (index === 1 && list[1]) {
-        try {
-          storage().setItem(SECOND, JSON.stringify(list[0]));
-          unkept = null;
-        } catch { return null; }
-      }
-      return list[index] ?? null;
+    game,
+    /** How far the game to resume is, for the menu's Resume button. Null when there is none. */
+    resumable() {
+      const saved = game();
+      return saved && progress(saved.state);
     },
     /** How a new session keeps its game. Its first save claims the shared place for this tab. */
     open(): Save {
@@ -110,14 +102,11 @@ export type Saves = ReturnType<typeof createSaves>;
 /** How far a game is, in words. */
 export const progress = (s: GameState) =>
   (s.turn.number ? t('info.round', { n: Math.ceil(s.turn.number / s.config.players) }) : t('info.setup'));
-/** The menu's resume buttons, one for each of `games()`. */
-export const resumeLabels = (games: Saved[]) =>
-  games.map((g) => (games.length > 1 ? `${t('stereo.resume')}: ${progress(g.state)}` : t('stereo.resume')));
 
 /** The saves of this page, kept up to date with other tabs. */
 export function pageSaves(events: SavesEvents): Saves {
   const saves = createSaves(events);
-  window.addEventListener('storage', (e) => { if (e.key === KEY || e.key === SECOND || e.key === null) saves.look(); });
+  window.addEventListener('storage', (e) => { if (e.key === KEY || e.key === null) saves.look(); });
   // "Back" can bring a page back exactly as it was left, after the game went on elsewhere.
   window.addEventListener('pageshow', (e) => { if (e.persisted) saves.look(); });
   return saves;

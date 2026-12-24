@@ -9,7 +9,7 @@ import type { OnlineBackend, OnlineRoom, RoomEvents } from '../online/backend.ts
 import { serverBackend } from '../online/server.ts';
 import { LocalSession } from '../session/local.ts';
 import { serverAvailable } from '../session/remote.ts';
-import { pageSaves, resumeLabels } from '../session/saves.ts';
+import { pageSaves } from '../session/saves.ts';
 import type { Session } from '../session/session.ts';
 import { t } from '../i18n/index.ts';
 import { setFirstColor } from '../theme.ts';
@@ -24,11 +24,10 @@ let ui: GameUI | null = null;
 let local: LocalSession | null = null;
 let board: StereoGame | null = null;
 
-const offers = () => resumeLabels(saves.games());
 /** The regular page's saved game is this one too. */
 const saves = pageSaves({
   taken() { menu(t('menu.taken')); },
-  changed() { if (!ui) stereoMenu.offer(offers()); },
+  changed() { if (!ui) stereoMenu.offer(saves.resumable()); },
 });
 
 const choices: Choices = {
@@ -125,10 +124,10 @@ const stereoMenu = createMenu($('menu'), choices, {
       solo && i ? t('setup.botName', { n: i }) : choices.names[i]?.trim() || t('setup.name', { n: i + 1 }));
     play(LocalSession.create(names, solo ? { hide: false, difficulty: level, color } : { hide }, saves.open()));
   },
-  resume(index) {
-    const saved = saves.pick(index);
+  resume() {
+    const saved = saves.game();
     if (saved) play(new LocalSession(saved, saves.open()));
-    else stereoMenu.offer(offers());
+    else stereoMenu.offer(null);
   },
   async enter(nickname, code) {
     if (!backend) return t('error.offline');
@@ -167,7 +166,7 @@ function menu(note = '') {
   $('modal').hidden = true;
   $('game').hidden = true;
   $('menu').hidden = false;
-  stereoMenu.show(offers(), note);
+  stereoMenu.show(saves.resumable(), note);
   duo.changed();
 }
 
