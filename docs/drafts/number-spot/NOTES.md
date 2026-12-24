@@ -1,0 +1,11 @@
+# Number spot revision
+
+Every tile needs a clear spot in the middle for the number token (radius 0.31 in the game, plus its shadow, so nothing
+stands inside 0.38 of the middle). The drafts in `../revised-tiles/` are saved as they were; this folder holds the tiles
+redrawn with the spot. One tile at a time.
+
+- `grassland.html`: done as a first draft. Flowers, grass blades, sheep, fences and the pond are out of the middle (the pond
+  moved to the right edge), the hills moved to the edges, and a patch of short mown grass lies under a stand-in token.
+  Far, middle and near edge of the board.
+  Note: the tile's top face is gone (sides only), because it was painting over the flat ground shapes. In the saved
+  `../revised-tiles/grassland.html` the pond is hidden for that reason.
