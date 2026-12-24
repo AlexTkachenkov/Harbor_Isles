@@ -97,11 +97,11 @@ export class GameUI {
     const box = this.chat = new ChatBox(chat);
     const line = (m: ChatMessage) => chatLine(m, this.session.seat(), names);
     this.log.push(...chat.all().map(line));
-    chat.subscribe((news) => {
+    chat.subscribe((news, old) => {
       this.log.push(...news.map(line));
       const others = news.filter((m) => m.from !== this.session.seat());
       // On a phone and in stereo the log is out of sight until it is opened.
-      if (others.length && this.dialog !== 'log' && !$('log').offsetParent) {
+      if (!old && others.length && this.dialog !== 'log' && !$('log').offsetParent) {
         box.unread += others.length;
         this.stage.toast(line(others.at(-1)!));
       }

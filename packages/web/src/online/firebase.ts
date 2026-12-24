@@ -323,6 +323,7 @@ class Guest implements OnlineRoom {
   private seated: Member[] = [];
   private colors: Colors = {};
   private moves = 0;
+  private caughtUp = false;
   private chat = new Chat('host', [], (text, to) => this.say(text, to));
   /** Changes of name and colour go one at a time, because there is one place for the answer. */
   private changing: Promise<unknown> = Promise.resolve();
@@ -362,7 +363,11 @@ class Guest implements OnlineRoom {
         this.session = new FirebaseSession(this.code, view, (action) => this.send(action), this.chat);
         this.events.session(this.session);
       }),
-      onValue(room(this.code, `replies/${this.uid}/chat`), (snapshot) => { this.chat.receive(readNews(snapshot).messages); }),
+      onValue(room(this.code, `replies/${this.uid}/chat`), (snapshot) => {
+        // The first answer is what was said before this page was opened.
+        this.chat.receive(readNews(snapshot).messages, !this.caughtUp);
+        this.caughtUp = true;
+      }),
     );
   }
 

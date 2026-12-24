@@ -136,9 +136,13 @@ test('messages and whispers reach only their readers, under the rules as they ar
   for (const who of ['ann', 'cal'] as const) {
     ticket = JSON.stringify({ code, firebase: true });
     const later = await tab(`${who}2`);
+    let fresh = 0;
+    const { session: show } = later.events;
+    later.events.session = (s) => { show(s); s.chat!.subscribe((_, old) => { if (!old) fresh++; }); };
     await later.backend.resume(later.events);
     await settle();
     assert.deepEqual(texts(later), before[who]);
+    assert.equal(fresh, 0, 'nothing old is announced as new');
   }
   assert.deepEqual(refused, [], 'the rules allowed every write');
 });
