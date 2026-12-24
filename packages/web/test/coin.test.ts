@@ -1,0 +1,29 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { COIN, COIN_RADIUS, COIN_TOP, WOOD } from '../src/render/coin.ts';
+
+test('the number token narrows and rises from its foot to its flat top', () => {
+  COIN.slice(1).forEach((disc, i) => {
+    assert.ok(disc.radius <= COIN[i]!.radius, 'never wider than the disc below');
+    assert.ok(disc.height >= COIN[i]!.height, 'never lower than the disc below');
+  });
+  assert.equal(COIN[0]!.radius, COIN_RADIUS);
+  assert.equal(COIN[0]!.height, 0);
+});
+
+test('its top is wide, low and the plain colour of the wood', () => {
+  const top = COIN.at(-1)!;
+  assert.equal(top.fill, WOOD);
+  assert.equal(top.height, COIN_TOP);
+  assert.ok(top.radius > 0.9 * COIN_RADIUS && COIN_TOP < 0.04);
+});
+
+test('the colours of its edge are valid and run from left to right', () => {
+  for (const { fill } of COIN.slice(0, -1)) {
+    assert.ok(typeof fill !== 'string');
+    fill.forEach(([at, colour], i) => {
+      assert.match(colour, /^#[0-9a-f]{6}$/);
+      assert.ok(at >= 0 && at <= 1 && (i === 0 || at > fill[i - 1]![0]));
+    });
+  }
+});
