@@ -50,7 +50,7 @@ In `packages/web/src`:
   stereo shifts things sideways per eye. Everything on the board goes through it, so angle and size follow from the place.
   Only the floating houses that mark open spots (`house.ts`) look the same everywhere. The chosen settlement still does too,
   which is a known bug.
-- `renderer.ts` paints in this order: sea and beach, tiles, land, highlights, piers, number tokens, built roads, raider; that
+- `renderer.ts` paints in this order: sea and beach, tiles, piers, land, highlights, number tokens, built roads, raider; that
   picture is kept, and over it, about 30 times a second: windmill sails, boats, floating roads, buildings, spots to choose.
 - **Land tiles** (`render/tiles/`): one file per terrain (`forest`, `pasture`, `field`, `claypit`, `mountain`, `wasteland`),
   each returning a model of lit faces built with `scene.ts`. `flowers.ts` and `props.ts` are shared pieces. Models are in the
@@ -80,8 +80,8 @@ npm run build       # then open packages/web/dist/index.html
 
 ## State on 2026-12-24
 
-Done in the illustrated look: settlements, brick roads, harbor boats, the raider, the number tokens, all six land tiles.
-Next: new models for the docks, roads, floating houses and possibly the dice. `README.md`,
+Done in the illustrated look: settlements, brick roads, harbor boats and their piers, the raider, the number tokens, all six land tiles.
+Next: new models for the roads, floating houses and possibly the dice. `README.md`,
 "Models to revise", is the list to keep up to date. Visual bugs are in `docs/KNOWN-BUGS.md`: check it before
 changing a model, and take a bug off it in the commit that fixes it.
 
