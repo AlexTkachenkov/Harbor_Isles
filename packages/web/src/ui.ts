@@ -14,7 +14,7 @@ import { PLAYER_COLORS, RESOURCE_COLORS } from './theme.ts';
 import { appearance, setAppearance, type Appearance } from './appearance.ts';
 import { cursor, setCursor, type Cursor } from './cursor.ts';
 import { animations, setAnimations, showAnimations } from './motion.ts';
-import { Receipts, SHOWN_FOR } from './receipts.ts';
+import { ownTheft, Receipts, SHOWN_FOR } from './receipts.ts';
 import { setVisuals, showVisuals, visuals, type Visuals } from './visuals.ts';
 
 type Mode = 'trail' | 'settlement' | 'city' | null;
@@ -59,6 +59,8 @@ export class GameUI {
   private log: string[] = [];
   private busy = false;
   private receipts = new Receipts();
+  /** The hand as last drawn, and whose it is. */
+  private hand: { seat: number; resources: Resources } | null = null;
 
   private suspended = false;
 
@@ -67,7 +69,9 @@ export class GameUI {
     this.stage = 'createStage' in renderer ? renderer.createStage(names, view) : createStage($('fx'), renderer, names, view);
     session.subscribe((events) => {
       this.ghost = null;
-      this.receipts.note(events, performance.now());
+      const seat = session.seat(), hand = this.hand;
+      const known = hand?.seat === seat ? ownTheft(events, seat, hand.resources, session.view().players[seat]!.resources) : events;
+      this.receipts.note(known, performance.now());
       this.render();
       runEffects(events, this.stage, this.log);
       this.renderLog();
@@ -276,6 +280,7 @@ export class GameUI {
     const dice = s.turn.dice ? `<span class="dice">${s.turn.dice.map((v) => '⚀⚁⚂⚃⚄⚅'[v - 1]).join('')}</span>` : '';
     $('prompt').innerHTML = `<span>${prompt}</span>${dice}`;
 
+    this.hand = { seat, resources: me.resources };
     $('hand').innerHTML = RESOURCES.map((r) => `
       <div class="res" style="--c:${RESOURCE_COLORS[r]}">
         <span class="res-icon">${resourceIcon(r)}</span>

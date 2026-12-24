@@ -27,6 +27,15 @@ export function receipts(events: GameEvent[]): Receipt[] {
   });
 }
 
+/**
+ * On a shared screen the log hides what was stolen, but the thief sees their own hand: name the resource that went up in it.
+ * Only for the player this screen acts for, with their hand from just before.
+ */
+export function ownTheft(events: GameEvent[], player: PlayerId, before: Resources, after: Resources): GameEvent[] {
+  return events.map((e) => e.type === 'stole' && e.player === player && !e.resource
+    ? { ...e, resource: RESOURCES.find((r) => after[r] > before[r]) ?? null } : e);
+}
+
 export class Receipts {
   /** since: when it was first seen, or null while it waits. */
   private kept = new Map<string, { amount: number; since: number | null }>();

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Receipts, receipts, SHOWN_FOR } from '../src/receipts.ts';
+import { ownTheft, Receipts, receipts, SHOWN_FOR } from '../src/receipts.ts';
 
 test('every way to receive resources counts, for the player who gets them', () => {
   assert.deepEqual(receipts([
@@ -50,4 +50,11 @@ test('a receipt waits until its player sees their hand', () => {
   const kept = new Receipts();
   kept.note(roll(1), 0);
   assert.deepEqual(kept.show(1, 'ore', 60_000), { amount: 2, age: 0 });
+});
+
+test('on a shared screen the thief still sees what they stole, and nobody else does', () => {
+  const before = { timber: 1, clay: 0, wool: 0, grain: 2, ore: 0 }, after = { ...before, grain: 3 };
+  const theft = [{ type: 'stole' as const, player: 0, victim: 1, resource: null }];
+  assert.deepEqual(receipts(ownTheft(theft, 0, before, after)), [{ player: 0, resource: 'grain', amount: 1 }]);
+  assert.deepEqual(receipts(ownTheft(theft, 1, before, after)), []);
 });
