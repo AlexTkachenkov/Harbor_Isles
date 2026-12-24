@@ -60,6 +60,7 @@ In `packages/web/src`:
 - `renderer.ts` paints in this order: sea and beach, tiles, piers and the shadows of hovering houses, land, highlights,
   number tokens, built roads, windmills, raider; that picture is kept, and over it, about 30 times a second: windmill
   sails, boats, floating roads, buildings, spots to choose.
+  After the floating roads the windmills come back out of the kept picture, so that every road runs behind them.
   A boat is painted from the water up: its shadow and waves, then the piers again out of the kept picture, then the ship.
 - **Land tiles** (`render/tiles/`): one file per terrain (`forest`, `pasture`, `field`, `claypit`, `mountain`, `wasteland`),
   each returning a model of lit faces built with `scene.ts`. `flowers.ts` and `props.ts` are shared pieces. Models are in the
