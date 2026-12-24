@@ -11,6 +11,7 @@ import { pierShapes } from './pier.ts';
 import { STAND, raiderShadow, raiderShapes } from './raider.ts';
 import { settlementShadow, settlementShapes } from './settlement.ts';
 import { tile } from './tiles/index.ts';
+import { mill } from './tiles/field.ts';
 import { RATE_TALL, RATE_WIDE, rateSpot } from './rate.ts';
 import { illustrated } from '../visuals.ts';
 import { RESOURCE_EMOJI, resourceImage } from './icons.ts';
@@ -71,6 +72,8 @@ export class Renderer {
   private over: (() => void)[] = [];
   /* Set by each full drawing: the outline of each harbor's piers on the screen, which the waves stay out of. */
   private docks: Path2D[] = [];
+  /* Set by each full drawing: the outlines of the windmills on the screen, which floating roads pass behind. */
+  private millAreas: Path2D[] = [];
   /* Set by each full drawing: the harbors' labels, which in the illustrated look follow the boats. */
   private labels: (() => void)[] = [];
   /** `eye`: 0 draws the flat board, +0.5 or -0.5 one copy of a stereo pair (see camera.ts). */
@@ -453,6 +456,7 @@ export class Renderer {
     }
     // The windmills stand in front of the roads behind them; their sails follow with what moves.
     if (relief) this.land.mills(c, board.hexes);
+    this.millAreas = relief ? board.hexes.filter((h) => h.terrain === 'field').map((h) => this.outline(h.x, h.y, mill, DEPTH.tile)) : [];
 
     // Everything that stands up, far to near.
     const standing: { y: number; draw: () => void }[] = [];
@@ -547,7 +551,7 @@ export class Renderer {
   }
 
   /** The area that standing shapes cover on the screen. */
-  private outline(x: number, y: number, shapes: Shape[], rests: number) {
+  private outline(x: number, y: number, shapes: Pick<Shape, 'points'>[], rests: number) {
     const path = new Path2D();
     for (const { points } of shapes) {
       const spots = points.map(([dx, dy, height]) => this.camera.project(x + dx, y + dy, height, rests + houseDepth(height, LOW) - height * 0.5));
@@ -602,14 +606,20 @@ export class Renderer {
   /** What is drawn over the still board: the turning windmills, the 3D boats, legal spots and the tentative piece. */
   private spots() {
     const { board, buildings } = this.state!;
+    const sails = () => this.land.sails(this.ctx, board.hexes, still() ? 0 : (this.step * BOB_STEP) / 1000);
     if (illustrated()) {
-      this.land.sails(this.ctx, board.hexes, still() ? 0 : (this.step * BOB_STEP) / 1000);
+      sails();
       this.boats();
     }
     const floating = this.floating();
     const chosen = this.chosen();
     const paved = this.paved();
-    if (paved) this.roads();
+    if (paved && (this.highlights.edges.length || this.ghost?.kind === 'edge')) {
+      this.roads();
+      // The windmills stand in front of the floating roads too.
+      for (const area of this.millAreas) this.uncover(area);
+      sails();
+    }
     for (const draw of this.over) draw();
     for (const id of this.highlights.vertices) {
       if (!floating.includes(id) && board.vertices[id] !== chosen) this.marker(board.vertices[id]!.x, board.vertices[id]!.y);
