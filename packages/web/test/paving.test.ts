@@ -1,16 +1,32 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { FLOAT, WAVE, paving, waveHeight } from '../src/render/paving.ts';
+import { FLOAT, WAVE, WIDE, causeway, roadShadow, waveHeight } from '../src/render/paving.ts';
 
-test('a road is two rows of bricks along its edge, showing only the near sides', () => {
-  const bricks = paving({ x: 0, y: 0 }, { x: 1, y: 0 });
-  assert.equal(bricks.length, 9);
-  for (const brick of bricks) {
-    assert.ok(brick.centre[0] > 0.13 && brick.centre[0] < 0.87 && Math.abs(brick.centre[1]) < 0.115);
-    assert.equal(brick.sides.length, 1);
+const RED = '#d1495b';
+const a = { x: 0, y: 0 }, b = { x: 1, y: 0 };
+
+test('a road is a narrow causeway along its edge, with stones of uneven height', () => {
+  const pieces = causeway(a, b, RED);
+  for (const piece of pieces) {
+    assert.ok(piece.centre[0] > 0 && piece.centre[0] < 1 && Math.abs(piece.centre[1]) < WIDE);
+    assert.ok(piece.sides.length >= 1);
   }
-  const slanted = paving({ x: 0, y: 0 }, { x: 0.866, y: 0.5 });
-  assert.ok(slanted.every((brick) => brick.sides.length === 2));
+  const heights = new Set(pieces.map((piece) => piece.high[0]![2]));
+  assert.ok(heights.size > 10);
+  assert.deepEqual(causeway(a, b, RED), pieces);
+});
+
+test('a road stops short of a building at either end', () => {
+  const span = (built: [boolean, boolean]) => {
+    const xs = roadShadow(a, b, built).map(([x]) => x);
+    return [Math.min(...xs), Math.max(...xs)] as const;
+  };
+  const [from, to] = span([false, false]);
+  assert.ok(from < 0.06 && to > 0.94);
+  assert.ok(span([true, false])[0] > from + 0.05);
+  assert.ok(span([false, true])[1] < to - 0.05);
+  const [start, end] = span([true, true]);
+  assert.ok(end - start > 0.2);
 });
 
 test('one wave runs through the map, with the direction, height, length and speed it is given', () => {
