@@ -8,6 +8,7 @@ import { hasPixels } from './canvas-size.ts';
 import { Land } from './land.ts';
 import { settlementShadow, settlementShapes } from './settlement.ts';
 import { tile } from './tiles/index.ts';
+import { RATE_TALL, RATE_WIDE, rateSpot } from './rate.ts';
 import { illustrated } from '../visuals.ts';
 import { RESOURCE_EMOJI, resourceImage } from './icons.ts';
 import { isDark } from '../appearance.ts';
@@ -90,7 +91,11 @@ export class Renderer {
     for (const harbor of this.state?.board.harbors ?? []) {
       const [x, y] = this.harborSpot(harbor.edge);
       // The 3D boat's mast reaches higher than the picture of the simple look.
-      points.push([x, y, illustrated() ? 1.05 : 0.75], [x - 0.65, y + 0.55], [x + 0.65, y + 0.55]);
+      points.push([x, y, illustrated() ? 1.05 : 0.75]);
+      if (illustrated()) {
+        const [rx, ry] = this.rateSpot(harbor.edge);
+        points.push([rx - RATE_WIDE, ry - RATE_TALL], [rx + RATE_WIDE, ry + RATE_TALL]);
+      } else points.push([x - 0.65, y + 0.55], [x + 0.65, y + 0.55]);
     }
     // A stereo copy needs a little room at the sides for what moves there.
     this.camera.fit(this.width, this.height, points, this.eye ? 12 : 6);
@@ -104,6 +109,12 @@ export class Renderer {
     const hex = board.hexes[e.hexes[0]!]!;
     const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
     return [mx + (mx - hex.x) * 0.85, my + (my - hex.y) * 0.85];
+  }
+
+  /** Where the illustrated look writes a harbor's rate: on the water beside its boat. */
+  private rateSpot(edge: number): [number, number] {
+    const { edges, hexes } = this.state!.board;
+    return rateSpot(this.harborSpot(edge), hexes[edges[edge]!.hexes[0]!]!, hexes);
   }
 
   private seaOutline(): [number, number][] {
@@ -297,8 +308,9 @@ export class Renderer {
         c.strokeStyle = '#8a6236'; c.lineWidth = p.scale * 0.09; c.stroke();
       }
       if (!boats) this.sprite('boat', x, y, harborColor(harbor.type), 0, 1, DEPTH.shallows);
+      const [rateX, rateY] = boats ? this.rateSpot(harbor.edge) : [x, y + 0.3];
       this.labels.push(() => {
-        const p = this.camera.project(x, y + (boats ? 0.56 : 0.3), 0, DEPTH.label);
+        const p = this.camera.project(rateX, rateY, 0, DEPTH.label);
         const icon = harbor.type !== 'any' && illustrated() ? resourceImage(harbor.type) : null;
         const text = harbor.type === 'any' ? '3:1' : icon ? '2:1' : `2:1 ${RESOURCE_EMOJI[harbor.type]}`;
         const size = Math.max(9, p.scale * 0.24);
