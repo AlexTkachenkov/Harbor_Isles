@@ -12,6 +12,7 @@ import { serverAvailable } from '../session/remote.ts';
 import { pageSaves } from '../session/saves.ts';
 import type { Session } from '../session/session.ts';
 import { t } from '../i18n/index.ts';
+import { bringGame, regularPage } from '../switch.ts';
 import { setFirstColor, setSeatColors } from '../theme.ts';
 import { GameUI } from '../ui.ts';
 import { createDuo } from './duo.ts';
@@ -98,9 +99,11 @@ function pause() {
   stereoMenu.showRunning(ui?.role === 'host' ? 'host' : 'guest');
 }
 
+/** On the way to the regular page, which takes the online seat back. */
+let switching = false;
 // Closing the tab gives up an online seat, so ask first.
 window.addEventListener('beforeunload', (e) => {
-  if (ui && ui.role !== 'local' && ui.unfinished()) e.preventDefault();
+  if (!switching && ui && ui.role !== 'local' && ui.unfinished()) e.preventDefault();
 });
 
 const roomEvents: RoomEvents = {
@@ -173,6 +176,14 @@ function menu(note = '') {
   duo.changed();
 }
 
+/** Go on in the regular display. Nothing is left: the game or the online room is picked up there. */
+function toRegular() {
+  if (local) bringGame();
+  switching = true;
+  // Takes this page's place, so "Back" can't bring up an old copy of a game that has gone on since.
+  location.replace(regularPage(location.href));
+}
+
 const duo = createDuo({
   menu: $('menu'),
   game: $('game'),
@@ -187,6 +198,7 @@ const duo = createDuo({
 });
 
 document.addEventListener('click', (e) => {
+  if ((e.target as HTMLElement).closest('[data-regular]')) return toRegular();
   const el = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
   if (!el || (el as HTMLButtonElement).disabled) return;
   if (duo.mirroring) duo.press(el);

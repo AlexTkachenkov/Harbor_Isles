@@ -64,6 +64,7 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
       <button data-size="-1">− ${t('stereo.smaller')}</button>
       <button data-size="1">+ ${t('stereo.bigger')}</button>
       <button data-cross>${t('stereo.cross')}</button>
+      <button data-regular>${t('stereo.regular')}</button>
     </div>`;
   const pair = game.querySelector<HTMLElement>('.eyes')!;
   pair.append(left, right);
