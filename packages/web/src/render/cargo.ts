@@ -105,7 +105,7 @@ function wool(deck: Deck) {
 /** Sheaves lying across the boat in three small piles, each two below and one on top. */
 function grain(deck: Deck) {
   // `rest` is how high the middle of a lying sheaf is with its ears, the widest part, on the deck.
-  const k = 0.56, r = 0.078 * k, rest = 0.1 * k;
+  const k = 0.7, r = 0.078 * k, rest = 0.1 * k;
   /** Stalks, a tie at the waist, and the ears spreading out; its middle is `up` high. */
   const sheaf = (u: number, up: number, from: number) => {
     const part = (a: number, b: number, r0: number, r1: number, paint: string) =>
@@ -115,7 +115,7 @@ function grain(deck: Deck) {
     part(0.185, 0.32, 0.05, 0.1, '#f2cb4e');
     part(0.32, 0.38, 0.1, 0.05, '#f2cb4e');
   };
-  for (const [u, v] of farFirst(deck, [[0.345, -0.125], [0.345, 0.125], [0.545, 0]] as const)) {
+  for (const [u, v] of farFirst(deck, [[0.378, -0.137], [0.378, 0.137], [0.628, 0]] as const)) {
     const from = v - 0.19 * k;
     sheaf(u - r, rest, from);
     sheaf(u + r, rest, from);

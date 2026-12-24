@@ -9,7 +9,7 @@ game: `packages/web/src/render/cargo.ts`.
 | Clay | `clay.html` | B2 approved 2026-12-24: a stack of bricks, 3, 2 and 1 across, two deep in every layer, lighter towards the top, clear of the railing and the sail |
 | Timber | `timber.html` | B2 approved 2026-12-24: six logs lying across the ship, 3, 2 and 1. Each is a plain six-sided bar with flat sides in one brown and a flat hexagon with one ring at each end |
 | Wool | `wool.html` | B2 approved 2026-12-24: three plain bales, two below and one on top, each with two green straps |
-| Grain | `grain.html` | A2 approved 2026-12-24: small sheaves lying across the ship in three separate piles, each two below and one on top |
+| Grain | `grain.html` | A2 approved 2026-12-24: small sheaves lying across the ship in three separate piles, each two below and one on top. In the game they are 25% larger than on the page, as asked after playing |
 | Ore | `ore.html` | E approved 2026-12-24: one big heap of plain six-sided grey rocks in three layers, with two pieces of copper near the top |
 
 - `clay-options.html`: the first round for clay. B (bricks) was picked and became B2; A (loose lumps), C (a crate) and D (jars) are kept for later.
