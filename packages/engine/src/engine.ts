@@ -1,9 +1,10 @@
 import { makeBoard } from './board.ts';
 import {
-  BANK_PER_RESOURCE, BASE_SCENARIO, COSTS, DECK, HAND_LIMIT, MIN_LONGEST_TRAIL, MIN_STRONGEST_GUARD,
+  BANK_PER_RESOURCE, BASE_SCENARIO, COSTS, DECK, HAND_LIMIT, MAX_OFFERS, MIN_LONGEST_TRAIL, MIN_STRONGEST_GUARD,
   PIECES, PRODUCES, VICTORY_TARGET, type Buildable,
 } from './data.ts';
 import { longestTrail } from './longest.ts';
+import { findOffer, openOffers, settleOffers } from './offers.ts';
 import { randomInt, seedRng, shuffle, type RngState } from './rng.ts';
 import {
   canAfford, canPlay, citySpots, has, isOpenVertex, settlementSpots, stealCandidates, total,
@@ -39,7 +40,7 @@ export function createGame({ players, seed, victoryTarget = VICTORY_TARGET }: Ga
     bank, deck,
     turn: { player: startPlayer, number: 0, phase: 'setupSettlement', dice: null, cardPlayed: false },
     startPlayer, setupStep: 0, setupVertex: null, returnPhase: 'main', freeTrails: 0,
-    discards: {}, victims: [], trade: null,
+    discards: {}, victims: [], trades: [], nextOffer: 1,
     awards: { longestTrail: null, strongestGuard: null },
     rng, winner: null,
   };
@@ -85,8 +86,11 @@ function checkTerms(terms: TradeTerms) {
 
 function step(s: GameState, a: Action, events: GameEvent[]) {
   const t = s.turn;
+  s.trades = openOffers(s);
+  s.nextOffer ??= 1;
+  delete s.trade;
   // Actions may come from the network, so board and seat references must be whole numbers.
-  for (const key of ['player', 'vertex', 'edge', 'hex', 'victim', 'partner'] as const)
+  for (const key of ['player', 'vertex', 'edge', 'hex', 'victim', 'partner', 'offer'] as const)
     if (key in a) check(Number.isInteger((a as unknown as Record<string, unknown>)[key]), 'badAction');
   const p = s.players[a.player];
   check(p, 'unknownPlayer');
@@ -94,15 +98,16 @@ function step(s: GameState, a: Action, events: GameEvent[]) {
 
   if (a.type === 'discard') return discard(s, a.player, a.resources, events);
   if (a.type === 'respondTrade') {
-    check(s.trade && a.player !== t.player && t.phase === 'main', 'noTradeOpen');
-    if (a.response === 'accept') check(has(p.resources, s.trade.want), 'notEnoughResources');
+    const offer = findOffer(s, a.offer);
+    check(offer && a.player !== t.player && t.phase === 'main', 'noTradeOpen');
+    if (a.response === 'accept') check(has(p.resources, offer.want), 'notEnoughResources');
     else if (a.response !== 'decline') {
       check(typeof a.response === 'object' && a.response !== null, 'badTrade');
       checkTerms(a.response);
       check(has(p.resources, a.response.want), 'notEnoughResources');
     }
     // Keep only the terms: whatever else a player sent must not reach the others' screens.
-    s.trade.responses[a.player] = typeof a.response === 'string' ? a.response : { give: a.response.give, want: a.response.want };
+    offer.responses[a.player] = typeof a.response === 'string' ? a.response : { give: a.response.give, want: a.response.want };
     events.push({ type: 'tradeResponded', player: a.player, response: typeof a.response === 'string' ? a.response : 'counter' });
     return;
   }
@@ -146,7 +151,7 @@ function step(s: GameState, a: Action, events: GameEvent[]) {
         check(settlementSpots(s, a.player).includes(v), 'notConnected');
         check(p.supply.settlement > 0, 'noPieces');
         pay(s, a.player, 'settlement');
-        s.trade = null;
+        s.trades = [];
       }
       p.supply.settlement--;
       s.buildings[v] = { player: a.player, type: 'settlement' };
@@ -178,7 +183,7 @@ function step(s: GameState, a: Action, events: GameEvent[]) {
         check(trailSpots(s, a.player).includes(e), 'notConnected');
         if (t.phase === 'main') {
           pay(s, a.player, 'trail');
-          s.trade = null;
+          s.trades = [];
         }
       }
       p.supply.trail--;
@@ -203,7 +208,7 @@ function step(s: GameState, a: Action, events: GameEvent[]) {
       p.supply.city--;
       p.supply.settlement++;
       s.buildings[a.vertex] = { player: a.player, type: 'city' };
-      s.trade = null;
+      s.trades = [];
       events.push({ type: 'cityBuilt', player: a.player, vertex: a.vertex });
       return;
     }
@@ -214,7 +219,7 @@ function step(s: GameState, a: Action, events: GameEvent[]) {
       const card = s.deck.pop()!;
       // Landmarks count at once (R8.8); other cards wait a turn (R8.3).
       (card === 'landmark' ? p.cards : p.newCards).push(card);
-      s.trade = null;
+      s.trades = [];
       events.push({ type: 'cardBought', player: a.player, card });
       return;
     }
@@ -227,7 +232,7 @@ function step(s: GameState, a: Action, events: GameEvent[]) {
       const from = t.phase as 'preRoll' | 'main';
       p.cards.splice(p.cards.indexOf(card), 1);
       t.cardPlayed = true;
-      s.trade = null;
+      s.trades = [];
       events.push({ type: 'cardPlayed', player: a.player, card });
       if (a.type === 'playGuard') {
         p.guardsPlayed++;
@@ -292,7 +297,7 @@ function step(s: GameState, a: Action, events: GameEvent[]) {
       check(s.bank[a.receive] > 0, 'bankEmpty');
       give(s, a.player, a.give, -ratio);
       give(s, a.player, a.receive, 1);
-      s.trade = null;
+      s.trades = [];
       events.push({ type: 'bankTraded', player: a.player, give: a.give, ratio, receive: a.receive });
       return;
     }
@@ -300,15 +305,17 @@ function step(s: GameState, a: Action, events: GameEvent[]) {
       inMain();
       checkTerms(a);
       check(has(p.resources, a.give), 'notEnoughResources');
-      s.trade = { give: a.give, want: a.want, responses: {} };
+      check(s.trades.length < MAX_OFFERS, 'tooManyOffers');
+      s.trades.push({ id: s.nextOffer++, give: a.give, want: a.want, responses: {} });
       events.push({ type: 'tradeOffered', player: a.player, give: a.give, want: a.want });
       return;
     }
     case 'confirmTrade': {
       inMain();
-      const response = s.trade?.responses[a.partner];
-      check(s.trade && response && response !== 'decline', 'noTradeOpen');
-      const terms: TradeTerms = response === 'accept' ? s.trade : response;
+      const offer = findOffer(s, a.offer);
+      const response = offer?.responses[a.partner];
+      check(offer && response && response !== 'decline', 'noTradeOpen');
+      const terms: TradeTerms = response === 'accept' ? offer : response;
       const other = s.players[a.partner]!;
       check(has(p.resources, terms.give) && has(other.resources, terms.want), 'notEnoughResources');
       for (const r of RESOURCES) {
@@ -317,12 +324,13 @@ function step(s: GameState, a: Action, events: GameEvent[]) {
         other.resources[r] -= delta;
       }
       events.push({ type: 'tradeCompleted', player: a.player, partner: a.partner, give: terms.give, want: terms.want });
-      s.trade = null;
+      settleOffers(s, offer, a.partner);
       return;
     }
     case 'cancelTrade': {
-      check(s.trade, 'noTradeOpen');
-      s.trade = null;
+      const offer = findOffer(s, a.offer);
+      check(offer, 'noTradeOpen');
+      s.trades = s.trades.filter((o) => o !== offer);
       events.push({ type: 'tradeCancelled', player: a.player });
       return;
     }
@@ -330,7 +338,7 @@ function step(s: GameState, a: Action, events: GameEvent[]) {
       inMain();
       p.cards.push(...p.newCards);
       p.newCards = [];
-      s.trade = null;
+      s.trades = [];
       startTurn(s, (t.player + 1) % s.config.players, events);
       return;
     }
@@ -437,6 +445,6 @@ function checkWinner(s: GameState, events: GameEvent[]) {
   if (points < s.config.victoryTarget) return;
   s.winner = player;
   s.turn.phase = 'gameOver';
-  s.trade = null;
+  s.trades = [];
   events.push({ type: 'gameWon', player, points });
 }

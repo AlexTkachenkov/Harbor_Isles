@@ -4,7 +4,7 @@
  * To add a harder rank, write another Bot and point its difficulty at it in BOTS.
  */
 import {
-  COSTS, PRODUCES, RESOURCES, handCount, legalActions, publicPoints, total, tradeRatio,
+  COSTS, PRODUCES, RESOURCES, handCount, legalActions, openOffers, publicPoints, total, tradeRatio,
   type Action, type GameState, type PlayerId, type Resource, type Resources,
 } from '../../engine/src/index.ts';
 
@@ -91,16 +91,22 @@ export function simpleBot(random: () => number = Math.random): Bot {
       const of = <T extends Action['type']>(type: T) => actions.filter((a): a is Of<T> => a.type === type);
 
       if (seat !== s.turn.player) {
-        const offer = s.trade!;
-        if (offer.responses[seat]) return null;
+        const offers = openOffers(s);
+        const offer = offers.find((o) => !o.responses[seat]);
+        if (!offer) return null;
+        // Several offers can go through, so this one is judged as if those already accepted had.
+        const hand = { ...me.resources };
+        for (const o of offers)
+          if (o.responses[seat] === 'accept') for (const r of RESOURCES) hand[r] += (o.give[r] ?? 0) - (o.want[r] ?? 0);
         const after = { ...hand };
         for (const r of RESOURCES) after[r] += (offer.give[r] ?? 0) - (offer.want[r] ?? 0);
         const list = goals(s, seat);
-        const good = of('respondTrade').some((a) => a.response === 'accept')
+        const good = of('respondTrade').some((a) => a.offer === offer.id && a.response === 'accept')
+          && RESOURCES.every((r) => after[r] >= 0)
           && publicPoints(s, s.turn.player) < s.config.victoryTarget - 2
           && total(offer.give) >= total(offer.want)
           && distance(after, list) < distance(hand, list);
-        return { type: 'respondTrade', player: seat, response: good ? 'accept' : 'decline' };
+        return { type: 'respondTrade', player: seat, offer: offer.id, response: good ? 'accept' : 'decline' };
       }
 
       switch (s.turn.phase) {

@@ -74,7 +74,7 @@ used by the tests and in the code, so keep them: add new ones at the end of a se
 - R7.3 No gifts: each side gives at least one resource. No like-for-like: the same resource cannot be on both sides.
 - R7.4 Island cards cannot be traded or given away.
 - R7.5 Bank trade: 4 of one resource for 1 of another. With a general harbor, 3 for 1. With a resource harbor, 2 of that resource for 1 other. The bank must have the resource you ask for.
-- R7.6 One offer can be open at a time. You must hold what you offer, and a player must hold what they accept or counter with. The offer closes when the turn player makes a new one, withdraws it, builds, buys or plays a card, trades with the bank or ends the turn.
+- R7.6 Up to 4 offers can be open at a time. You must hold what each one offers (not all of them together), and a player must hold what they accept or counter with. Completing one leaves the others open, except those you can no longer pay; the partner's answers they can no longer pay are taken back. You can withdraw an offer on its own. All offers close when the turn player builds, buys or plays a card, trades with the bank or ends the turn.
 
 ## R8. Island cards
 

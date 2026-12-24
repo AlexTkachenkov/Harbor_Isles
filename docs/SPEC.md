@@ -84,7 +84,7 @@ predicts the next roll.
 - `players`: resources, cards, cards bought this turn, Guards played, pieces left
 - `bank` and `deck`
 - `turn`: player, turn number, phase, dice, whether a card was played
-- what is pending: setup step, free trails, discards still due, possible victims, the open trade offer
+- what is pending: setup step, free trails, discards still due, possible victims, the open trade offers
 - `awards`: Longest Trail, Strongest Guard
 - `rng` and `winner`
 
