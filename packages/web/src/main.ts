@@ -8,6 +8,7 @@ import type { OnlineBackend, OnlineRoom, RoomEvents } from './online/backend.ts'
 import { serverBackend } from './online/server.ts';
 import { serverAvailable } from './session/remote.ts';
 import { COLOR_CHOICES, setFirstColor } from './theme.ts';
+import { pageSaves, resumeLabels } from './session/saves.ts';
 import type { Session } from './session/session.ts';
 import { GameUI } from './ui.ts';
 import { appearance, setAppearance, type Appearance } from './appearance.ts';
@@ -15,28 +16,26 @@ import { cursor, setCursor, startCursor } from './cursor.ts';
 import { animations, setAnimations } from './motion.ts';
 import { setVisuals, visuals } from './visuals.ts';
 
-const KEY = 'harbor-isles.game.v1';
 const $ = (id: string) => document.getElementById(id)!;
 const hot = (window as unknown as { claude?: { hot?: { data?: unknown; snapshot?: (f: () => unknown) => void; ready?: (f: (d: unknown) => void) => void } } }).claude?.hot;
 
 startCursor('flat');
 let ui: GameUI | null = null;
-let current: Saved | null = null;
 let local: LocalSession | null = null;
 let solo = true;
 let myColor = 0;
 const renderer = new Renderer($('canvas') as HTMLCanvasElement);
 
-function load(): Saved | null {
-  try {
-    const saved = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Saved | null;
-    return saved?.state?.version === 1 && saved.state.winner === null ? saved : null;
-  } catch { return null; }
-}
-function save(saved: Saved) {
-  current = saved;
-  try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch { /* private browsing: play without saving */ }
-}
+const saves = pageSaves({
+  taken() {
+    menu();
+    notice = t('menu.taken');
+    drawMenu();
+  },
+  changed() {
+    if (!ui && !onlineRoom && resumeLabels(saves.games()).join() !== offered) drawMenu();
+  },
+});
 
 function begin(session: Session, hide: boolean) {
   $('menu').hidden = true;
@@ -99,22 +98,28 @@ const picks = {
 };
 /** The settings take the place of the game's setup until "Back". */
 let settings = false;
+/** Why the menu came up by itself, if it did. */
+let notice = '';
+/** The resume buttons on screen. */
+let offered = '';
 
 function menu() {
   ui = null;
   local?.stop();
   local = null;
+  saves.release();
   leave();
   $('modal').hidden = true;
   $('game').hidden = true;
   $('menu').hidden = false;
   settings = false;
+  notice = '';
   drawMenu();
 }
 
 function drawMenu() {
-  const saved = current ?? load();
-  const resumable = saved && saved.state.winner === null ? saved : null;
+  const resume = resumeLabels(saves.games());
+  offered = resume.join();
   // Pressing a button draws the menu again, so keep what was typed in the online boxes.
   const typed = { myName: (document.getElementById('myName') as HTMLInputElement | null)?.value, code: (document.getElementById('code') as HTMLInputElement | null)?.value };
   const choice = (id: string, text: string, on: boolean | null = null, extra = '') =>
@@ -142,7 +147,9 @@ function drawMenu() {
            `<button data-id="color${i}" class="${i === myColor ? 'on' : ''}" aria-pressed="${i === myColor}" style="--c:${c}" aria-label="${t(`color.${i}`)}"></button>`).join('')}</div>
          <div class="row">${DIFFICULTIES.map((d) => choice(`level-${d}`, t(`setup.${d}`), picks.level === d)).join('')}</div>`
       : `<div class="row">${choice('hide', t(picks.hide ? 'stereo.hideOn' : 'stereo.hideOff'), picks.hide)}</div>`}
-    <div class="row">${choice('start', t('setup.start'), null, 'primary')}${resumable ? choice('resume', t('stereo.resume')) : ''}</div>
+    <div class="row">${choice('start', t('setup.start'), null, 'primary')}${resume.length === 1 ? choice('resume0', resume[0]!) : ''}</div>
+    ${resume.length > 1 ? `<div class="row">${resume.map((text, i) => choice(`resume${i}`, text)).join('')}</div>` : ''}
+    ${notice ? `<p>${notice}</p>` : ''}
     ${choice('settings', t('settings.title'))}`;
   $('menu').innerHTML = `<div class="sheet"><h1 class="logo">${logoSvg(t('app.title'))}</h1>${settings ? options : setup}</div>`;
   if (!settings && online) {
@@ -153,13 +160,15 @@ function drawMenu() {
 }
 
 function pressMenu(id: string) {
-  const saved = current ?? load();
   if (id === 'start') {
     const names = Array.from({ length: picks.players }, (_, i) =>
       solo && i ? t('setup.botName', { n: i }) : picks.names[i]?.trim() || t('setup.name', { n: i + 1 }));
-    return play(LocalSession.create(names, solo ? { hide: false, difficulty: picks.level, color: myColor } : { hide: picks.hide }, save));
+    return play(LocalSession.create(names, solo ? { hide: false, difficulty: picks.level, color: myColor } : { hide: picks.hide }, saves.open()));
   }
-  if (id === 'resume') return saved && play(new LocalSession(saved, save));
+  if (id.startsWith('resume')) {
+    const saved = saves.pick(Number(id.slice(6)));
+    return saved ? play(new LocalSession(saved, saves.open())) : drawMenu();
+  }
   if (id === 'settings' || id === 'back') settings = id === 'settings';
   else if (id.startsWith('look-')) setVisuals(id === 'look-simple' ? 'simple' : 'illustrated');
   else if (id.startsWith('motion-')) setAnimations(id === 'motion-on');
@@ -297,7 +306,7 @@ window.addEventListener('hashchange', () => { if (!ui && !onlineRoom) menu(); })
 
 function start(data: unknown) {
   const kept = data as Saved | null | undefined;
-  if (kept?.state) play(new LocalSession(kept, save));
+  if (kept?.state) play(new LocalSession(kept, saves.open()));
   else menu();
   void findBackend().then(async (backend) => {
     online = backend;
@@ -306,6 +315,6 @@ function start(data: unknown) {
     if (!onlineRoom && !ui) menu();
   });
 }
-hot?.snapshot?.(() => (ui ? current : null));
+hot?.snapshot?.(() => (ui ? saves.latest() : null));
 if (hot?.ready) hot.ready(start);
 else start(hot?.data);

@@ -32,6 +32,7 @@ In `packages/web/src`:
 - `main.ts` is the regular page's menu, `ui.ts` its panels and buttons. `effects.ts` maps every engine event to a log
   line and an animation (the build fails if one is missing); `stage.ts` carries them out.
 - `session/session.ts` is the interface the screen talks to. `local.ts`: one device or against bots.
+  `saves.ts`: the one saved game that both pages share, played by one tab at a time.
   `remote.ts`: self-hosted server. `online/`: picks between the server and Firebase, where the host's browser is referee
   and `database.rules.json` guards the data.
 - `render/` draws the board on a canvas: see "Drawing".
@@ -54,7 +55,8 @@ In `packages/web/src`:
   picture is kept, and over it, about 30 times a second: windmill sails, boats, floating roads, buildings, spots to choose.
 - **Land tiles** (`render/tiles/`): one file per terrain (`forest`, `pasture`, `field`, `claypit`, `mountain`, `wasteland`),
   each returning a model of lit faces built with `scene.ts`. `flowers.ts` and `props.ts` are shared pieces. Models are in the
-  drafts' units and `finish()` scales them to 0.95. Keep the middle clear for the number token (radius 0.31).
+  drafts' units and `finish()` scales them to 0.95. Keep the middle clear for the number token (radius 0.31),
+  except on the desert, which has no number.
 - `land.ts` paints each tile once onto its own canvas and reuses it, because a tile has up to 3,200 faces. While
   zooming or dragging, the old pictures are stretched; they are repainted once the board rests. Anything that moves on a
   tile has to be drawn separately, like the sails (`sails()` in `field.ts`).
