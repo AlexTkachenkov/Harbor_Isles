@@ -14,6 +14,7 @@ import { COLOR_CHOICES, setFirstColor, setSeatColors } from './theme.ts';
 import { patch } from './patch.ts';
 import { pageSaves } from './session/saves.ts';
 import type { Session } from './session/session.ts';
+import { showTurnSign } from './turn-sign.ts';
 import { GameUI } from './ui.ts';
 import { appearance, setAppearance, type Appearance } from './appearance.ts';
 import { cursor, setCursor, startCursor } from './cursor.ts';
@@ -141,6 +142,7 @@ let resumable: string | null = null;
 function menu() {
   ui = null;
   mover.close();
+  showTurnSign(null);
   local?.stop();
   local = null;
   saves.release();
@@ -348,14 +350,20 @@ function addOnlineControls(backend: OnlineBackend) {
   const button = $('enter') as HTMLButtonElement;
   // One button: an empty code box makes a new game, a filled one joins it.
   const label = () => (button.textContent = t(value('code') ? 'online.join' : 'online.create'));
-  $('code').oninput = label;
+  /** A code may bring a game over from another device, which needs no name: the button then says so. */
+  const look = async () => {
+    label();
+    const code = value('code');
+    if (code.length !== 6 || !await backend.move?.waits(code).catch(() => false)) return false;
+    if (!button.isConnected || value('code') !== code) return false;
+    button.textContent = t('move.here');
+    return true;
+  };
+  $('code').oninput = () => void look();
   label();
   if (linkedCode()) {
     $('myName').focus();
-    // The code may bring a game over from another device, which needs no name.
-    void backend.move?.waits(linkedCode()).then((moving) => {
-      if (moving && button.isConnected) button.textContent = t('move.here');
-    }, () => {});
+    void look().then((moving) => { if (moving) button.focus(); });
   }
   button.onclick = async () => {
     const code = value('code');
