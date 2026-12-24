@@ -20,7 +20,6 @@ This changes the rules engine, which holds one answer from each player to an off
 
 **Seeing what happened**
 
-- A very clear animation when your turn starts.
 - When the raider robs you, show what it took.
 - When you receive resources, show what you got.
 - Keep this information on the screen instead of letting it disappear after a moment.

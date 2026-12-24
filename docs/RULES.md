@@ -86,6 +86,7 @@ used by the tests and in the code, so keep them: add new ones at the end of a se
 - R8.6 Windfall: take any 2 resources from the bank, the same or different. They can be spent at once. If the bank holds only one resource, take that one.
 - R8.7 Corner the Market: name a resource; every other player hands you all of theirs.
 - R8.8 Landmark: worth 1 point, kept hidden. It is never "played"; it counts at once, and is revealed when the game is won.
+  Until then the point is counted only on its owner's own screen. On one shared screen with open hands it is left out of the player list.
 
 ## R9. Rolling a 7
 
