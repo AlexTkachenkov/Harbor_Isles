@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { boatShadow, boatShapes } from '../src/render/boat.ts';
+import { FOAM, boatShadow, boatShapes } from '../src/render/boat.ts';
 
 const VIEW: [number, number, number] = [0, 0.6, 0.8];
 const drawn = (time: number, phase = 0) => JSON.stringify(boatShapes(time, '#3c7040', VIEW, phase));
@@ -15,7 +15,13 @@ test('foam is painted before the boat, so it cannot show through', () => {
   const shapes = boatShapes(0.7, '#3c7040', VIEW);
   const foam = shapes.findIndex((s) => s.fill === '#cdeaf7');
   assert.equal(foam, 3, 'three waves, then the foam at the hull');
+  assert.equal(FOAM, foam + 1);
   assert.ok(shapes.slice(foam + 1).every((s) => s.fill?.startsWith('rgb(')));
+});
+
+test('the waves stay just above the water, far below the deck of a pier (0.058), which is laid over them', () => {
+  for (let time = 0; time < 4; time += 0.25)
+    for (const { points } of boatShapes(time, '#3c7040', VIEW).slice(0, FOAM)) assert.ok(points.every(([, , up]) => up < 0.02));
 });
 
 test('nothing of the boat goes under the water', () => {
