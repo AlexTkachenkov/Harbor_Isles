@@ -96,7 +96,16 @@ harbor.example.com {
 
 If Caddy itself runs in Docker, put both on one network and use `reverse_proxy harbor-isles:8787`.
 
+Behind a proxy, set `TRUST_PROXY=1` (in `compose.yaml` under `environment:`, or in the shell for `npm start`) so the
+server takes each visitor's address from the proxy's `X-Forwarded-For` header. Without it the header is ignored, because
+anyone connecting directly could otherwise claim any address; all visitors then count as the proxy's one address.
+Set it only when the proxy is the sole way in.
+
 A seat's token travels in a request header, never in the address, so it stays out of access logs.
+
+Limits per visitor (IPv6 visitors count by their /64 network): a burst of 60 requests, then 10 a second, and
+5 new games, then one every 20 seconds; beyond that the server answers 429 with `Retry-After`. Rooms are saved to disk
+half a second after a change, and on shutdown.
 
 One visitor (by network address) can keep 5 games at most; a sixth replaces their oldest unused one, or is
 refused if all are in use. A lobby nobody starts is dropped after an hour. The game has no password.

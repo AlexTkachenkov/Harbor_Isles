@@ -2,6 +2,8 @@ services:
   harbor-isles:
     build: .
     restart: unless-stopped
+    # environment:
+    #   TRUST_PROXY: "1"   # only when a reverse proxy (Caddy...) is the sole way in
     ports:
       - "8787:8787"
     volumes:
