@@ -8,19 +8,23 @@
 "M2b" is in the game since 2026-12-24 (illustrated look, flat board and stereo): `packages/web/src/render/paving.ts`.
 The simple look keeps its plain trails.
 
-## Corners without a building (not in the game yet)
+## Corners without a building
 
 - `corner-joins.html`: four ways to close the gap where roads meet at an empty corner (J0 is the game without a
   join), built and floating. Opens straight from disk. **"J3", the road carries on round the corner, was picked**
-  2026-12-24. The owner will put it into the game.
+  2026-12-24. The owner tries it on a test page before it goes live.
 - `corner-joins-j3.png`: close-ups of J3 with two roads, three roads, two players and a floating road.
 
-For porting, see `JOINS.J3` in the page's last script. It draws over the game's `causeway()`, which stops short of a
-bare corner:
+J3 is built in `packages/web/src/render/junction.ts`, for the illustrated look on the flat board and in stereo. It takes its
+sizes from `paving.ts`, so it follows when a road's width changes. What differs from the draft, and why:
 
-- Kerbs: for each pair of neighbouring roads at the corner, a curve from one road's kerb to the next one's, in three
-  stones. With two roads this gives the inner and the outer kerb; with three, the three inner ones.
-- Stones: one in the middle and two at the end of each road, with uneven heights.
-- Two players: each half takes the colour of its road and the middle stone is pale grey.
-- The numbers in the script (`END`, `KERB`, the heights) follow from `WIDE` in `paving.ts`; take them from there.
-- A corner with only one road needs no join.
+- The inside of a bend has two kerb stones instead of three: three were shorter than they are thick and ran together into a
+  dark blot. It also gives each player one of them.
+- The corner has a shadow too. In the draft a light notch showed in the shadow under floating roads.
+- A corner's stones are sorted in with those of its roads, from far to near, instead of painted over them.
+
+In the game, which the draft didn't cover:
+
+- A road that comes down onto a corner where two roads already meet leaves their join as it is until it lands.
+- Floating roads join each other, never the built roads under them. Picking one keeps the join, as faint as the other places.
+- Roads of different players join as well. That is looks only: the rules don't connect them.

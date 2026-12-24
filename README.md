@@ -27,7 +27,7 @@ Asked for on 2026-12-24: each of these gets a new model in the illustrated look.
 
 | Asset | Where it stands |
 |---|---|
-| Roads | A narrow stone causeway in the player's colour with a gentle bend: on the ground once built, floating while you choose one (`paving.ts`, M2b, `docs/drafts/roads/`) |
+| Roads | A narrow stone causeway in the player's colour with a gentle bend: on the ground once built, floating while you choose one (`paving.ts`, M2b, `docs/drafts/roads/`). At a corner without a building, roads that meet carry on into each other, each half in its own player's colour (`junction.ts`, J3) |
 | Number tokens | A flat chit of light wood with a rounded edge, its number and pips on top (`coin.ts`, B3 in the colours of option A, `docs/drafts/number-coins/`) |
 | Land tiles, with their trees, mountains and sheep | All six are in: woodland, grassland, wheat (with a turning windmill), clay, mountain and desert (temple ruins); each has room for its number, except the desert, which has none |
 | Settlements | In: a house with a wing, angled and sized by where it stands |
