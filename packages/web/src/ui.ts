@@ -16,6 +16,7 @@ import { appearance, setAppearance, type Appearance } from './appearance.ts';
 import type { Mover } from './online/mover.ts';
 import { cursor, setCursor, type Cursor } from './cursor.ts';
 import { animations, setAnimations, showAnimations } from './motion.ts';
+import { ownTheft, Receipts, SHOWN_FOR } from './receipts.ts';
 import { ownTurn, showTurnSign } from './turn-sign.ts';
 import { setVisuals, showVisuals, visuals, type Visuals } from './visuals.ts';
 
@@ -62,6 +63,9 @@ export class GameUI {
   private stage: Stage;
   private log: string[] = [];
   private busy = false;
+  private receipts = new Receipts();
+  /** The hand as last drawn, and whose it is. */
+  private hand: { seat: number; resources: Resources } | null = null;
 
   private suspended = false;
   /** It is the turn of the one person at this screen. */
@@ -72,6 +76,9 @@ export class GameUI {
     this.stage = 'createStage' in renderer ? renderer.createStage(names, view) : createStage($('fx'), renderer, names, view);
     session.subscribe((events) => {
       this.ghost = null;
+      const seat = session.seat(), hand = this.hand;
+      const known = hand?.seat === seat ? ownTheft(events, seat, hand.resources, session.view().players[seat]!.resources) : events;
+      this.receipts.note(known, performance.now());
       const before = this.ownTurn;
       this.render();
       runEffects(events, this.stage, this.log);
@@ -291,11 +298,13 @@ export class GameUI {
     const dice = s.turn.dice ? `<span class="dice">${s.turn.dice.map((v) => '⚀⚁⚂⚃⚄⚅'[v - 1]).join('')}</span>` : '';
     $('prompt').innerHTML = `<span>${prompt}</span>${dice}`;
 
+    this.hand = { seat, resources: me.resources };
     $('hand').innerHTML = RESOURCES.map((r) => `
       <div class="res" style="--c:${RESOURCE_COLORS[r]}">
         <span class="res-icon">${resourceIcon(r)}</span>
         <b>${covered ? '?' : me.resources[r]}</b>
         <small>${t(`res.${r}`)}</small>
+        ${covered || this.suspended ? '' : this.received(seat, r)}
       </div>`).join('');
 
     const legal = covered ? [] : this.session.legal();
@@ -318,6 +327,12 @@ export class GameUI {
       button('open', t('action.quit'), true, 'menu', 'small'),
       this.gameInfo(s),
     ].join('');
+  }
+
+  /** The "+2" on a resource that just came in. The style sheet takes it away, so nothing has to be drawn again for that. */
+  private received(seat: number, r: Resource): string {
+    const got = this.receipts.show(seat, r, performance.now());
+    return got ? `<i class="got" style="animation-duration:${SHOWN_FOR}ms;animation-delay:-${Math.round(got.age)}ms">${t('res.got', { n: got.amount })}</i>` : '';
   }
 
   /** The corner of the action dock: the join code (online only) and the round. */
