@@ -62,6 +62,8 @@ export class GameUI {
   private stage: Stage;
   private log: string[] = [];
   private busy = false;
+  /** Which sheet is open, so that it keeps its scroll while it is drawn again. */
+  private sheet = '';
 
   private suspended = false;
   /** It is the turn of the one person at this screen. */
@@ -212,7 +214,10 @@ export class GameUI {
         if (this.bankGive) await this.send({ type: 'bankTrade', player, give: this.bankGive, receive: arg as Resource });
         break;
       case 'offer':
-        if (await this.send({ type: 'offerTrade', player: s.turn.player, give: nonZero(this.give), want: nonZero(this.want) })) this.resetPickers();
+        if (await this.send({ type: 'offerTrade', player: s.turn.player, give: nonZero(this.give), want: nonZero(this.want) })) {
+          this.resetPickers();
+          this.sheet = ''; // back up to the offers
+        }
         break;
       case 'respond': {
         const [who, offer, response] = arg.split(':') as [string, string, 'accept' | 'decline'];
@@ -431,7 +436,11 @@ export class GameUI {
     const modal = $('modal');
     modal.hidden = !sheet || this.suspended;
     modal.className = covered ? 'cover' : '';
+    const key = `${this.dialog}:${this.tab}:${this.counterFor}:${seat}`;
+    const scroll = key === this.sheet ? modal.firstElementChild?.scrollTop : 0;
+    this.sheet = key;
     modal.innerHTML = sheet ? `<div class="sheet">${body}</div>` : '';
+    if (scroll && modal.firstElementChild) modal.firstElementChild.scrollTop = scroll;
   }
 
   private tradeBody(s: GameState, seat: number, names: string[]): string {
@@ -472,7 +481,7 @@ export class GameUI {
         <button data-act="respond" data-arg="${i}:${offer.id}:decline">${t('trade.decline')}</button>
         <button data-act="counter" data-arg="${i}:${offer.id}">${t('trade.counter')}</button>` : '';
       const able = this.session.legal().some((a) => a.type === 'confirmTrade' && a.offer === offer.id && a.partner === i);
-      const confirm = answer && answer !== 'decline' ? `<button class="primary" data-act="confirm" data-arg="${i}:${offer.id}" ${able ? '' : 'disabled'}>${t('trade.confirm')}</button>` : '';
+      const confirm = mine && answer && answer !== 'decline' ? `<button class="primary" data-act="confirm" data-arg="${i}:${offer.id}" ${able ? '' : 'disabled'}>${t('trade.confirm')}</button>` : '';
       return `<div class="answer" style="--c:${PLAYER_COLORS[i]}"><div><b>${names[i]}</b> ${status}</div><div class="row">${reply}${confirm}</div></div>`;
     }).join('');
     if (!mine) {
