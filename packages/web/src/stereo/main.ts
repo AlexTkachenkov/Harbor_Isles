@@ -6,6 +6,7 @@
  */
 import { copyText } from '../clipboard.ts';
 import type { OnlineBackend, OnlineRoom, RoomEvents } from '../online/backend.ts';
+import { inviteLink } from '../online/invite.ts';
 import { serverBackend } from '../online/server.ts';
 import { LocalSession } from '../session/local.ts';
 import { serverAvailable } from '../session/remote.ts';
@@ -13,6 +14,7 @@ import { pageSaves } from '../session/saves.ts';
 import type { Session } from '../session/session.ts';
 import { t } from '../i18n/index.ts';
 import { setFirstColor, setSeatColors } from '../theme.ts';
+import { showTurnSign } from '../turn-sign.ts';
 import { GameUI } from '../ui.ts';
 import { createDuo } from './duo.ts';
 import { createStereoGame, type StereoGame } from './game.ts';
@@ -146,7 +148,7 @@ const stereoMenu = createMenu($('menu'), choices, {
   async change(profile) {
     try { await room?.change(profile); return null; } catch (e) { return errorText((e as Error).message); }
   },
-  copyLink: (code) => copyText(`${location.origin}${location.pathname}?join=${code}`),
+  copyLink: (code) => copyText(inviteLink(code, location.href)),
   leaveOnline() {
     // Leaving a running game goes back to the main menu; leaving the room before the game does too.
     menu();
@@ -161,6 +163,7 @@ const stereoMenu = createMenu($('menu'), choices, {
 /** `note` says why the menu came up by itself. */
 function menu(note = '') {
   ui = null;
+  showTurnSign(null);
   local?.stop();
   local = null;
   saves.release();
