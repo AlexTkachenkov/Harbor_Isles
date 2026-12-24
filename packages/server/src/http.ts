@@ -72,6 +72,7 @@ export function makeServer(rooms: Rooms, page: () => string) {
       if (verb === 'profile') { rooms.profile(code, data.token, data.name, data.color); return json(res, 200, { ok: true }); }
       if (verb === 'start') { rooms.start(code, data.token); return json(res, 200, { ok: true }); }
       if (verb === 'action') return json(res, 200, { error: rooms.act(code, data.token, data.action) });
+      if (verb === 'chat') return json(res, 200, { error: rooms.chat(code, data.token, data.text, data.to) });
       return json(res, 404, { error: 'notFound' });
     } catch (e) {
       if (res.headersSent) { console.error(e); return void res.destroy(); }

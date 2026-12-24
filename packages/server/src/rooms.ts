@@ -5,12 +5,12 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { apply, createGame, eventsFor, viewFor, type Action, type GameEvent, type GameState, type RngState } from '../../engine/src/index.ts';
+import { apply, createGame, eventsFor, heardBy, say, viewFor, type Action, type ChatMessage, type GameEvent, type GameState, type RngState } from '../../engine/src/index.ts';
 
 interface Member { name: string; token: string; color: number }
-export interface Room { code: string; members: Member[]; state: GameState | null; touched: number; owner: string }
+export interface Room { code: string; members: Member[]; state: GameState | null; touched: number; owner: string; chat?: ChatMessage[] }
 /** What one seat is sent. */
-export interface Snapshot { code: string; seat: number; names: string[]; colors: number[]; view: GameState | null; events: GameEvent[] }
+export interface Snapshot { code: string; seat: number; names: string[]; colors: number[]; view: GameState | null; events: GameEvent[]; chat: ChatMessage[] }
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 /** As many as the page has (COLOR_CHOICES in web/src/theme.ts). */
@@ -158,6 +158,18 @@ export class Rooms {
     return null;
   }
 
+  /** Says something to everyone, or to one player. Only those who may read it hear that anything was said. */
+  chat(code: string, token: unknown, text: unknown, to: unknown): string | null {
+    const room = this.get(code);
+    const seat = this.seatOf(room, token);
+    if (!room.state) throw new RoomError('badRequest');
+    const result = say(room.chat ?? [], seat, to, text, room.members.length, Date.now());
+    if (!result.ok) return result.error;
+    room.chat = result.chat;
+    this.changed(room, [], result.chat.at(-1));
+    return null;
+  }
+
   snapshot(code: string, token: unknown, events: GameEvent[] = []): Snapshot {
     const room = this.get(code);
     return this.seatSnapshot(room, this.seatOf(room, token), events);
@@ -167,6 +179,7 @@ export class Rooms {
     return {
       code: room.code, seat, names: room.members.map((m) => m.name), colors: room.members.map((m) => m.color),
       view: room.state && viewFor(room.state, seat), events: eventsFor(events, seat),
+      chat: heardBy(room.chat ?? [], seat),
     };
   }
 
@@ -185,9 +198,10 @@ export class Rooms {
     return () => { set.delete(listener); };
   }
 
-  private changed(room: Room, events: GameEvent[]) {
+  private changed(room: Room, events: GameEvent[], message?: ChatMessage) {
     room.touched = Date.now();
     this.persist();
-    for (const l of this.listeners.get(room.code) ?? []) l.send(this.seatSnapshot(room, l.seat, events));
+    for (const l of this.listeners.get(room.code) ?? [])
+      if (!message || heardBy([message], l.seat).length) l.send(this.seatSnapshot(room, l.seat, events));
   }
 }

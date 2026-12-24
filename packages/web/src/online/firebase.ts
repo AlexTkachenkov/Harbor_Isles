@@ -8,7 +8,8 @@
  *   rooms/CODE/seats/0..3     { uid, name }
  *   rooms/CODE/views/UID      that player's view, as JSON text; before the start, everyone's colours (lobby.ts)
  *   rooms/CODE/actions/ID     moves waiting for the referee; before the start, changes of name or colour
- *   rooms/CODE/replies/UID    the referee's answer to a player's last move
+ *   rooms/CODE/replies/UID    the referee's answer to a player's last move, and under it:
+ *   .../UID/chat              what that player may read of the chat, and the answer to their last message, as JSON text
  *   secrets/CODE              the full game, readable by the host only
  */
 import { initializeApp } from 'firebase/app';
@@ -18,9 +19,10 @@ import {
   type DataSnapshot, type Unsubscribe,
 } from 'firebase/database';
 import {
-  apply, createGame, eventsFor, legalActions, viewFor,
-  type Action, type GameEvent, type GameState, type PlayerId, type RngState,
+  apply, cleanText, createGame, eventsFor, heardBy, legalActions, readChat, say, viewFor,
+  type Action, type ChatMessage, type GameEvent, type GameState, type PlayerId, type RngState,
 } from '../../../engine/src/index.ts';
+import { Chat } from '../session/chat.ts';
 import type { Session } from '../session/session.ts';
 import { signInAsGuest } from './auth.ts';
 import { keepTicket, keptTicket, type Lobby, type OnlineBackend, type OnlineRoom, type Profile, type RoomEvents } from './backend.ts';
@@ -43,7 +45,9 @@ const REPLY_WAIT = 12_000;
 
 interface Ticket { code: string; firebase: true }
 interface Member { seat: number; uid: string; name: string }
-interface Secret { seq: number; state: GameState; players: { uid: string; name: string; color?: number }[] }
+interface Secret { seq: number; state: GameState; players: { uid: string; name: string; color?: number }[]; chat?: ChatMessage[] }
+/** What a guest is sent of the chat. `id` and `error` answer their own last message. */
+interface ChatNews { messages: ChatMessage[]; id?: number; error?: string | null }
 
 const randoms = (n: number) => crypto.getRandomValues(new Uint32Array(n));
 const newCode = () => [...randoms(6)].map((n) => ALPHABET[n % ALPHABET.length]).join('');
@@ -89,8 +93,10 @@ class FirebaseSession implements Session {
   private submit: (action: Action) => Promise<string | null>;
 
   readonly code: string;
+  readonly chat: Chat;
 
-  constructor(code: string, first: Snapshot, submit: (action: Action) => Promise<string | null>) {
+  constructor(code: string, first: Snapshot, submit: (action: Action) => Promise<string | null>, chat: Chat) {
+    this.chat = chat;
     this.code = code;
     this.latest = first;
     this.submit = submit;
@@ -224,7 +230,8 @@ class Host implements OnlineRoom {
 
   private begin(secret: Secret) {
     this.secret = secret;
-    this.session = new FirebaseSession(this.code, this.snapshot(secret, 0, []), async (action) => this.play(0, action));
+    this.session = new FirebaseSession(this.code, this.snapshot(secret, 0, []), async (action) => this.play(0, action),
+      new Chat('host', heardBy(secret.chat ?? [], 0), async (text, to) => this.say(0, text, to)));
     this.events.session(this.session);
   }
 
@@ -242,6 +249,28 @@ class Host implements OnlineRoom {
     return null;
   }
 
+  /** Pass on what a player said, to those who may read it. Returns an error code, or null. */
+  private say(seat: number, text: unknown, to: unknown, id?: number, extra: Record<string, unknown> = {}): string | null {
+    const secret = this.secret!;
+    const result = say(secret.chat ?? [], seat, to, text, secret.players.length, Date.now());
+    const chat = result.ok ? result.chat : secret.chat ?? [];
+    const error = result.ok ? null : result.error;
+    const changes = { ...extra };
+    if (result.ok) {
+      this.secret = { ...secret, chat };
+      changes[`secrets/${this.code}`] = JSON.stringify(this.secret);
+    }
+    secret.players.forEach((p, other) => {
+      const mine = other === seat;
+      if (other === 0 || !(mine || (result.ok && heardBy(chat.slice(-1), other).length))) return;
+      const news: ChatNews = { messages: heardBy(chat, other), ...(mine && { id: id!, error }) };
+      changes[`rooms/${this.code}/replies/${p.uid}/chat`] = JSON.stringify(news);
+    });
+    void update(ref(db), changes).catch(() => {});
+    this.session!.chat.receive(heardBy(chat, 0));
+    return error;
+  }
+
   private receive(child: DataSnapshot) {
     // A guest can be quicker than the answer to the first deal, so their move waits for it.
     if (this.starting) return void this.starting.catch(() => {}).then(() => this.receive(child));
@@ -256,6 +285,8 @@ class Host implements OnlineRoom {
     let error: string | null = 'badAction';
     try {
       const parsed = JSON.parse(action) as Action;
+      const words = parsed as unknown as { type: string; text: unknown; to: unknown } | null;
+      if (words?.type === 'chat') return void this.say(seat, words.text, words.to, id, done);
       if (parsed && typeof parsed === 'object') error = this.play(seat, parsed, done);
     } catch { /* not JSON */ }
     this.answer(uid, id, error, done);
@@ -263,7 +294,8 @@ class Host implements OnlineRoom {
 
   /** Tell a player what became of their request. One that went through has already left the queue. */
   private answer(uid: string, id: number, error: string | null, done: Record<string, unknown>) {
-    const reply = { [`rooms/${this.code}/replies/${uid}`]: { id, error } };
+    const place = `rooms/${this.code}/replies/${uid}`;
+    const reply = { [`${place}/id`]: id, [`${place}/error`]: error };
     void update(ref(db), error ? { ...reply, ...done } : reply);
   }
 
@@ -278,12 +310,20 @@ class Host implements OnlineRoom {
 
 /* ---------- guests ---------- */
 
+function readNews(snapshot: DataSnapshot): ChatNews {
+  try {
+    const { messages, id, error } = JSON.parse(String(snapshot.val())) as ChatNews;
+    return { messages: readChat(messages), id, error: typeof error === 'string' && /^[A-Za-z]+$/.test(error) ? error : null };
+  } catch { return { messages: [] }; }
+}
+
 class Guest implements OnlineRoom {
   private stops: Unsubscribe[] = [];
   private session: FirebaseSession | null = null;
   private seated: Member[] = [];
   private colors: Colors = {};
   private moves = 0;
+  private chat = new Chat('host', [], (text, to) => this.say(text, to));
   /** Changes of name and colour go one at a time, because there is one place for the answer. */
   private changing: Promise<unknown> = Promise.resolve();
   private code: string;
@@ -319,9 +359,10 @@ class Guest implements OnlineRoom {
           return this.lobby();
         }
         if (this.session) return this.session.receive(view);
-        this.session = new FirebaseSession(this.code, view, (action) => this.send(action));
+        this.session = new FirebaseSession(this.code, view, (action) => this.send(action), this.chat);
         this.events.session(this.session);
       }),
+      onValue(room(this.code, `replies/${this.uid}/chat`), (snapshot) => { this.chat.receive(readNews(snapshot).messages); }),
     );
   }
 
@@ -341,6 +382,15 @@ class Guest implements OnlineRoom {
 
   /** Put a move, or a change in the lobby, in the queue and wait for the referee's answer. */
   private send(action: object): Promise<string | null> {
+    return this.ask(action, `replies/${this.uid}`, (snapshot) => snapshot.val() as { id: number; error?: string } | null);
+  }
+
+  /** Messages have their own place for the answer, so talking never gets in the way of a move. */
+  private say(text: string, to: PlayerId | null) {
+    return this.ask({ type: 'chat', text: cleanText(text), to }, `replies/${this.uid}/chat`, readNews);
+  }
+
+  private ask(action: object, place: string, read: (snapshot: DataSnapshot) => { id?: number; error?: string | null } | null): Promise<string | null> {
     const id = Date.now() * 100 + (this.moves++ % 100);
     return new Promise((resolve) => {
       let stop: Unsubscribe | null = null;
@@ -350,8 +400,8 @@ class Guest implements OnlineRoom {
         resolve(error);
       };
       const timer = setTimeout(() => finish('hostAway'), REPLY_WAIT);
-      stop = onValue(room(this.code, `replies/${this.uid}`), (snapshot) => {
-        const reply = snapshot.val() as { id: number; error?: string } | null;
+      stop = onValue(room(this.code, place), (snapshot) => {
+        const reply = read(snapshot);
         if (reply?.id === id) finish(reply.error ?? null);
       });
       set(push(room(this.code, 'actions')), { uid: this.uid, id, action: JSON.stringify(action) })
