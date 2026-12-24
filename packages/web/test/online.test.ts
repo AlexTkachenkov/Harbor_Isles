@@ -79,7 +79,8 @@ test('names and colours change in the lobby, for everyone, under the rules as th
     assert.deepEqual(t.seen.session!.colors, before[1]);
   }
   await assert.rejects(host.change({ name: 'Late' }), /alreadyStarted/);
-  await assert.rejects(guest.change({ color: 0 }), /unknownAction/);
+  // To the running game this is a move it doesn't know; whose turn comes first is random, and that is checked before.
+  await assert.rejects(guest.change({ color: 0 }), /unknownAction|notYourTurn/);
   assert.deepEqual(ben.seen.session!.colors, before[1]);
 
   // Both reload in the middle of the game.
