@@ -5,6 +5,8 @@ import { Renderer } from './render/renderer.ts';
 import { LocalSession, type Saved } from './session/local.ts';
 import { DIFFICULTIES, type Difficulty } from '../../ai/src/index.ts';
 import type { OnlineBackend, OnlineRoom, Profile, RoomEvents } from './online/backend.ts';
+import { readSaved } from './online/move.ts';
+import { createMover } from './online/mover.ts';
 import { createNameBox } from './online/name-box.ts';
 import { serverBackend } from './online/server.ts';
 import { serverAvailable } from './session/remote.ts';
@@ -61,8 +63,25 @@ function begin(session: Session, hide: boolean) {
   else setSeatColors(session.colors);
   const role = session instanceof LocalSession ? 'local' : session.seat() === 0 ? 'host' : 'guest';
   // Local games are saved, so the main menu can simply replace them. Online games keep running behind it.
-  ui = new GameUI(session, renderer, hide, role, { menu: role === 'local' ? menu : pause, leave: menu });
+  ui = new GameUI(session, renderer, hide, role, { menu: role === 'local' ? menu : pause, leave: menu, move: mover });
 }
+
+const mover = createMover({
+  backend: () => online,
+  what() {
+    const saved = local && saves.latest();
+    return saved ? { saved: JSON.stringify(saved) } : onlineRoom && { room: onlineRoom };
+  },
+  link: joinLink,
+  errorText,
+  refresh: () => ui?.refresh(),
+  done(moved) {
+    if ('saved' in moved) saves.drop();
+    menu();
+    notice = t('move.done');
+    drawMenu();
+  },
+});
 
 /** The main menu over a running online game: nothing is left or lost until "Leave game". */
 function pause() {
@@ -121,6 +140,7 @@ let resumable: string | null = null;
 
 function menu() {
   ui = null;
+  mover.close();
   local?.stop();
   local = null;
   saves.release();
@@ -233,7 +253,7 @@ function errorText(code: string) {
 }
 
 /** The address that opens this page with the game's code already filled in. */
-const joinLink = (code: string) => `${location.origin}${location.pathname}#${code}`;
+function joinLink(code: string) { return `${location.origin}${location.pathname}#${code}`; }
 /** The code in the address, when this page was opened from a join link. */
 const linkedCode = () => location.hash.slice(1).replace(/[^A-Za-z0-9]/g, '');
 /** A used link is dropped from the address, so a later menu doesn't offer an old game. */
@@ -330,12 +350,25 @@ function addOnlineControls(backend: OnlineBackend) {
   const label = () => (button.textContent = t(value('code') ? 'online.join' : 'online.create'));
   $('code').oninput = label;
   label();
-  if (linkedCode()) $('myName').focus();
+  if (linkedCode()) {
+    $('myName').focus();
+    // The code may bring a game over from another device, which needs no name.
+    void backend.move?.waits(linkedCode()).then((moving) => {
+      if (moving && button.isConnected) button.textContent = t('move.here');
+    }, () => {});
+  }
   button.onclick = async () => {
     const code = value('code');
     button.disabled = true;
     $('onlineError').textContent = '';
     try {
+      if (code && await backend.move?.waits(code)) {
+        const moved = await backend.move.take(code, roomEvents);
+        forgetLink();
+        if ('saved' in moved) return play(new LocalSession(readSaved(moved.saved)!, saves.open()));
+        onlineRoom = moved.room;
+        return;
+      }
       const entered = code
         ? await backend.join(code.replace(/[^A-Za-z0-9]/g, ''), value('myName'), roomEvents)
         : await backend.create(value('myName'), roomEvents);

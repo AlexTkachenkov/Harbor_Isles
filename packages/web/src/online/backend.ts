@@ -24,6 +24,19 @@ export interface OnlineRoom {
   /** Change this player's own name or colour. Refused once the game has started. */
   change(profile: Profile): Promise<void>;
   leave(): void;
+  /** Give this seat to another device, by its user id. Afterwards this device is out of the room. Missing where it can't be done this way. */
+  handOver?(to: string): Promise<void>;
+}
+
+/** What moves to another device: the game saved on this one, as text, or the seat in an online room. */
+export type Moving = { saved: string } | { room: OnlineRoom };
+/** A game waiting for the other device, under a code that works once and for a few minutes. */
+export interface MoveOffer { code: string; close(): void }
+export interface MoveEvents {
+  /** The other device has the game. */
+  done(): void;
+  /** It didn't work out, with an error code. The game is still here. */
+  failed(code: string): void;
 }
 
 /** Failures are thrown as Error with an error code from i18n as the message. */
@@ -32,6 +45,13 @@ export interface OnlineBackend {
   join(code: string, name: string, events: RoomEvents): Promise<OnlineRoom>;
   /** Take back the seat this tab held before a reload, if any. */
   resume(events: RoomEvents): Promise<OnlineRoom | null>;
+  /** Move a game to another device (move.ts). `what` is asked for when that device is there. Missing where it isn't possible. */
+  move?: {
+    offer(what: () => Moving, events: MoveEvents): Promise<MoveOffer>;
+    /** Whether this code belongs to a moving game and not to a room to join. */
+    waits(code: string): Promise<boolean>;
+    take(code: string, events: RoomEvents): Promise<Moving>;
+  };
 }
 
 const KEY = 'harbor-isles.ticket';

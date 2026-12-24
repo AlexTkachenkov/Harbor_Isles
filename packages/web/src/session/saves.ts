@@ -87,6 +87,12 @@ export function createSaves(events: SavesEvents, storage: () => Pick<Storage, 'g
         return true;
       };
     },
+    /** The game moved to another device, so it is no longer kept here. */
+    drop() {
+      mine = null;
+      unkept = null;
+      try { storage().removeItem(KEY); } catch { /* it was never kept */ }
+    },
     /** This tab is back at its menu. */
     release() { mine = null; },
     /** Another tab saved, or this page came back on screen: see whether the game is still this tab's. */
