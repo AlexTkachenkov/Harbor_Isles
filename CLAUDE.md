@@ -36,6 +36,8 @@ In `packages/web/src`:
   `remote.ts`: self-hosted server. `online/`: picks between the server and Firebase, where the host's browser is referee
   and `database.rules.json` guards the data. `online/lobby.ts` and `online/name-box.ts` are the change of name and color
   before the start, on both pages; the picked colors reach the board through `setSeatColors()` in `theme.ts`.
+- `chat-box.ts` is the line above the log for messages and whispers in online games, and `session/chat.ts` what a player has
+  read. Who may read what, and the limits, are in `packages/engine/src/chat.ts`, used by both referees.
 - `zoom.ts` zooms and moves the board on both pages (buttons, wheel, fingers, keys) and tells a tap from a drag.
 - `render/` draws the board on a canvas: see "Drawing".
 - `stereo/` is the side-by-side 3D edition: the same game drawn once per eye, its menu, pointer, and `duo*` for one

@@ -140,6 +140,16 @@ Players send actions; only the referee changes the game, and each player receive
 | If the host leaves | The game ends for everyone. While the host's page is closed or asleep, no move goes through | The others keep their seats, and the game waits when it is the host's move |
 | Who a player is | A guest (Firebase anonymous sign-in) | A random token for the seat |
 
+**Chat.** During an online game, the players write to everyone or whisper to one player, from a line above the log: beside
+the board in a wide window, and behind the "Log" button on a phone and in stereo, where the button counts what is new.
+The referee passes each message only to those who may read it.
+
+- A message is one line of up to 200 characters, always shown as plain text, never as markup or a link. A player can send
+  five in ten seconds, and the game keeps the last 50, so a reload brings them back.
+- On Firebase, whispers between two guests pass through the host's browser, so a host who knows how could read them. The
+  page says so while one is being written. On a self-hosted server, that goes for whoever runs the server.
+- The second of two linked phones shows the log, but messages are written on the first.
+
 - Reloading the page keeps the seat. Closing the tab gives it up.
 - `database.rules.json` decides who may read and write what in Firebase. The rules have to be published by hand in the
   Firebase console when that file changes.
