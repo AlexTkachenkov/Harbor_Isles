@@ -4,14 +4,4 @@ Not fixed yet, visual and other. The numbers of fixed ones are not used again. "
 and is a starting point, not a confirmed cause. File names are in `packages/web/src/`. When one is fixed, remove it here
 in the same commit. Ideas and new features are in `POSSIBLE-FEATURES.md`.
 
-## Reported by the owner (2026-12-24)
-
-11. **The message that you can't afford a trade is hidden behind the offer.** Answering "Accept" without the resources shows
-    a short message under the offer's own panel. Wanted: "Accept" is greyed out when you don't have what is asked. Where to
-    look: `tradeBody()` in `ui.ts`, where the reply buttons are never disabled. The panel (`#modal`) lies over messages.
-12. **A road covers the windmill in front of it.** Seen on a built road after that was fixed the same day. A
-    built road is drawn right on `main` in a test picture, so the page may have been an older one: check again on a fresh
-    page. Roads still being chosen do float over the mill (`spots()` in `render/renderer.ts` paints them last).
-14. **A Landmark card's point must stay secret from the other players.** To check in a real online game. In the code the
-    others get neither the card nor its point: `viewFor` and `eventsFor` in the engine remove it, and the player list shows
-    `publicPoints` for everyone but you. All hands are shown once somebody has won.
+None known right now. The last number used is 14.

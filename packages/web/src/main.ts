@@ -22,6 +22,7 @@ import { createDuo, kept as linkedPhones } from './stereo/duo.ts';
 import { createStereoGame, type StereoGame } from './stereo/game.ts';
 import { createMenu, type Choices, type MenuActions, type MenuView } from './stereo/menu.ts';
 import { setFirstColor, setSeatColors } from './theme.ts';
+import { showTurnSign } from './turn-sign.ts';
 import { GameUI, type Exits, type PairedBoard, type Role, type Shared } from './ui.ts';
 import { createZoom, zoomButtons } from './zoom.ts';
 
@@ -221,8 +222,7 @@ function begin(open?: Shared) {
   else setSeatColors(session.colors);
   // Local games are saved, so the main menu can simply replace them. Online games keep running behind it.
   const exits: Exits = { menu: () => (role === 'local' ? menu() : pause()), leave: () => menu(), display: switchTo };
-  ui = new GameUI(session, board, hide, role, exits);
-  if (open) ui.adopt(open);
+  ui = new GameUI(session, board, hide, role, exits, open);
 }
 
 function play(session: LocalSession) {
@@ -244,6 +244,7 @@ function pause() {
 function menu(note = '') {
   ui?.retire();
   ui = null;
+  showTurnSign(null);
   if (game?.session instanceof LocalSession) game.session.stop();
   game = null;
   lobby = null;
