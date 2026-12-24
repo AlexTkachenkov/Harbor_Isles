@@ -160,6 +160,8 @@ machine stays supported; README, "Host it", has the steps and the limits.
 - In both looks the resources, buildings and moves are the same; only the drawing differs.
 - README has the state of each model and the list of models to revise. Approved drafts are in `docs/drafts/`.
 - Every rule event has an animation and a log line, in `packages/web/src/effects.ts`. The build fails if one is missing.
+- Whoever the raider robs sees for six seconds who did it and which resource went, with animations off too. The other
+  players see only that something was stolen. On a shared device nobody is told which resource it was.
 
 ## 8. Next
 

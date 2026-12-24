@@ -64,6 +64,15 @@ export function createStage(
       layer.querySelector('.toast')?.remove();
       spawn('toast', text, 2200);
     },
+    loss(title, icon, text, color) {
+      layer.querySelector('.loss')?.remove();
+      const el = spawn('loss', '', 6000);
+      el.style.borderColor = color;
+      el.innerHTML = `<span class="loss-icon">${icon}</span><div><div class="loss-title"></div><b></b></div>`;
+      // The title holds a name that a player typed, so it goes in as text.
+      el.querySelector('.loss-title')!.textContent = title;
+      el.querySelector('b')!.textContent = text;
+    },
     dice(values) {
       layer.querySelector('.roll')?.remove();
       const el = spawn('roll', '', 1300);

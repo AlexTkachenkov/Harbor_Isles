@@ -17,6 +17,8 @@ export interface Stage {
   fly(from: Anchor, to: Anchor, icon: string, count?: number): void;
   banner(text: string, color?: string): void;
   toast(text: string): void;
+  /** Tells the person at this screen that they lost something. Stays long enough to read, and never needs motion. */
+  loss(title: string, icon: string, text: string, color: string): void;
   dice(values: [number, number]): void;
   drop(kind: 'vertex' | 'edge', id: number): void;
   moveRaider(fromHex: number): void;
@@ -29,7 +31,8 @@ type Of<T> = Extract<GameEvent, { type: T }>;
 interface Effect<E> {
   rule: string; // section of docs/RULES.md
   log?: (e: E, stage: Stage) => string | null;
-  play?: (e: E, stage: Stage) => void;
+  /** seat: the one this screen plays for. */
+  play?: (e: E, stage: Stage, seat: number) => void;
 }
 
 const list = (r: Partial<Resources>) => RESOURCES.filter((k) => r[k]).map((k) => `${r[k]} ${t(`res.${k}`)}`).join(', ');
@@ -81,7 +84,12 @@ export const EFFECTS: { [K in GameEvent['type']]: Effect<Of<K>> } = {
     log: (e, s) => e.resource
       ? t('log.stoleOwn', { name: s.name(e.player), other: s.name(e.victim), res: t(`res.${e.resource}`) })
       : t('log.stole', { name: s.name(e.player), other: s.name(e.victim) }),
-    play: (e, s) => { s.shake(e.victim); s.fly({ player: e.victim }, { player: e.player }, e.resource ? icon(e.resource) : '❔'); },
+    play: (e, s, seat) => {
+      s.shake(e.victim);
+      s.fly({ player: e.victim }, { player: e.player }, e.resource ? icon(e.resource) : '❔');
+      // Only the thief and the victim are told the resource, and the victim is the one who should see it.
+      if (e.resource && e.victim === seat) s.loss(t('robbed.title', { name: s.name(e.player) }), icon(e.resource), t('robbed.lost', { res: t(`res.${e.resource}`) }), s.color(e.player));
+    },
   },
   trailBuilt: {
     rule: 'R6.2',
@@ -169,11 +177,11 @@ export const EFFECTS: { [K in GameEvent['type']]: Effect<Of<K>> } = {
   },
 };
 
-export function runEffects(events: GameEvent[], stage: Stage, log: string[]) {
+export function runEffects(events: GameEvent[], stage: Stage, log: string[], seat: number) {
   for (const event of events) {
     const effect = EFFECTS[event.type] as Effect<GameEvent>;
     const line = effect.log?.(event, stage);
     if (line) log.push(line);
-    effect.play?.(event, stage);
+    effect.play?.(event, stage, seat);
   }
 }

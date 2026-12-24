@@ -94,6 +94,12 @@ button .icon { margin-left: .15em; }
 .flyer .icon { display: block; width: 1.2em; height: 1.2em; }
 .banner { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); color: #fff; padding: 7px 16px; border-radius: 999px; font-weight: 700; white-space: nowrap; max-width: 96%; overflow: hidden; text-overflow: ellipsis; animation: pop 1.6s both; }
 .toast { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); background: #23313c; color: #fff; padding: 7px 14px; border-radius: 10px; width: max-content; max-width: 92%; }
+.loss { position: absolute; left: 50%; top: 52px; transform: translateX(-50%); z-index: 1; display: flex; align-items: center; gap: 12px; width: max-content; max-width: 92%; padding: 8px 18px 8px 12px; border: 3px solid; border-radius: 14px; background: #23313c; color: #fff; box-shadow: 0 4px 14px rgba(0,0,0,.4); }
+.loss > div { min-width: 0; }
+.loss-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.loss b { font-size: 19px; }
+.loss-icon { flex: none; font-size: 30px; line-height: 1; }
+.loss .icon { display: block; }
 .roll { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); font-size: 88px; line-height: 1; color: #fff; text-shadow: 0 4px 0 #23313c, 0 0 18px rgba(0,0,0,.5); animation: pop 1.3s both; display: flex; gap: 10px; }
 .confetti { position: absolute; left: 0; top: 0; width: 8px; height: 13px; }
 @keyframes pop { 0% { opacity: 0; scale: .7; } 12% { opacity: 1; scale: 1.08; } 20% { scale: 1; } 85% { opacity: 1; } 100% { opacity: 0; } }
