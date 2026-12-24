@@ -66,7 +66,7 @@ export class GameUI {
     session.subscribe((events) => {
       this.ghost = null;
       this.render();
-      runEffects(events, this.stage, this.log);
+      runEffects(events, this.stage, this.log, session.seat());
       this.renderLog();
     });
     this.render();

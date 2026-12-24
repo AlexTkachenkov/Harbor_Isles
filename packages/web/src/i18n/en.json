@@ -156,6 +156,8 @@
   "log.discardRequired": "A seven! Hands over 7 cards lose half",
   "log.discarded": "{name} discarded {n}",
   "log.raiderMoved": "{name} moved the raider",
+  "robbed.title": "{name} robbed you",
+  "robbed.lost": "You lost 1 {res}",
   "log.stole": "{name} stole from {other}",
   "log.stoleOwn": "{name} stole {res} from {other}",
   "log.trailBuilt": "{name} laid a trail",
