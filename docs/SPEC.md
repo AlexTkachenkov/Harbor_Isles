@@ -158,7 +158,7 @@ machine stays supported; README, "Host it", has the steps and the limits.
 ## 8. Next
 
 - Harder AI, so that the three levels differ.
-- New models for the docks, roads, number tokens, floating houses and possibly the dice (README, "Models to revise").
+- New models for the roads, number tokens, floating houses and possibly the dice (README, "Models to revise").
 - The visual bugs in `KNOWN-BUGS.md`.
 - Google sign-in.
 - Expansions.
