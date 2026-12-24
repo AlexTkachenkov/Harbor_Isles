@@ -40,6 +40,7 @@ In `packages/web/src`:
 - `render/` draws the board on a canvas: see "Drawing".
 - `stereo/` is the side-by-side 3D edition: the same game drawn once per eye, its menu, pointer, and `duo*` for one
   seat split over two phones.
+- `turn-sign.ts` holds the signs that it is your turn; `yourTurn()` in `stage.ts` is the big call when it starts.
 - `visuals.ts`, `appearance.ts`, `motion.ts`, `cursor.ts` are the four settings, kept per device in localStorage.
 - `i18n/en.json` has every text on screen; use `t()`. `theme.ts` has the colours.
 

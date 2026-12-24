@@ -14,6 +14,7 @@ import { PLAYER_COLORS, RESOURCE_COLORS } from './theme.ts';
 import { appearance, setAppearance, type Appearance } from './appearance.ts';
 import { cursor, setCursor, type Cursor } from './cursor.ts';
 import { animations, setAnimations, showAnimations } from './motion.ts';
+import { ownTurn, showTurnSign } from './turn-sign.ts';
 import { setVisuals, showVisuals, visuals, type Visuals } from './visuals.ts';
 
 type Mode = 'trail' | 'settlement' | 'city' | null;
@@ -59,17 +60,27 @@ export class GameUI {
   private busy = false;
 
   private suspended = false;
+  /** It is the turn of the one person at this screen. */
+  private ownTurn = false;
 
   constructor(private session: Session, private renderer: Renderer | PairedBoard, private hideHands: boolean, readonly role: Role, private exits: Exits) {
     const names = () => session.names, view = () => session.view();
     this.stage = 'createStage' in renderer ? renderer.createStage(names, view) : createStage($('fx'), renderer, names, view);
     session.subscribe((events) => {
       this.ghost = null;
+      const before = this.ownTurn;
       this.render();
       runEffects(events, this.stage, this.log);
       this.renderLog();
+      // The turns of the setup have no event of their own.
+      if (!before || events.some((e) => e.type === 'turnStarted')) this.callTurn();
     });
     this.render();
+    this.callTurn();
+  }
+
+  private callTurn() {
+    if (this.ownTurn) this.stage.yourTurn(this.session.seat());
   }
 
   share(): Shared {
@@ -238,6 +249,8 @@ export class GameUI {
     const seat = this.session.seat();
     const covered = this.covered(s);
     if (s.turn.phase !== 'main') this.mode = null;
+    this.ownTurn = ownTurn(this.session, s);
+    showTurnSign(this.ownTurn ? seat : null, s.turn.phase === 'preRoll' || s.turn.phase.startsWith('setup'));
     const stays = this.dialog === 'log' || this.dialog === 'menu' || this.dialog === 'settings' || this.dialog === 'leave';
     if (s.turn.player !== seat && s.turn.phase !== 'discard' && !stays) this.dialog = null;
     this.renderPlayers(s);
@@ -269,7 +282,8 @@ export class GameUI {
     const prompt = waiting ? t('prompt.waiting', { name })
       : this.ghost ? t('prompt.confirm')
       : this.mode ? t('prompt.pick')
-      : t(`prompt.${s.turn.phase}`, { name: s.winner === null ? name : esc(this.session.names[s.winner]!), n: s.turn.phase === 'discard' ? s.discards[seat] ?? 0 : s.freeTrails });
+      : this.ownTurn && (s.turn.phase === 'preRoll' || s.turn.phase === 'main') ? t(`prompt.${s.turn.phase}.yours`)
+      : t(`prompt.${s.turn.phase}`, { name: this.ownTurn ? t('turn.yours') : s.winner === null ? name : esc(this.session.names[s.winner]!), n: s.turn.phase === 'discard' ? s.discards[seat] ?? 0 : s.freeTrails });
     const dice = s.turn.dice ? `<span class="dice">${s.turn.dice.map((v) => '⚀⚁⚂⚃⚄⚅'[v - 1]).join('')}</span>` : '';
     $('prompt').innerHTML = `<span>${prompt}</span>${dice}`;
 
@@ -317,7 +331,10 @@ export class GameUI {
   suspend(suspended: boolean) {
     this.suspended = suspended;
     if (suspended) $('modal').hidden = true;
-    else this.render();
+    else {
+      this.render();
+      this.callTurn();
+    }
   }
 
   private renderLog() {
