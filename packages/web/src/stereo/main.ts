@@ -5,6 +5,7 @@
  * same seat (duo.ts).
  */
 import { copyText } from '../clipboard.ts';
+import { startFullScreen } from '../fullscreen.ts';
 import type { OnlineBackend, OnlineRoom, RoomEvents } from '../online/backend.ts';
 import { serverBackend } from '../online/server.ts';
 import { LocalSession } from '../session/local.ts';
@@ -19,6 +20,8 @@ import { createStereoGame, type StereoGame } from './game.ts';
 import { createMenu, type Choices } from './menu.ts';
 
 const $ = (id: string) => document.getElementById(id)!;
+
+startFullScreen();
 
 let ui: GameUI | null = null;
 let local: LocalSession | null = null;

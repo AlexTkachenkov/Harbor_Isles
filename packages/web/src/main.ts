@@ -15,6 +15,7 @@ import type { Session } from './session/session.ts';
 import { GameUI } from './ui.ts';
 import { appearance, setAppearance, type Appearance } from './appearance.ts';
 import { cursor, setCursor, startCursor } from './cursor.ts';
+import { fullButton, startFullScreen } from './fullscreen.ts';
 import { animations, setAnimations } from './motion.ts';
 import { setVisuals, visuals } from './visuals.ts';
 import { createZoom, zoomButtons } from './zoom.ts';
@@ -24,13 +25,14 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 const hot = (window as unknown as { claude?: { hot?: { data?: unknown; snapshot?: (f: () => unknown) => void; ready?: (f: (d: unknown) => void) => void } } }).claude?.hot;
 
 startCursor('flat');
+startFullScreen();
 let ui: GameUI | null = null;
 let local: LocalSession | null = null;
 let solo = true;
 let myColor = 0;
 const renderer = new Renderer($('canvas') as HTMLCanvasElement);
 // Before the effects layer, so that banners and messages pass over the buttons.
-$('fx').insertAdjacentHTML('beforebegin', zoomButtons());
+$('fx').insertAdjacentHTML('beforebegin', zoomButtons() + fullButton('icon'));
 const zoom = createZoom({
   look: (to, x, y) => renderer.look(to, x, y),
   drag: () => renderer.drag,
@@ -69,7 +71,7 @@ function pause() {
   ui?.suspend(true);
   $('game').hidden = true;
   $('menu').hidden = false;
-  const sheet = (body: string) => ($('menu').innerHTML = `<div class="sheet"><h1 class="logo">${logoSvg(t('app.title'))}</h1>${body}</div>`);
+  const sheet = (body: string) => ($('menu').innerHTML = `<div class="sheet">${fullButton('icon')}<h1 class="logo">${logoSvg(t('app.title'))}</h1>${body}</div>`);
   const ask = () => {
     sheet(`<p>${t('online.running')}</p>
       <button class="primary" id="return">${t('online.return')}</button>
@@ -165,7 +167,7 @@ function drawMenu() {
     <div class="row">${choice('start', t('setup.start'), null, 'primary')}${resumable ? choice('resume', `${t('stereo.resume')}<small>${resumable}</small>`) : ''}</div>
     ${notice ? `<p>${notice}</p>` : ''}
     ${choice('settings', t('settings.title'))}`;
-  $('menu').innerHTML = `<div class="sheet"><h1 class="logo">${logoSvg(t('app.title'))}</h1>${settings ? options : setup}</div>`;
+  $('menu').innerHTML = `<div class="sheet">${fullButton('icon')}<h1 class="logo">${logoSvg(t('app.title'))}</h1>${settings ? options : setup}</div>`;
   if (!settings && online) {
     addOnlineControls(online);
     if (typed.myName !== undefined) ($('myName') as HTMLInputElement).value = typed.myName;
@@ -274,7 +276,7 @@ const roomEvents: RoomEvents = {
         return `<button data-color="${i}" class="${i === color ? 'on' : ''}" aria-pressed="${i === color}" ${taken ? 'disabled' : ''} style="--c:${c}" aria-label="${label}" title="${label}"></button>`;
       }).join('')}</div>
       ${lobby.seat === 0 ? `<button class="primary" id="go" ${lobby.names.length < 2 ? 'disabled' : ''}>${t('online.start')}</button>` : `<p>${t('online.wait')}</p>`}
-      <small id="onlineError"></small><button id="back">${t('online.leave')}</button></div>`;
+      <small id="onlineError"></small><div class="row"><button id="back">${t('online.leave')}</button>${fullButton()}</div></div>`;
     // Somebody else coming or going must not disturb a name being typed.
     if (document.getElementById('lobbyName')) patch($('menu'), html);
     else $('menu').innerHTML = html;

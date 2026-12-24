@@ -28,6 +28,10 @@ button.on { outline: 3px solid var(--accent); outline-offset: -1px; }
 /* The zoom buttons in the board's corner (zoom.ts): + above −. */
 .zoom { position: absolute; right: 8px; bottom: 8px; display: flex; flex-direction: column-reverse; gap: 6px; }
 .zoom button { width: 40px; padding: 0; font-size: 20px; line-height: 1; }
+/* "Full screen" as an icon (fullscreen.ts), in the top corner of the board and of the menu. */
+#board > .full, #menu .sheet > .full { position: absolute; right: 8px; top: 8px; width: 40px; padding: 0; }
+#menu .sheet { position: relative; }
+.full-icon .icon { display: block; margin: auto; }
 #fx { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 #panel { grid-area: panel; display: flex; flex-direction: column; gap: 6px; padding: 0 8px 8px; }
 #prompt { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-weight: 700; min-height: 28px; }
