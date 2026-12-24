@@ -6,6 +6,7 @@
  * round discs, painted from the bottom up, which gives a smooth edge with very few shapes.
  * Sizes are in board units, where a tile's side is 1, and heights are counted from the ground under it.
  */
+import { houseDepth } from './house.ts';
 import { tone } from './tiles/scene.ts';
 
 export const COIN_RADIUS = 0.31;
@@ -16,6 +17,12 @@ const WALL = 0.014, ROUND = 0.02, IN = 0.075;
 const SLICES = 7;
 /** How high its top lies above the ground. */
 export const COIN_TOP = WALL + ROUND;
+
+/**
+ * How far this height of the coin stands out from its foot in stereo, less what the camera itself adds for it.
+ * It follows the rule of the tiles and houses. Any more, and the number seems to float above the wood.
+ */
+export const coinDepth = (up: number) => houseDepth(up, COIN_TOP) - up * 0.5;
 
 export interface Disc {
   radius: number;
