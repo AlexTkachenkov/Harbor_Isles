@@ -23,7 +23,6 @@ Asked for on 2026-12-24: each of these gets a new model in the illustrated look.
 | Roads | Two rows of flat 3D bricks: on the ground once built, floating while you choose one |
 | Number tokens (the coins with the numbers) | Flat cream discs |
 | Floating houses (places for a new settlement) | A see-through 3D house that bobs over its shadow and a ring |
-| Raider (the robber) | The flat picture of the simple look |
 | Dice (possible) | The plain dice of the page, not drawn on the board |
 
 ### Everything else
@@ -33,6 +32,7 @@ Asked for on 2026-12-24: each of these gets a new model in the illustrated look.
 | Land tiles, with their trees, mountains and sheep | All six are in: woodland, grassland, wheat (with a turning windmill), clay, mountain and desert, each with room for its number |
 | Settlements | In: a house with a wing, angled and sized by where it stands |
 | Harbor boats | In, angled and sized by where they float |
+| Raider (the robber) | In: a hooded thief with a lantern, angled and sized by where it stands |
 | Buttons | Low dotted buttons are in, in the stereo edition |
 | Cities | Not started |
 | Sea and beach | Not started |
@@ -75,7 +75,7 @@ B1 from `mockups/boats-b.html` is in the game. Kept for later: A (sloop), C (lon
 | `packages/engine` | The rules. Pure TypeScript, no screen, no network. |
 | `packages/ai` | Computer opponents. They see only what a player sees; new difficulty ranks plug into `BOTS`. |
 | `packages/server` | Self-hosted referee for online play: join by code, hidden hands stay on the server. |
-| `packages/web` | The browser game. `src/effects.ts` maps every rule event to its animation and log line; `src/render/art.ts` holds the board art, `src/render/boat.ts` the 3D harbor boat, `src/render/settlement.ts` the 3D settlement, `src/render/tiles/` the 3D land tiles (one file for each kind of land) and `src/render/land.ts` what paints them, `art/icons` the resource icons; `src/i18n` the texts. `src/visuals.ts` is the switch between the simple and the illustrated look, `src/appearance.ts` light or dark, `src/cursor.ts` the mouse pointer (dot or your mouse), `src/motion.ts` animations on or off, and `src/render/paving.ts` holds the brick roads and the settings of the wave they float on while being chosen. |
+| `packages/web` | The browser game. `src/effects.ts` maps every rule event to its animation and log line; `src/render/art.ts` holds the board art, `src/render/boat.ts` the 3D harbor boat, `src/render/settlement.ts` the 3D settlement, `src/render/raider.ts` the 3D raider, `src/render/tiles/` the 3D land tiles (one file for each kind of land) and `src/render/land.ts` what paints them, `art/icons` the resource icons; `src/i18n` the texts. `src/visuals.ts` is the switch between the simple and the illustrated look, `src/appearance.ts` light or dark, `src/cursor.ts` the mouse pointer (dot or your mouse), `src/motion.ts` animations on or off, and `src/render/paving.ts` holds the brick roads and the settings of the wave they float on while being chosen. |
 | `docs/RULES.md` | The rules the engine follows. |
 | `docs/KNOWN-BUGS.md` | Known visual bugs, not fixed yet. |
 | `docs/drafts` | Approved art drafts, each folder with its notes. |

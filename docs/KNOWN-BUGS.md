@@ -15,9 +15,6 @@ confirmed cause. File names are in `packages/web/src/render/`. When one is fixed
 4. **The shadow of a hovering house shows over the terrain instead of under it.**
    Where to look: `houses()` in `renderer.ts` draws the shadow and ring on top of the finished board, at ground height, while trees,
    mountains and wheat stand higher.
-5. **The raider (robber) is shown at the wrong angle.**
-   Where to look: it is still a flat upright picture (`sprite()` in `renderer.ts`, `raider` in `art.ts`), not a model seen through
-   the board's camera. A new model would solve this (README, "Models to revise").
 
 ## Noticed while adding the land tiles
 
