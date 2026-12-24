@@ -10,7 +10,7 @@ Play it: https://alextkachenkov.github.io/Harbor_Isles/ (stereo edition: add `st
 ## Currently working on
 
 Turning the art of the stereo edition into real 3D, in its illustrated look (`/stereo/`, "Visuals: Illustrated").
-The simple look stays as it is. The brick roads and floating settlement houses also show on the flat board.
+The simple look stays as it is. The stone roads and floating settlement houses also show on the flat board.
 
 Things that are wrong are listed separately, in `docs/KNOWN-BUGS.md`, and ideas in `docs/POSSIBLE-FEATURES.md`.
 
@@ -20,7 +20,6 @@ Asked for on 2026-12-24: each of these gets a new model in the illustrated look.
 
 | Asset | What is in the game now |
 |---|---|
-| Roads | Two rows of flat 3D bricks: on the ground once built, floating while you choose one |
 | Floating houses (places for a new settlement) | The settlement that would be built, smaller, see-through and with a white outline, bobbing over its shadow and a ring. How far, how high and how fast is `HOVER` in `src/render/house.ts`; `travel` was halved to 0.027 on 2026-12-24 |
 | Cities | A flat picture from the simple look, not a 3D model |
 | Dice (possible) | The plain dice of the page, not drawn on the board |
@@ -29,6 +28,7 @@ Asked for on 2026-12-24: each of these gets a new model in the illustrated look.
 
 | Asset | Where it stands |
 |---|---|
+| Roads | A narrow stone causeway in the player's colour with a gentle bend: on the ground once built, floating while you choose one (`paving.ts`, M2b, `docs/drafts/roads/`) |
 | Number tokens | A flat chit of light wood with a rounded edge, its number and pips on top (`coin.ts`, B3 in the colours of option A, `docs/drafts/number-coins/`) |
 | Land tiles, with their trees, mountains and sheep | All six are in: woodland, grassland, wheat (with a turning windmill), clay, mountain and desert (temple ruins); each has room for its number, except the desert, which has none |
 | Settlements | In: a house with a wing, angled and sized by where it stands |
@@ -79,7 +79,7 @@ B1 from `mockups/boats-b.html` is in the game. Kept for later: A (sloop), C (lon
 | `packages/engine` | The rules. Pure TypeScript, no screen, no network. |
 | `packages/ai` | Computer opponents. They see only what a player sees; new difficulty ranks plug into `BOTS`. |
 | `packages/server` | Self-hosted referee for online play: join by code, hidden hands stay on the server. |
-| `packages/web` | The browser game. `src/effects.ts` maps every rule event to its animation and log line; `src/render/art.ts` holds the board art, `src/render/boat.ts` the 3D harbor boat, `src/render/rate.ts` where a harbor's rate goes beside it, `src/render/settlement.ts` the 3D settlement, `src/render/raider.ts` the 3D raider, `src/render/tiles/` the 3D land tiles (one file for each kind of land) and `src/render/land.ts` what paints them, `art/icons` the resource icons; `src/i18n` the texts. `src/visuals.ts` is the switch between the simple and the illustrated look, `src/appearance.ts` light or dark, `src/cursor.ts` the mouse pointer (dot or your mouse), `src/motion.ts` animations on or off, and `src/render/paving.ts` holds the brick roads and the settings of the wave they float on while being chosen. |
+| `packages/web` | The browser game. `src/effects.ts` maps every rule event to its animation and log line; `src/render/art.ts` holds the board art, `src/render/boat.ts` the 3D harbor boat, `src/render/rate.ts` where a harbor's rate goes beside it, `src/render/settlement.ts` the 3D settlement, `src/render/raider.ts` the 3D raider, `src/render/tiles/` the 3D land tiles (one file for each kind of land) and `src/render/land.ts` what paints them, `art/icons` the resource icons; `src/i18n` the texts. `src/visuals.ts` is the switch between the simple and the illustrated look, `src/appearance.ts` light or dark, `src/cursor.ts` the mouse pointer (dot or your mouse), `src/motion.ts` animations on or off, and `src/render/paving.ts` holds the stone roads and the settings of the wave they float on while being chosen. |
 | `docs/SPEC.md` | The rolling specification: goal, what exists, how online play works, open questions and decisions. |
 | `docs/RULES.md` | The rules the engine follows. |
 | `docs/KNOWN-BUGS.md` | Known bugs, not fixed yet. |
