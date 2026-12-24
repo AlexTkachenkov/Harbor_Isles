@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createGame, viewFor } from '../../engine/src/index.ts';
 import { LocalSession, type Saved } from '../src/session/local.ts';
-import { createSaves, resumeLabels } from '../src/session/saves.ts';
+import { createSaves } from '../src/session/saves.ts';
 
 const REGULAR = 'harbor-isles.game.v1';
 const STEREO = 'harbor-isles.stereo.game.v1';
@@ -25,7 +25,7 @@ const game = (seed: string, turn = 0, winner: number | null = null): Saved => {
   const state = createGame({ players: 2, seed });
   return { names: [seed, 'B'], hide: false, state: { ...state, winner, turn: { ...state.turn, number: turn } } };
 };
-const names = (saves: { games(): Saved[] }) => saves.games().map((g) => g.names[0]);
+const name = (saves: { game(): Saved | null }) => saves.game()?.names[0];
 const settle = (session: LocalSession) => session.send(session.legal()[0]!);
 
 test('a game started on one page is resumed on the other, move for move', async () => {
@@ -35,13 +35,13 @@ test('a game started on one page is resumed on the other, move for move', async 
   await settle(first);
   regular.saves.release();
 
-  const there = new LocalSession(stereo.saves.pick(0)!, stereo.saves.open());
+  const there = new LocalSession(stereo.saves.game()!, stereo.saves.open());
   assert.deepEqual(there.view(), first.view());
   assert.deepEqual([there.names, there.hide], [['Ada', 'Ben'], true]);
   await settle(there);
   stereo.saves.release();
 
-  const back = new LocalSession(regular.saves.pick(0)!, regular.saves.open());
+  const back = new LocalSession(regular.saves.game()!, regular.saves.open());
   assert.deepEqual(back.view(), there.view());
   assert.deepEqual([regular.seen.taken, stereo.seen.taken], [0, 0]);
 });
@@ -50,36 +50,29 @@ test('a stereo game from before the pages shared one moves over', () => {
   const before: Record<string, Saved>[] = [{ [STEREO]: game('s') }, { [STEREO]: game('s'), [REGULAR]: game('r', 30, 1) }];
   for (const kept of before) {
     const { tab, data, stored } = browser(kept);
-    assert.deepEqual(names(tab().saves), ['s']);
+    assert.equal(name(tab().saves), 's');
     assert.equal(stored(REGULAR)?.names[0], 's');
     assert.equal(data.has(STEREO), false);
   }
 });
 
-test('with an old game on each page both are offered, and neither is lost', () => {
-  const { tab } = browser({ [REGULAR]: game('r', 3), [STEREO]: game('s', 9) });
+test('with an old game on each page only one is kept, the shared one', () => {
+  const { tab, data } = browser({ [REGULAR]: game('r', 3), [STEREO]: game('s', 9) });
   const { saves } = tab();
-  assert.deepEqual(names(saves), ['r', 's']);
-  assert.deepEqual(resumeLabels(saves.games()), ['Resume: Round 2', 'Resume: Round 5']);
-
-  const session = new LocalSession(saves.pick(1)!, saves.open());
-  assert.equal(session.names[0], 's');
-  assert.deepEqual(names(tab().saves), ['s', 'r'], 'the other one is kept');
-
-  // A new game replaces only the one that was played last, as before.
-  LocalSession.create(['new', 'B'], { hide: false }, saves.open());
-  assert.deepEqual(names(saves), ['new', 'r']);
-  // When that one is over, the kept one is what "Resume" offers.
-  saves.open()(game('new', 40, 0));
-  assert.deepEqual(names(saves), ['r']);
-  assert.deepEqual(resumeLabels(saves.games()), ['Resume']);
+  assert.equal(name(saves), 'r');
+  assert.equal(data.has(STEREO), false);
+  assert.equal(saves.resumable(), 'Round 2');
+  // When it is over there is nothing left to resume.
+  saves.open()(game('r', 40, 0));
+  assert.equal(name(saves), undefined);
+  assert.equal(saves.resumable(), null);
 });
 
 test('a tab that resumes the game takes it from the tab that had it open', async () => {
   const { tab, stored } = browser();
   const a = tab(), b = tab();
   const old = LocalSession.create(['Ada', 'Ben'], { hide: false }, a.saves.open());
-  const next = new LocalSession(b.saves.pick(0)!, b.saves.open());
+  const next = new LocalSession(b.saves.game()!, b.saves.open());
   await settle(next);
 
   const heard: unknown[] = [];
@@ -93,7 +86,7 @@ test('a tab that resumes the game takes it from the tab that had it open', async
   assert.equal(a.seen.taken, 1, 'said once');
 
   // It can be taken back.
-  new LocalSession(a.saves.pick(0)!, a.saves.open());
+  new LocalSession(a.saves.game()!, a.saves.open());
   b.saves.look();
   assert.equal(b.seen.taken, 1);
   a.saves.look();
@@ -118,5 +111,5 @@ test('without room to save, the game still goes on and can be resumed on its pag
   await settle(session);
   saves.look();
   assert.equal(seen.taken, 0);
-  assert.deepEqual(names(saves), ['new']);
+  assert.equal(name(saves), 'new');
 });

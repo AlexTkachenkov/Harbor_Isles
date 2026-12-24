@@ -8,7 +8,7 @@ import type { OnlineBackend, OnlineRoom, RoomEvents } from './online/backend.ts'
 import { serverBackend } from './online/server.ts';
 import { serverAvailable } from './session/remote.ts';
 import { COLOR_CHOICES, setFirstColor } from './theme.ts';
-import { pageSaves, resumeLabels } from './session/saves.ts';
+import { pageSaves } from './session/saves.ts';
 import type { Session } from './session/session.ts';
 import { GameUI } from './ui.ts';
 import { appearance, setAppearance, type Appearance } from './appearance.ts';
@@ -33,7 +33,7 @@ const saves = pageSaves({
     drawMenu();
   },
   changed() {
-    if (!ui && !onlineRoom && resumeLabels(saves.games()).join() !== offered) drawMenu();
+    if (!ui && !onlineRoom && saves.resumable() !== resumable) drawMenu();
   },
 });
 
@@ -100,8 +100,8 @@ const picks = {
 let settings = false;
 /** Why the menu came up by itself, if it did. */
 let notice = '';
-/** The resume buttons on screen. */
-let offered = '';
+/** How far the game on the Resume button is. Null when there is no such button. */
+let resumable: string | null = null;
 
 function menu() {
   ui = null;
@@ -118,8 +118,7 @@ function menu() {
 }
 
 function drawMenu() {
-  const resume = resumeLabels(saves.games());
-  offered = resume.join();
+  resumable = saves.resumable();
   // Pressing a button draws the menu again, so keep what was typed in the online boxes.
   const typed = { myName: (document.getElementById('myName') as HTMLInputElement | null)?.value, code: (document.getElementById('code') as HTMLInputElement | null)?.value };
   const choice = (id: string, text: string, on: boolean | null = null, extra = '') =>
@@ -147,8 +146,7 @@ function drawMenu() {
            `<button data-id="color${i}" class="${i === myColor ? 'on' : ''}" aria-pressed="${i === myColor}" style="--c:${c}" aria-label="${t(`color.${i}`)}"></button>`).join('')}</div>
          <div class="row">${DIFFICULTIES.map((d) => choice(`level-${d}`, t(`setup.${d}`), picks.level === d)).join('')}</div>`
       : `<div class="row">${choice('hide', t(picks.hide ? 'stereo.hideOn' : 'stereo.hideOff'), picks.hide)}</div>`}
-    <div class="row">${choice('start', t('setup.start'), null, 'primary')}${resume.length === 1 ? choice('resume0', resume[0]!) : ''}</div>
-    ${resume.length > 1 ? `<div class="row">${resume.map((text, i) => choice(`resume${i}`, text)).join('')}</div>` : ''}
+    <div class="row">${choice('start', t('setup.start'), null, 'primary')}${resumable ? choice('resume', `${t('stereo.resume')}<small>${resumable}</small>`) : ''}</div>
     ${notice ? `<p>${notice}</p>` : ''}
     ${choice('settings', t('settings.title'))}`;
   $('menu').innerHTML = `<div class="sheet"><h1 class="logo">${logoSvg(t('app.title'))}</h1>${settings ? options : setup}</div>`;
@@ -165,8 +163,8 @@ function pressMenu(id: string) {
       solo && i ? t('setup.botName', { n: i }) : picks.names[i]?.trim() || t('setup.name', { n: i + 1 }));
     return play(LocalSession.create(names, solo ? { hide: false, difficulty: picks.level, color: myColor } : { hide: picks.hide }, saves.open()));
   }
-  if (id.startsWith('resume')) {
-    const saved = saves.pick(Number(id.slice(6)));
+  if (id === 'resume') {
+    const saved = saves.game();
     return saved ? play(new LocalSession(saved, saves.open())) : drawMenu();
   }
   if (id === 'settings' || id === 'back') settings = id === 'settings';

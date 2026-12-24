@@ -23,8 +23,7 @@ export interface Choices {
 }
 export interface MenuActions {
   start(): void;
-  /** Which of the offered games, by number. */
-  resume(index: number): void;
+  resume(): void;
   /** Online play. Each answers with an error text to show, or null when it went through. */
   enter(nickname: string, code: string): Promise<string | null>;
   startOnline(): Promise<string | null>;
@@ -62,8 +61,8 @@ export function createMenu(root: HTMLElement, choices: Choices, actions: MenuAct
     </div>`;
   const view = root.querySelector<HTMLElement>('.stereo-view')!;
   const eyes = [...root.querySelectorAll<HTMLElement>('.eye')];
-  /** The resume buttons: one, or two if both pages had a game before they shared one. */
-  let resume: string[] = [];
+  /** How far the game on the Resume button is. Null when there is no such button. */
+  let resumable: string | null = null;
   /** Why the menu came up by itself, if it did. */
   let reason = '';
   let page: Page = 'setup';
@@ -124,8 +123,7 @@ export function createMenu(root: HTMLElement, choices: Choices, actions: MenuAct
               button(`color${i}`, `<b class="sr">${t(`color.${i}`)}</b>`, choices.color === i, 'swatch', `--c:${c}`)).join('')}</div>
              <div class="line">${DIFFICULTIES.map((d) => button(`level-${d}`, t(`setup.${d}`), choices.level === d)).join('')}</div>`
           : `<div class="line">${button('hide', t(choices.hide ? 'stereo.hideOn' : 'stereo.hideOff'), choices.hide)}</div>`}
-        <div class="line">${button('start', t('setup.start'), null, 'primary')}${resume.length === 1 ? button('resume0', resume[0]!) : ''}</div>
-        ${resume.length > 1 ? `<div class="pair">${resume.map((text, i) => button(`resume${i}`, text)).join('')}</div>` : ''}
+        <div class="line">${button('start', t('setup.start'), null, 'primary')}${resumable ? button('resume', `${t('stereo.resume')}<small>${resumable}</small>`) : ''}</div>
         ${reason ? note(reason) : ''}
         <div class="line">${button('settings', t('settings.title'))}</div>
       </div>`;
@@ -181,7 +179,7 @@ export function createMenu(root: HTMLElement, choices: Choices, actions: MenuAct
 
   function press(id: string) {
     if (id === 'start') return actions.start();
-    if (id.startsWith('resume')) return actions.resume(Number(id.slice(6)));
+    if (id === 'resume') return actions.resume();
     if (id === 'settings' || id === 'back') page = id === 'settings' ? 'settings' : 'setup';
     else if (id === 'enter') return void enter();
     else if (id === 'go') return void run(actions.startOnline());
@@ -281,8 +279,8 @@ export function createMenu(root: HTMLElement, choices: Choices, actions: MenuAct
 
   return {
     /** Call each time the menu comes on screen. */
-    show(games: string[], why = '') {
-      resume = games;
+    show(progress: string | null, why = '') {
+      resumable = progress;
       reason = why;
       page = 'setup';
       lobby = null;
@@ -290,10 +288,10 @@ export function createMenu(root: HTMLElement, choices: Choices, actions: MenuAct
       pointer?.hide();
       render();
     },
-    /** What can be resumed changed in another tab. */
-    offer(games: string[]) {
-      if (games.join() === resume.join()) return;
-      resume = games;
+    /** The game to resume changed in another tab. */
+    offer(progress: string | null) {
+      if (progress === resumable) return;
+      resumable = progress;
       render();
     },
     /** A backend answered: show the online boxes (or take them away). */
