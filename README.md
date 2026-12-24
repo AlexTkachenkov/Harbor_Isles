@@ -151,14 +151,15 @@ server serves only the regular page.
 
 ## The saved game
 
-A game on one device is saved in the browser after every move, and "Resume" in the main menu brings it back. The
-regular and the stereo page share this one game, so a game started on either can be resumed on the other. It stays
-in that browser: it does not move between a computer and a phone, or between two browsers.
+A game on one device is saved in the browser after every move, and "Resume" in the main menu, marked with the
+round it is in, brings it back. The regular and the stereo page share this one game, so a game started on either can
+be resumed on the other. It stays in that browser: it does not move between a computer and a phone, or between two
+browsers.
 
 - Starting a new game replaces the saved one, whichever page it was started on.
 - Only one tab plays the saved game. Resuming it in a second tab sends the first one back to its menu, which says why.
-- Until 24 December 2026 each page had its own saved game. A browser with an unfinished one on both pages gets two
-  Resume buttons, marked with how far each game is, until one of them is finished.
+- There is never a second saved game. Until 24 December 2026 the stereo page had its own: it moves over if the
+  regular page has no unfinished game, and is dropped otherwise.
 
 The code is `packages/web/src/session/saves.ts`.
 
