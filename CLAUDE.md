@@ -2,7 +2,9 @@
 
 A browser settlement-and-trade board game for 2 to 4 players, with its own name, art and texts. TypeScript, no
 framework, no runtime dependencies except Firebase for one online mode. Read this first, then `README.md` (setup,
-hosting, settings, art status) and `docs/RULES.md` (the rules; their numbers R1, R2... are used in tests and effects).
+hosting, settings, art status), `docs/SPEC.md` (goal, scope, open questions, decisions) and `docs/RULES.md` (the rules; their
+numbers R1, R2... are used in tests and effects). These files are the only current copies: keep them up to date in the
+commit that changes what they describe.
 **This repository is public: never commit private addresses, host names, credentials or personal details.**
 
 ## Where it runs

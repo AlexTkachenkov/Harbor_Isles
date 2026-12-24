@@ -2,7 +2,8 @@
 
 A browser settlement-and-trade board game for 2 to 4 players. Own name, art and texts.
 
-New here, or a new Claude session: `CLAUDE.md` explains how the whole thing fits together.
+New here, or a new Claude session: `CLAUDE.md` explains how the whole thing fits together, `docs/SPEC.md` what the game
+is meant to be and what has been decided, and `docs/RULES.md` the rules.
 
 Play it: https://alextkachenkov.github.io/Harbor_Isles/ (stereo edition: add `stereo/`).
 
@@ -76,6 +77,7 @@ B1 from `mockups/boats-b.html` is in the game. Kept for later: A (sloop), C (lon
 | `packages/ai` | Computer opponents. They see only what a player sees; new difficulty ranks plug into `BOTS`. |
 | `packages/server` | Self-hosted referee for online play: join by code, hidden hands stay on the server. |
 | `packages/web` | The browser game. `src/effects.ts` maps every rule event to its animation and log line; `src/render/art.ts` holds the board art, `src/render/boat.ts` the 3D harbor boat, `src/render/settlement.ts` the 3D settlement, `src/render/raider.ts` the 3D raider, `src/render/tiles/` the 3D land tiles (one file for each kind of land) and `src/render/land.ts` what paints them, `art/icons` the resource icons; `src/i18n` the texts. `src/visuals.ts` is the switch between the simple and the illustrated look, `src/appearance.ts` light or dark, `src/cursor.ts` the mouse pointer (dot or your mouse), `src/motion.ts` animations on or off, and `src/render/paving.ts` holds the brick roads and the settings of the wave they float on while being chosen. |
+| `docs/SPEC.md` | The rolling specification: goal, what exists, how online play works, open questions and decisions. |
 | `docs/RULES.md` | The rules the engine follows. |
 | `docs/KNOWN-BUGS.md` | Known visual bugs, not fixed yet. |
 | `docs/drafts` | Approved art drafts, each folder with its notes. |
