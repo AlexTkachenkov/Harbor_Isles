@@ -1,5 +1,5 @@
 import {
-  canAfford, canPlay, citySpots, has, settlementSpots, total, trailSpots, tradeRatio,
+  canAfford, canPlay, citySpots, counters, has, settlementSpots, total, trailSpots, tradeRatio,
 } from './rules.ts';
 import { RESOURCES, type Action, type GameState, type PlayerId } from './types.ts';
 
@@ -76,9 +76,9 @@ export function legalActions(s: GameState, player: PlayerId): Action[] {
       }
       if (s.trade) {
         for (const [partner, response] of Object.entries(s.trade.responses)) {
-          if (response === 'decline') continue;
-          const terms = response === 'accept' ? s.trade : response;
-          if (has(p.resources, terms.give)) out.push({ type: 'confirmTrade', player, partner: Number(partner) });
+          if (response === 'accept' && has(p.resources, s.trade.give)) out.push({ type: 'confirmTrade', player, partner: Number(partner) });
+          for (const terms of counters(response))
+            if (has(p.resources, terms.give)) out.push({ type: 'confirmTrade', player, partner: Number(partner), terms });
         }
         out.push({ type: 'cancelTrade', player });
       }

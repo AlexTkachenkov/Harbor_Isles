@@ -1,7 +1,7 @@
 /** Panels, buttons and dialogs. Reads the session's view and legal actions; holds no rules of its own. */
 import {
-  RESOURCES, canPlay, cardCount, handCount, publicPoints, total, totalPoints, tradeRatio,
-  type Action, type Card, type GameState, type Resource, type Resources,
+  MAX_COUNTERS, RESOURCES, canPlay, cardCount, counters, handCount, publicPoints, sameTerms, total, totalPoints, tradeRatio,
+  type Action, type Card, type GameState, type Resource, type Resources, type TradeTerms,
 } from '../../engine/src/index.ts';
 import { runEffects, type Stage } from './effects.ts';
 import { t } from './i18n/index.ts';
@@ -208,12 +208,20 @@ export class GameUI {
       case 'sendCounter': {
         // The pickers are the responder's side; terms are stored from the turn player's side.
         const response = { give: nonZero(this.want), want: nonZero(this.give) };
-        if (await this.send({ type: 'respondTrade', player: this.counterFor!, response })) { this.counterFor = null; this.resetPickers(); }
+        const from = this.counterFor!;
+        if (await this.send({ type: 'respondTrade', player: from, response })) {
+          this.resetPickers();
+          // The form stays open for another counteroffer while one is allowed.
+          if (counters(this.session.view().trade?.responses[from]).length >= MAX_COUNTERS) this.counterFor = null;
+        }
         break;
       }
-      case 'confirm':
-        if (await this.send({ type: 'confirmTrade', player, partner: Number(arg) })) this.dialog = null;
+      case 'confirm': {
+        const [partner, nth] = arg.split(':').map(Number) as [number, number | undefined];
+        const terms = nth === undefined ? undefined : counters(s.trade?.responses[partner])[nth];
+        if (await this.send({ type: 'confirmTrade', player, partner, ...(terms && { terms }) })) this.dialog = null;
         break;
+      }
       case 'cancelTrade': await this.send({ type: 'cancelTrade', player }); break;
     }
     this.render();
@@ -238,6 +246,7 @@ export class GameUI {
     const seat = this.session.seat();
     const covered = this.covered(s);
     if (s.turn.phase !== 'main') this.mode = null;
+    if (!s.trade) this.counterFor = null;
     const stays = this.dialog === 'log' || this.dialog === 'menu' || this.dialog === 'settings' || this.dialog === 'leave';
     if (s.turn.player !== seat && s.turn.phase !== 'discard' && !stays) this.dialog = null;
     this.renderPlayers(s);
@@ -423,9 +432,13 @@ export class GameUI {
     }
 
     if (this.counterFor !== null) {
+      // Shown from the responder's side, like the pickers.
+      const sent = counters(s.trade?.responses[this.counterFor])
+        .map((c) => `<div>${t('trade.give')} ${amounts(c.want)} · ${t('trade.get')} ${amounts(c.give)}</div>`).join('');
       return `<h2 style="color:${PLAYER_COLORS[this.counterFor]}">${names[this.counterFor]}</h2>
+        ${sent && `<div class="answer" style="--c:${PLAYER_COLORS[this.counterFor]}"><b>${t('trade.sent')}</b>${sent}</div>`}
         ${this.stepper('give', t('trade.give'), () => 19)}${this.stepper('want', t('trade.get'), () => 19)}
-        <div class="row"><button data-act="endCounter">${t('action.cancel')}</button><button class="primary" data-act="sendCounter">${t('trade.send')}</button></div>`;
+        <div class="row"><button data-act="endCounter">${t(sent ? 'trade.done' : 'action.cancel')}</button><button class="primary" data-act="sendCounter">${t('trade.send')}</button></div>`;
     }
 
     const offer = s.trade;
@@ -436,15 +449,20 @@ export class GameUI {
     const rows = s.players.map((_, i) => {
       if (i === s.turn.player || (s.turn.player !== seat && i !== seat)) return '';
       const answer = offer.responses[i];
-      const status = !answer ? t('trade.waiting') : answer === 'accept' ? t('trade.accepted') : answer === 'decline' ? t('trade.declined')
-        : t('trade.countered', { give: amounts(answer.give), get: amounts(answer.want) });
+      const status = !answer ? t('trade.waiting') : answer === 'accept' ? t('trade.accepted') : answer === 'decline' ? t('trade.declined') : '';
       const reply = this.session.controls(i) ? `
         <button data-act="respond" data-arg="${i}:accept">${t('trade.accept')}</button>
         <button data-act="respond" data-arg="${i}:decline">${t('trade.decline')}</button>
         <button data-act="counter" data-arg="${i}">${t('trade.counter')}</button>` : '';
-      const able = this.session.legal().some((a) => a.type === 'confirmTrade' && a.partner === i);
-      const confirm = answer && answer !== 'decline' ? `<button class="primary" data-act="confirm" data-arg="${i}" ${able ? '' : 'disabled'}>${t('trade.confirm')}</button>` : '';
-      return `<div class="answer" style="--c:${PLAYER_COLORS[i]}"><div><b>${names[i]}</b> ${status}</div><div class="row">${reply}${confirm}</div></div>`;
+      const legal = this.session.legal();
+      const confirm = (arg: string, terms?: TradeTerms) => {
+        const able = legal.some((a) => a.type === 'confirmTrade' && a.partner === i && (terms ? a.terms && sameTerms(a.terms, terms) : !a.terms));
+        return `<button class="primary" data-act="confirm" data-arg="${arg}" ${able ? '' : 'disabled'}>${t('trade.confirm')}</button>`;
+      };
+      // Each counteroffer has its own button, so the turn player picks one of them.
+      const countered = counters(answer).map((c, n) =>
+        `<div class="counter"><span>${t('trade.countered', { give: amounts(c.give), get: amounts(c.want) })}</span>${confirm(`${i}:${n}`, c)}</div>`).join('');
+      return `<div class="answer" style="--c:${PLAYER_COLORS[i]}"><div><b>${names[i]}</b> ${status}</div>${countered}<div class="row">${reply}${answer === 'accept' ? confirm(`${i}`) : ''}</div></div>`;
     }).join('');
     if (!mine) {
       // Seen from the responder's side: the turn player's "want" is what they would give.

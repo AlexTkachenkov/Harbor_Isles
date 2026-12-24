@@ -34,7 +34,9 @@ export type Phase =
 
 export interface TradeTerms { give: Partial<Resources>; want: Partial<Resources> } // from the turn player's side
 export type TradeResponse = 'accept' | 'decline' | TradeTerms;
-export interface TradeOffer extends TradeTerms { responses: Record<number, TradeResponse> }
+/** What a player has answered so far. Read counteroffers with `counters()`: a game saved before 2026-12-25 holds a single one. */
+export type TradeAnswer = 'accept' | 'decline' | TradeTerms[] | TradeTerms;
+export interface TradeOffer extends TradeTerms { responses: Record<number, TradeAnswer> }
 
 export interface GameState {
   version: 1;
@@ -79,7 +81,7 @@ export type Action = { player: PlayerId } & (
   | { type: 'bankTrade'; give: Resource; receive: Resource }
   | { type: 'offerTrade'; give: Partial<Resources>; want: Partial<Resources> }
   | { type: 'respondTrade'; response: TradeResponse }
-  | { type: 'confirmTrade'; partner: PlayerId }
+  | { type: 'confirmTrade'; partner: PlayerId; terms?: TradeTerms } // terms: which of the partner's counteroffers
   | { type: 'cancelTrade' }
   | { type: 'endTurn' }
 );
