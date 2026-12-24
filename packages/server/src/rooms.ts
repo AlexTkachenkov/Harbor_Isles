@@ -2,12 +2,13 @@
  * Game rooms for self-hosting. The server is the referee: it holds the full state and each
  * seat only ever receives its own redacted view.
  */
-import { createHash, randomBytes, randomInt } from 'node:crypto';
+import { createHmac, randomBytes, randomInt } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { apply, createGame, eventsFor, viewFor, type Action, type GameEvent, type GameState, type RngState } from '../../engine/src/index.ts';
+import { apply, cleanName, createGame, eventsFor, shownNames, viewFor, type Action, type GameEvent, type GameState, type RngState } from '../../engine/src/index.ts';
 
 interface Member { name: string; token: string }
+/** owner: who made it, as a keyed hash (see `salt`); empty after a restart. Never saved. */
 export interface Room { code: string; members: Member[]; state: GameState | null; touched: number; owner: string }
 /** What one seat is sent. */
 export interface Snapshot { code: string; seat: number; names: string[]; view: GameState | null; events: GameEvent[] }
@@ -30,25 +31,41 @@ export class Rooms {
   private rooms = new Map<string, Room>();
   private listeners = new Map<string, Set<{ seat: number; send: (s: Snapshot) => void; close: () => void }>>();
   private file: string | null;
+  /** Keys the hashes of visitors' addresses. Never saved, so they mean nothing outside this run. */
+  private salt = randomBytes(32);
 
   /** file: where rooms are kept across restarts, or null to keep them in memory only. */
   constructor(file: string | null = null) {
     this.file = file;
     if (!file) return;
     try {
-      for (const room of JSON.parse(readFileSync(file, 'utf8')) as Room[]) this.rooms.set(room.code, room);
-    } catch { /* first run */ }
+      for (const room of JSON.parse(readFileSync(file, 'utf8')) as Room[]) {
+        const names = shownNames(room.members.map((m) => m.name));
+        const members = room.members.map((m, seat) => ({ ...m, name: names[seat]! }));
+        this.rooms.set(room.code, { ...room, members, owner: '' });
+      }
+    } catch { return; /* first run */ }
+    this.expire();
+    // Older versions saved a hash of each creator's address: write the file again without it.
+    try { this.persist(); } catch (e) { console.error(e); }
+  }
+
+  /** Forgets games past their time, in the file too. Called now and then, so names don't outstay them. */
+  sweep() {
+    const before = this.rooms.size;
+    this.expire();
+    if (this.rooms.size < before) this.persist();
   }
 
   private persist() {
     if (!this.file) return;
     mkdirSync(dirname(this.file), { recursive: true });
-    writeFileSync(`${this.file}.tmp`, JSON.stringify([...this.rooms.values()]));
+    writeFileSync(`${this.file}.tmp`, JSON.stringify([...this.rooms.values()].map(({ owner, ...room }) => room)));
     renameSync(`${this.file}.tmp`, this.file);
   }
 
   private member(name: unknown): Member {
-    const clean = String(name ?? '').trim().slice(0, 14);
+    const clean = cleanName(name);
     if (!clean) throw new RoomError('needName');
     return { name: clean, token: randomBytes(24).toString('base64url') };
   }
@@ -88,7 +105,7 @@ export class Rooms {
   create(name: unknown, visitor = 'local') {
     this.expire();
     const host = this.member(name);
-    const owner = createHash('sha256').update(visitor).digest('hex').slice(0, 16);
+    const owner = createHmac('sha256', this.salt).update(visitor).digest('hex');
     this.makeSpaceFor(owner);
     if (this.rooms.size >= MAX_ROOMS) throw new RoomError('serverFull');
     let code: string;

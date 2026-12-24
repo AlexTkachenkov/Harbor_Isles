@@ -255,7 +255,8 @@ function addOnlineControls(backend: OnlineBackend) {
     <input id="code" maxlength="6" placeholder="${t('online.code')}" autocapitalize="characters" autocomplete="off"
       value="${linkedCode()}">
     <button id="enter" class="primary"></button>
-    <small id="onlineError"></small><h3>${t('online.local')}</h3>`;
+    <small id="onlineError"></small>
+    <p class="kept">${t(backend === serverBackend ? 'online.keptServer' : 'online.keptFirebase')}</p><h3>${t('online.local')}</h3>`;
   $('onlineSlot').replaceWith(box);
   const value = (id: string) => ($(id) as HTMLInputElement).value.trim();
   const button = $('enter') as HTMLButtonElement;

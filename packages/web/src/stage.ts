@@ -1,6 +1,7 @@
 /** The on-screen side of effects: flying tokens, banners, dice, shakes. */
 import { longestTrail, type GameState } from '../../engine/src/index.ts';
 import type { Anchor, Stage } from './effects.ts';
+import { inLine } from './i18n/index.ts';
 import { animations } from './motion.ts';
 import type { Renderer } from './render/renderer.ts';
 import { PLAYER_COLORS } from './theme.ts';
@@ -36,7 +37,7 @@ export function createStage(
   };
 
   return {
-    name: (p) => names()[p] ?? '',
+    name: (p) => inLine(names()[p] ?? ''),
     color: (p) => PLAYER_COLORS[p]!,
     fly(from, to, icon, count = 1) {
       if (reduced()) return;

@@ -4,7 +4,7 @@ import {
   type Action, type Card, type GameState, type Resource, type Resources,
 } from '../../engine/src/index.ts';
 import { runEffects, type Stage } from './effects.ts';
-import { t } from './i18n/index.ts';
+import { inLine, t } from './i18n/index.ts';
 import type { Highlights, Renderer, Spot } from './render/renderer.ts';
 import type { Session } from './session/session.ts';
 import { createStage } from './stage.ts';
@@ -41,6 +41,8 @@ export interface Shared {
 }
 const zero = (): Counts => ({ timber: 0, clay: 0, wool: 0, grain: 0, ore: 0 });
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+/** A player's name inside a line of HTML. */
+const named = (name: string) => esc(inLine(name));
 const $ = (id: string) => document.getElementById(id)!;
 
 export class GameUI {
@@ -263,12 +265,12 @@ export class GameUI {
   private renderPanel(s: GameState, seat: number, covered: boolean) {
     const me = s.players[seat]!;
     const actor = s.turn.phase === 'discard' ? Number(Object.keys(s.discards)[0]) : s.turn.player;
-    const name = esc(this.session.names[s.turn.phase === 'discard' && s.discards[seat] ? seat : actor]!);
+    const name = named(this.session.names[s.turn.phase === 'discard' && s.discards[seat] ? seat : actor]!);
     const waiting = s.winner === null && (s.turn.phase === 'discard' ? !s.discards[seat] : s.turn.player !== seat);
     const prompt = waiting ? t('prompt.waiting', { name })
       : this.ghost ? t('prompt.confirm')
       : this.mode ? t('prompt.pick')
-      : t(`prompt.${s.turn.phase}`, { name: s.winner === null ? name : esc(this.session.names[s.winner]!), n: s.turn.phase === 'discard' ? s.discards[seat] ?? 0 : s.freeTrails });
+      : t(`prompt.${s.turn.phase}`, { name: s.winner === null ? name : named(this.session.names[s.winner]!), n: s.turn.phase === 'discard' ? s.discards[seat] ?? 0 : s.freeTrails });
     const dice = s.turn.dice ? `<span class="dice">${s.turn.dice.map((v) => '⚀⚁⚂⚃⚄⚅'[v - 1]).join('')}</span>` : '';
     $('prompt').innerHTML = `<span>${prompt}</span>${dice}`;
 
@@ -335,7 +337,7 @@ export class GameUI {
   }
 
   private renderModal(s: GameState, seat: number, covered: boolean) {
-    const names = this.session.names.map(esc);
+    const names = this.session.names.map(named);
     const me = s.players[seat]!;
     const close = `<button data-act="close">${t('action.close')}</button>`;
     let body = '';
