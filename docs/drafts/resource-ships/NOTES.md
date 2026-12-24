@@ -1,7 +1,8 @@
 # Ships that carry their harbor's resource
 
 A harbor with a 2:1 rate gets its resource as a 3D load on the front deck of its ship. The sail and the roof keep the
-resource's colour. The ship itself is the one in the game. The pages open straight from disk. Not in the game yet.
+resource's colour. The ship itself is the one in the game. The pages open straight from disk. The approved ones are in the
+game: `packages/web/src/render/cargo.ts`.
 
 | Resource | Page | State |
 |---|---|---|
