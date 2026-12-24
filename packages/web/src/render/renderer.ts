@@ -4,7 +4,7 @@ import { getSprite, shade, type SpriteName } from './art.ts';
 import { FOAM, boatShadow, boatShapes, type Shape } from './boat.ts';
 import { Camera, EYE, type Point } from './camera.ts';
 import { COIN, COIN_TOP } from './coin.ts';
-import { HOVER, houseFaces, houseDepth, lift, seen, tint } from './house.ts';
+import { HOVER, houseDepth, lift, seen, tint } from './house.ts';
 import { hasPixels } from './canvas-size.ts';
 import { Land } from './land.ts';
 import { pierShapes } from './pier.ts';
@@ -41,6 +41,8 @@ const PIECE_RISE = 0.18;
 const PIECES: readonly SpriteName[] = ['settlement', 'city', 'raider'];
 /** Floating roads are drawn this much taller than their height, to make up for looking from above. */
 const TALL = 1.8;
+/** The size of a floating house next to a built settlement, before HOVER.size: about as wide as the plain house it replaced. */
+const HOUSE = 0.8;
 /** Milliseconds between the pictures of their movement. */
 const BOB_STEP = 33;
 
@@ -61,6 +63,7 @@ export class Renderer {
   private frame = 0;
   /* For what floats (boats, houses and roads): the board without it, a layer to see it through, and its clock. */
   private below: HTMLCanvasElement | null = null;
+  private housePicture: HousePicture | null = null;
   private layer: HTMLCanvasElement | null = null;
   private ticking = 0;
   private step = 0;
@@ -144,10 +147,15 @@ export class Renderer {
 
   /** Zoom and drag the board (see Camera.look). */
   look(zoom: number, panX: number, panY: number): { x: number; y: number } {
+    // The window may have changed size without word of it yet, and the drag counts in its new pixels.
+    if (this.canvas.clientWidth !== this.width || this.canvas.clientHeight !== this.height) this.resize();
     const got = this.camera.look(zoom, panX, panY);
     this.redraw();
     return got;
   }
+
+  /** How far the board is dragged now, in pixels. */
+  get drag() { return this.camera.drag; }
 
   /** Screen position (CSS pixels inside the canvas) of a board feature. */
   screen(spot: Spot): Point {
@@ -366,6 +374,11 @@ export class Renderer {
         this.standing(x, y, shapes, DEPTH.beach);
         this.docks.push(this.outline(x, y, shapes.filter((shape) => shape.stroke), DEPTH.beach));
       }
+      // So do the shadows of what hovers. They keep still while the houses bob, so they need no repainting.
+      for (const id of this.floating()) this.mark(board.vertices[id]!.x, board.vertices[id]!.y, HOVER.size);
+      const chosen = this.chosen();
+      // The chosen one is as big as a built one, and so is what lies under it.
+      if (chosen) this.mark(chosen.x, chosen.y, 1 / HOUSE);
       this.land.draw(c, board.hexes, this.width, this.height);
       for (const h of board.hexes) this.highlight(h);
     }
@@ -437,6 +450,8 @@ export class Renderer {
       this.pave(c, laid, DEPTH.tile + 0.02, (color) => tint(color, 0.3));
       c.restore();
     }
+    // The windmills stand in front of the roads behind them; their sails follow with what moves.
+    if (relief) this.land.mills(c, board.hexes);
 
     // Everything that stands up, far to near.
     const standing: { y: number; draw: () => void }[] = [];
@@ -524,8 +539,8 @@ export class Renderer {
    * Paint something that stands at a place on the map, each of its points through the camera. `rests`
    * is how far what it stands on is out in stereo, and `up` lifts it off that, in board units.
    */
-  private standing(x: number, y: number, shapes: Shape[], rests: number, up = 0) {
-    this.shapes(this.ctx, shapes, ([dx, dy, height]) =>
+  private standing(x: number, y: number, shapes: Shape[], rests: number, up = 0, c = this.ctx) {
+    this.shapes(c, shapes, ([dx, dy, height]) =>
       // The camera adds half the height to the stereo depth: take that off, so tall parts pop out only a little.
       this.camera.project(x + dx, y + dy, height + up, rests + houseDepth(height, LOW) - (height + up) * 0.5));
   }
@@ -554,19 +569,8 @@ export class Renderer {
     c.restore();
   }
 
-  /** The settlement being chosen: it hovers, and looks the same wherever it is, like the floating houses. */
-  private tentative(l: CanvasRenderingContext2D, x: number, y: number, up: number) {
-    const hover = (shapes: Shape[], lifted: number) => this.shapes(l, shapes, ([dx, dy, height]) => {
-      const at = this.camera.stand(x, y, DEPTH.tile + houseDepth(height, LOW), [0, 0, 0]);
-      const [right, down] = seen([dx, dy, height]);
-      return { x: at.x + right * at.scale, y: at.y + (down - lifted) * at.scale, scale: at.scale };
-    });
-    hover(settlementShadow(), 0);
-    hover(settlementShapes(this.ghostColor), up);
-  }
-
   /** Paint flat shapes, each point where `place` puts it on the screen. */
-  private shapes(c: CanvasRenderingContext2D, shapes: Shape[], place: (point: Shape['points'][number]) => Point) {
+  private shapes(c: CanvasRenderingContext2D, shapes: Shape[], place: (point: Shape['points'][number]) => Point, thinnest = 0.5) {
     c.lineJoin = 'round';
     for (const { points, fill, stroke, width = 0 } of shapes) {
       c.beginPath();
@@ -578,7 +582,7 @@ export class Renderer {
       });
       c.closePath();
       if (fill) { c.fillStyle = fill; c.fill(); }
-      if (stroke) { c.strokeStyle = stroke; c.lineWidth = Math.max(0.5, width * scale); c.stroke(); }
+      if (stroke) { c.strokeStyle = stroke; c.lineWidth = Math.max(thinnest, width * scale); c.stroke(); }
     }
   }
 
@@ -598,15 +602,16 @@ export class Renderer {
   private spots() {
     const { board, buildings } = this.state!;
     if (illustrated()) {
-      this.land.mills(this.ctx, board.hexes, still() ? 0 : (this.step * BOB_STEP) / 1000);
+      this.land.sails(this.ctx, board.hexes, still() ? 0 : (this.step * BOB_STEP) / 1000);
       this.boats();
     }
     const floating = this.floating();
+    const chosen = this.chosen();
     const paved = this.paved();
     if (paved) this.roads();
     for (const draw of this.over) draw();
     for (const id of this.highlights.vertices) {
-      if (!floating.includes(id)) this.marker(board.vertices[id]!.x, board.vertices[id]!.y);
+      if (!floating.includes(id) && board.vertices[id] !== chosen) this.marker(board.vertices[id]!.x, board.vertices[id]!.y);
     }
     for (const id of paved ? [] : this.highlights.edges) {
       const e = board.edges[id]!;
@@ -617,7 +622,8 @@ export class Renderer {
     if (this.ghost?.kind === 'vertex') {
       const v = board.vertices[this.ghost.id]!;
       const type = buildings[this.ghost.id] ? 'city' : 'settlement';
-      if (type === 'settlement' && illustrated()) this.veil(0.85, (l) => this.tentative(l, v.x, v.y, 0.15));
+      // As it will stand once built, only a little above the ground and see-through.
+      if (chosen) this.veil(0.85, (l) => this.standing(v.x, v.y, settlementShapes(this.ghostColor, this.camera.towards(v.x, v.y)), DEPTH.tile, 0.15, l));
       else this.sprite(type, v.x, v.y + 0.12, this.ghostColor, 0.15, 0.85, DEPTH.ghost);
     }
   }
@@ -707,10 +713,13 @@ export class Renderer {
     c.restore();
   }
 
-  /**
-   * The spots marked with a floating house: places for a new settlement, in the illustrated
-   * look. The one with the tentative piece on it keeps the flat marker.
-   */
+  /** The place of the settlement being chosen, in the illustrated look: picked, but not confirmed yet. */
+  private chosen(): { x: number; y: number } | null {
+    const s = this.state;
+    return s && illustrated() && this.ghost?.kind === 'vertex' && !s.buildings[this.ghost.id] ? s.board.vertices[this.ghost.id]! : null;
+  }
+
+  /** The spots marked with a floating house: the other places for a new settlement, in the illustrated look. */
   private floating(): number[] {
     const s = this.state;
     if (!s || !illustrated()) return [];
@@ -718,43 +727,63 @@ export class Renderer {
     return this.highlights.vertices.filter((id) => !s.buildings[id] && id !== chosen);
   }
 
-  private houses(at: { x: number; y: number }[]) {
+  /** What lies on the ground under a hovering settlement: a shadow and a ring around the spot. */
+  private mark(x: number, y: number, size: number) {
     const c = this.ctx;
+    // Both lie on the board, so in stereo they are no nearer than the tiles.
+    this.disc(x, y, 0.2 * size, 'rgba(0,0,0,.25)', 0, DEPTH.tile);
+    this.path(circle(x, y, 0.25 * size), 0, DEPTH.tile);
+    c.strokeStyle = 'rgba(255,255,255,.9)';
+    c.lineWidth = 1.5;
+    c.stroke();
+  }
+
+  /** The floating houses: the settlement that would be built, smaller and the same everywhere. */
+  private houses(at: { x: number; y: number }[]) {
     const floor = lift(still() ? 0 : this.step * BOB_STEP, HOVER);
-    const { size, height } = HOVER;
-    const faces = houseFaces(size);
-    // On the ground: a shadow that shrinks as the house rises, and a ring around the spot.
-    const shadow = 0.2 * size * (1 - (floor - height) * 2);
-    for (const { x, y } of at) {
-      // Both lie on the board, so in stereo they are no nearer than the tiles.
-      this.disc(x, y, shadow, 'rgba(0,0,0,.25)', 0, DEPTH.tile);
-      this.path(circle(x, y, 0.25 * size), 0, DEPTH.tile);
-      c.strokeStyle = 'rgba(255,255,255,.9)';
-      c.lineWidth = 1.5;
-      c.stroke();
-    }
+    const picture = this.house();
+    if (!picture) return;
     this.veil(HOVER.opacity, (l) => {
-      l.lineJoin = 'round';
-      l.strokeStyle = '#fff';
       for (const { x, y } of [...at].sort((a, b) => a.y - b.y)) {
-        for (const face of faces) {
-          l.beginPath();
-          let scale = 0;
-          face.points.forEach(([dx, dy, up], i) => {
-            const foot = this.camera.stand(x, y, DEPTH.marker + houseDepth(floor + up, floor), [0, 0, 0]);
-            const [right, down] = seen([dx, dy, floor + up]);
-            scale = foot.scale;
-            const px = foot.x + right * scale, py = foot.y + down * scale;
-            i ? l.lineTo(px, py) : l.moveTo(px, py);
-          });
-          l.closePath();
-          l.fillStyle = tint(this.ghostColor, face.light);
-          l.fill();
-          l.lineWidth = Math.max(0.5, scale * 0.017 * size);
-          l.stroke();
-        }
+        const foot = this.camera.stand(x, y, DEPTH.marker + houseDepth(floor, floor), [0, 0, 0]);
+        const [, down] = seen([0, 0, floor]);
+        l.drawImage(picture.canvas, foot.x + picture.left, foot.y + down * foot.scale + picture.top, picture.width, picture.height);
       }
     });
+  }
+
+  /**
+   * A picture of the floating house, measured from the middle of its floor. It is painted once and used for every
+   * spot, as they all look alike: a settlement has too many faces to paint dozens of them for each step of the bob.
+   */
+  private house(): HousePicture | null {
+    const ratio = this.ctx.getTransform().a;
+    // Any place will do. The stereo shift of its own height differs between places by far less than a pixel.
+    const foot = this.camera.stand(0, 0, 0, [0, 0, 0]);
+    const key = `${this.ghostColor} ${foot.scale} ${ratio} ${HOVER.size}`;
+    if (this.housePicture?.key === key) return this.housePicture;
+    const size = HOVER.size * HOUSE;
+    const place = ([dx, dy, up]: Shape['points'][number]): Point => {
+      const [right, down] = seen([dx * size, dy * size, up * size]);
+      const at = this.camera.stand(0, 0, houseDepth(up * size, 0), [0, 0, 0]);
+      return { x: at.x - foot.x + right * foot.scale, y: down * foot.scale, scale: foot.scale };
+    };
+    const shapes = settlementShapes(this.ghostColor);
+    const points = shapes.flatMap((shape) => shape.points.map(place));
+    const xs = points.map((p) => p.x), ys = points.map((p) => p.y);
+    // A white line around the whole house, so that it stands out from the land behind it.
+    const outline = Math.max(1, foot.scale * size * 0.02);
+    const left = Math.min(...xs) - outline - 1, top = Math.min(...ys) - outline - 1;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.ceil((Math.max(...xs) + outline + 1 - left) * ratio);
+    canvas.height = Math.ceil((Math.max(...ys) + outline + 1 - top) * ratio);
+    if (!hasPixels(canvas)) return null;
+    const c = canvas.getContext('2d')!;
+    c.scale(ratio, ratio);
+    c.translate(-left, -top);
+    this.shapes(c, shapes.map(({ points }) => ({ points, stroke: '#fff' })), place, outline * 2);
+    this.shapes(c, shapes, place, 0.1);
+    return this.housePicture = { key, canvas, left, top, width: canvas.width / ratio, height: canvas.height / ratio };
   }
 
   /** Keep what floats moving, for as long as there is any to see. */
@@ -785,6 +814,8 @@ export class Renderer {
     this.disc(x, y, 0.1, this.ghostColor, 0, DEPTH.marker);
   }
 }
+
+interface HousePicture { key: string; canvas: HTMLCanvasElement; left: number; top: number; width: number; height: number }
 
 interface Road {
   id: number;

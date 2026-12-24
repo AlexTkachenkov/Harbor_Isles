@@ -21,7 +21,7 @@ Asked for on 2026-12-24: each of these gets a new model in the illustrated look.
 | Asset | What is in the game now |
 |---|---|
 | Roads | Two rows of flat 3D bricks: on the ground once built, floating while you choose one |
-| Floating houses (places for a new settlement) | A see-through 3D house that bobs over its shadow and a ring |
+| Floating houses (places for a new settlement) | The settlement that would be built, smaller, see-through and with a white outline, bobbing over its shadow and a ring. How far, how high and how fast is `HOVER` in `src/render/house.ts`; `travel` was halved to 0.027 on 2026-12-24 |
 | Dice (possible) | The plain dice of the page, not drawn on the board |
 
 ### Everything else
@@ -48,8 +48,11 @@ edge to 70° at the near edge, and far ones come out smaller, like the tiles. Th
 stereo. Build new models the same way: give their points as [x, y, height] in the world, and hide far faces using
 `camera.towards(x, y)`.
 
+What lies on the ground (piers, the shadow and ring under a hovering house) is painted before the land tiles, so that
+trees and mountains in front hide it.
+
 The exception is the floating houses that show where a settlement can go: they look the same everywhere. The settlement
-shown after the first click still does too, but should not: it is to follow its place on the board (`docs/KNOWN-BUGS.md`, 8).
+shown after the first click already stands as it will once built.
 
 ### Mockup viewing angle
 
@@ -61,7 +64,7 @@ This was picked for the harbor boats on 2026-12-23; use it for new mockups.
 | `const TILT` (how much the ground is foreshortened) | `0.72`, about 36° above the board | `0.5`, about 27° above the board |
 | `depth.perUnit` (how far things pop out in stereo) | `0.024` | `0.015` |
 
-The degrees are `atan(TILT)`. In the game, only the floating houses (and, until bug 8 is fixed, the chosen settlement) are drawn at the picked angle; what stands or floats on the
+The degrees are `atan(TILT)`. In the game, only the floating houses are drawn at the picked angle; what stands or floats on the
 board follows the game's camera (see "3D models and the board camera" above), which looks down from much higher,
 about 56° in the middle of the board.
 
@@ -138,6 +141,20 @@ same Settings screen, in the main menu and in the game's menu. Each choice is ke
 | Animations | On, Off (starts from the device's "reduce motion") |
 | Appearance | Auto (follows the device), Light, Dark: the page, its controls, the stereo ground and the board's sea |
 | Mouse pointer | Dot, Your mouse. On the stereo page the pointer is drawn once per eye: a white dot, or an arrow. On the regular page "Your mouse" is the normal cursor (the default) and "Dot" hides it and draws the dot. Each page keeps its own choice |
+
+## Zooming the board
+
+Both pages zoom the board up to eight times, the same way (`packages/web/src/zoom.ts`):
+
+| | |
+|---|---|
+| Zoom | The + and − buttons in the board's corner, the mouse wheel, a trackpad pinch, two fingers, or the + and − keys |
+| Move the zoomed board | Drag it, with the mouse or a finger |
+| Back to the whole board | The − button until it greys out, or the 0 key |
+
+A press that stays put still picks a spot. On the regular page every game opens with the whole board in view, and the
+browser's own zoom (Ctrl with + or −) keeps working. The stereo page remembers its zoom, and takes the browser's zoom
+keys and gestures for the board, because zooming the page would pull the two pictures apart.
 
 ## Stereogram edition
 

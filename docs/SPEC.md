@@ -33,6 +33,7 @@ Not in this version: expansions, accounts, public matchmaking, native apps.
 | Regular edition, at `/` | The board seen at a slight tilt, in a Simple or an Illustrated look |
 | Stereo edition, at `/stereo/` | The same game in side-by-side 3D |
 | Two phones as one 3D screen | Works, stereo edition: each phone shows one eye, linked by a QR code or a typed code |
+| Zooming the board | Both editions, up to eight times: buttons, wheel, two fingers or keys, and dragging to move around |
 | Settings | Graphics, animations, appearance and mouse pointer, kept on each device |
 
 The AI plays all of its own turn, trades with the bank, and accepts or declines offers. It does not make offers or
@@ -182,3 +183,4 @@ machine stays supported; README, "Host it", has the steps and the limits.
 | 24 Dec 2026 | The raider is the hooded thief with a lantern |
 | 24 Dec 2026 | The specification and the rules are kept as text files in this repository |
 | 24 Dec 2026 | The regular and the stereo edition share one saved game, and there is never a second one |
+| 24 Dec 2026 | The regular edition zooms like the stereo one |

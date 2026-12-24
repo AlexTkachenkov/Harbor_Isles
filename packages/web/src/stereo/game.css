@@ -57,7 +57,7 @@
 #game.stereo #actions button.dressed:focus-visible { outline: 2px solid var(--accent); }
 #game.stereo .face { position: absolute; max-width: none; pointer-events: none; }
 #game.stereo .stereo-bar { row-gap: 4px; }
-/* Zoom: the buttons sit in the board's corner. A pinch is for the board, not the page. */
+/* Zoom: the buttons in the board's corner are sized from the copy. A pinch is for the board, not the page. */
 #game.stereo { touch-action: pan-x pan-y; }
-#game.stereo .zoom { position: absolute; right: .4em; bottom: .3em; z-index: 2; display: flex; flex-direction: column-reverse; gap: .3em; transform: translateX(calc(10px * var(--way) * var(--k))); }
-#game.stereo .zoom button { width: 2.1em; min-height: 2.1em; padding: 0; font-size: 1.15em; line-height: 1; }
+#game.stereo .zoom { right: .4em; bottom: .3em; z-index: 2; gap: .3em; transform: translateX(calc(10px * var(--way) * var(--k))); }
+#game.stereo .zoom button { width: 2.1em; min-height: 2.1em; padding: 0; font-size: 1.15em; }
