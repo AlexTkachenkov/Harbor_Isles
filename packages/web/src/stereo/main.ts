@@ -6,6 +6,8 @@
  */
 import { copyText } from '../clipboard.ts';
 import type { OnlineBackend, OnlineRoom, RoomEvents } from '../online/backend.ts';
+import { readSaved } from '../online/move.ts';
+import { createMover } from '../online/mover.ts';
 import { serverBackend } from '../online/server.ts';
 import { LocalSession } from '../session/local.ts';
 import { serverAvailable } from '../session/remote.ts';
@@ -55,7 +57,7 @@ function play(session: LocalSession) {
   $('log').innerHTML = '';
   setFirstColor(session.color);
   duo.watch(session);
-  ui = new GameUI(session, duo.tee(theBoard()), session.hide, 'local', { menu, leave: menu });
+  ui = new GameUI(session, duo.tee(theBoard()), session.hide, 'local', { menu, leave: menu, move: mover });
   session.wake();
   duo.changed();
 }
@@ -87,8 +89,24 @@ function playOnline(session: Session) {
   setSeatColors(session.colors);
   const role = session.seat() === 0 ? 'host' : 'guest';
   // An online game keeps running behind the main menu, so "Main menu" pauses it instead of leaving.
-  ui = new GameUI(session, duo.tee(theBoard()), false, role, { menu: pause, leave: menu });
+  ui = new GameUI(session, duo.tee(theBoard()), false, role, { menu: pause, leave: menu, move: mover });
 }
+
+/** The other device opens the regular page, which also suits one phone. */
+const mover = createMover({
+  backend: () => backend,
+  what() {
+    const saved = local && saves.latest();
+    return saved ? { saved: JSON.stringify(saved) } : room && { room };
+  },
+  link: (code) => `${location.origin}${location.pathname.replace(/stereo\/(index\.html)?$/, '')}#${code}`,
+  errorText,
+  refresh: () => ui?.refresh(),
+  done(moved) {
+    if ('saved' in moved) saves.drop();
+    menu(t('move.done'));
+  },
+});
 
 /** The main menu over a running online game: nothing is left or lost until "Leave game". */
 function pause() {
@@ -132,6 +150,12 @@ const stereoMenu = createMenu($('menu'), choices, {
   async enter(nickname, code) {
     if (!backend) return t('error.offline');
     try {
+      if (code && await backend.move?.waits(code)) {
+        const moved = await backend.move.take(code, roomEvents);
+        if ('saved' in moved) play(new LocalSession(readSaved(moved.saved)!, saves.open()));
+        else room = moved.room;
+        return null;
+      }
       const entered = await (code ? backend.join(code, nickname, roomEvents) : backend.create(nickname, roomEvents));
       room?.leave();
       room = entered;
@@ -161,6 +185,7 @@ const stereoMenu = createMenu($('menu'), choices, {
 /** `note` says why the menu came up by itself. */
 function menu(note = '') {
   ui = null;
+  mover.close();
   local?.stop();
   local = null;
   saves.release();

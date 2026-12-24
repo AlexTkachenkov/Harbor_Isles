@@ -9,8 +9,6 @@ remodel is in the main `README.md`, "Models to revise".
 **Lobby and devices**
 
 - A button in the stereo version that switches to the regular display, and keeps the game going.
-- Move to another device in the middle of a game, for example from the computer to the phone. To think about: online, the
-  host's browser is the referee, so moving the host is harder than moving a guest.
 
 **Trading**
 

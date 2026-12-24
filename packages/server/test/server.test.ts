@@ -131,3 +131,28 @@ test('name and colour can change until the game starts', () => {
   assert.throws(() => rooms.profile(code, ben.token, 'Bo', 2), /alreadyStarted/);
   assert.deepEqual(rooms.snapshot(code, ben.token).colors, [1, 3]);
 });
+
+test('a seat moves to another device: once, and the old device is out', () => {
+  const rooms = new Rooms();
+  const ann = rooms.create('Ann');
+  const ben = rooms.join(ann.code, 'Ben');
+  assert.throws(() => rooms.offerSeat(ann.code, ben.token), /moveFailed/, 'only a running game moves');
+  rooms.start(ann.code, ann.token);
+  let closed = 0;
+  rooms.watch(ann.code, ben.token, () => {}, () => closed++);
+  const first = rooms.offerSeat(ann.code, ben.token).key;
+  const { key } = rooms.offerSeat(ann.code, ben.token);
+  assert.equal(rooms.seatWaits(first), false, 'a new code ends the earlier one');
+  assert.equal(rooms.seatWaits(key.toLowerCase()), true);
+  assert.throws(() => rooms.offerSeat(ann.code, 'wrong'), /notSeated/);
+
+  const phone = rooms.takeSeat(key.toLowerCase());
+  assert.equal(closed, 1);
+  assert.equal(rooms.snapshot(phone.code, phone.token).seat, 1);
+  assert.throws(() => rooms.snapshot(ann.code, ben.token), /notSeated/);
+  assert.throws(() => rooms.takeSeat(key), /noRoom/);
+
+  const kept = rooms.offerSeat(ann.code, ann.token).key;
+  rooms.keepSeat(ann.code, ann.token);
+  assert.throws(() => rooms.takeSeat(kept), /noRoom/);
+});

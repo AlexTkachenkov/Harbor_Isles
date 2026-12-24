@@ -610,4 +610,4 @@ async function take(rawCode: string, events: RoomEvents): Promise<Moving> {
   return { room: entered };
 }
 
-export const backend: OnlineBackend = { create, join, resume, move: { offer, waits, take } };
+export const backend: OnlineBackend = { create, join, resume, move: { saves: true, offer, waits, take } };
