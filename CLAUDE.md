@@ -47,7 +47,7 @@ In `packages/web/src`:
 - World units: a tile's side is 1, x right, y towards the viewer, height up. `camera.ts` turns that into pixels, and in
   stereo shifts things sideways per eye. Everything on the board goes through it, so angle and size follow from the place.
   Only what hovers while choosing a spot (`house.ts`) looks the same everywhere.
-- `renderer.ts` paints in this order: sea and beach, tiles, land, highlights, piers, number tokens, built roads, raider; that
+- `renderer.ts` paints in this order: sea and beach, tiles, piers and the shadows of hovering houses, land, highlights, number tokens, built roads, raider; that
   picture is kept, and over it, about 30 times a second: windmill sails, boats, floating roads, buildings, spots to choose.
 - **Land tiles** (`render/tiles/`): one file per terrain (`forest`, `pasture`, `field`, `claypit`, `mountain`, `wasteland`),
   each returning a model of lit faces built with `scene.ts`. `flowers.ts` and `props.ts` are shared pieces. Models are in the
