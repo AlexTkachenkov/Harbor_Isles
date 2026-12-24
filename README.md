@@ -22,7 +22,7 @@ Asked for on 2026-12-24: each of these gets a new model in the illustrated look.
 |---|---|
 | Docks (the piers to the ships) | Plain brown lines from the coast to the boat |
 | Roads | Two rows of flat 3D bricks: on the ground once built, floating while you choose one |
-| Floating houses (places for a new settlement) | A see-through 3D house that bobs over its shadow and a ring |
+| Floating houses (places for a new settlement) | The settlement that would be built, smaller, see-through and with a white outline, bobbing over its shadow and a ring |
 | Dice (possible) | The plain dice of the page, not drawn on the board |
 
 ### Everything else
@@ -49,7 +49,7 @@ stereo. Build new models the same way: give their points as [x, y, height] in th
 `camera.towards(x, y)`.
 
 The exception is the floating houses that show where a settlement can go: they look the same everywhere. The settlement
-shown after the first click still does too, but should not: it is to follow its place on the board (`docs/KNOWN-BUGS.md`, 8).
+shown after the first click already stands as it will once built.
 
 ### Mockup viewing angle
 
@@ -61,7 +61,7 @@ This was picked for the harbor boats on 2026-12-23; use it for new mockups.
 | `const TILT` (how much the ground is foreshortened) | `0.72`, about 36° above the board | `0.5`, about 27° above the board |
 | `depth.perUnit` (how far things pop out in stereo) | `0.024` | `0.015` |
 
-The degrees are `atan(TILT)`. In the game, only the floating houses (and, until bug 8 is fixed, the chosen settlement) are drawn at the picked angle; what stands or floats on the
+The degrees are `atan(TILT)`. In the game, only the floating houses are drawn at the picked angle; what stands or floats on the
 board follows the game's camera (see "3D models and the board camera" above), which looks down from much higher,
 about 56° in the middle of the board.
 
