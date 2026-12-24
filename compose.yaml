@@ -3,7 +3,8 @@ services:
     build: .
     restart: unless-stopped
     # environment:
-    #   TRUST_PROXY: "1"   # only when a reverse proxy (Caddy...) is the sole way in
+    #   TRUST_PROXY: "1"   # set it behind a reverse proxy (Caddy...), and only when that is the sole way in:
+    #                      # then also limit "ports" below to "127.0.0.1:8787:8787" (see README, "Host it")
     ports:
       - "8787:8787"
     volumes:

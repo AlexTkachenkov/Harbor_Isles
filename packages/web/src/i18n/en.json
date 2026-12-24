@@ -112,6 +112,7 @@
   "error.alreadySeated": "This tab is already in that game",
   "error.tooManyGames": "You already have too many games open",
   "error.serverFull": "The server is full, try later",
+  "error.tooManyRequests": "Too many tries, wait a moment",
   "error.offline": "Can't reach the server",
   "prompt.pick": "Pick a highlighted spot",
   "prompt.confirm": "Tap again to confirm",

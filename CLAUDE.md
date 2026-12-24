@@ -22,7 +22,7 @@ Code depends only downwards: web and server and ai use engine; engine uses nothi
 |---|---|
 | `packages/engine` | The rules, pure and deterministic. `apply(state, action)` is the only way a game changes; it returns a new state and events, or an error. `legalActions`, `viewFor` (hides other hands, deck and seed) and `eventsFor`. Numbers and costs are data in `data.ts` |
 | `packages/ai` | Bots. They get `viewFor` output only. All three difficulties currently use the same `simpleBot`; new ones plug into `BOTS` |
-| `packages/server` | Self-hosted referee: `http.ts` (page, JSON API, server-sent events), `rooms.ts` (rooms, seats, saving) |
+| `packages/server` | Self-hosted referee: `http.ts` (page, JSON API, server-sent events), `limiter.ts` (requests per visitor; `TRUST_PROXY` decides who a visitor is, see README, "Host it"), `rooms.ts` (rooms, seats, saving) |
 | `packages/web/src` | The game in the browser, below |
 
 In `packages/web/src`:
@@ -82,5 +82,4 @@ Next: new models for the docks, roads, number tokens, floating houses, raider an
 "Models to revise", is the list to keep up to date. Visual bugs are in `docs/KNOWN-BUGS.md`: check it before
 changing a model, and take a bug off it in the commit that fixes it.
 
-Known gaps: some server work (`TRUST_PROXY` and related) is not released yet, see README, "Host it";
-a Firebase host could look at other hands; only English texts; no expansions (`docs/RULES.md`, "Not yet covered").
+Known gaps: a Firebase host could look at other hands; only English texts; no expansions (`docs/RULES.md`, "Not yet covered").
