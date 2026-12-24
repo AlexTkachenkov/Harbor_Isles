@@ -29,7 +29,7 @@ Asked for on 2026-12-24: each of these gets a new model in the illustrated look.
 | Asset | Where it stands |
 |---|---|
 | Number tokens | A flat chit of light wood with a rounded edge, its number and pips on top (`coin.ts`, B3 in `docs/drafts/number-coins/`) |
-| Land tiles, with their trees, mountains and sheep | All six are in: woodland, grassland, wheat (with a turning windmill), clay, mountain and desert, each with room for its number |
+| Land tiles, with their trees, mountains and sheep | All six are in: woodland, grassland, wheat (with a turning windmill), clay, mountain and desert (temple ruins); each has room for its number, except the desert, which has none |
 | Settlements | In: a house with a wing, angled and sized by where it stands |
 | Harbor boats | In, angled and sized by where they float, each with its rate on the water beside it |
 | Piers | In: two narrow oak piers for each boat, one from each corner, as long as it takes to reach the hull. The boat's waves pass under them |
