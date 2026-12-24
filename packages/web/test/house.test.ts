@@ -4,7 +4,7 @@ import { Camera } from '../src/render/camera.ts';
 import { HOVER, houseDepth, lift, seen, tint } from '../src/render/house.ts';
 
 test('the floating house bobs a little', () => {
-  for (const time of [0, 500, 1000, 1500]) assert.ok(lift(time) >= 0.123 - 1e-9 && lift(time) <= 0.277 + 1e-9);
+  for (const time of [0, 500, 1000, 1500]) assert.ok(Math.abs(lift(time) - HOVER.height) <= 0.03);
   assert.ok(Math.abs(lift(0) - lift(1000 / HOVER.speed)) < 1e-9);
 });
 

@@ -5,5 +5,4 @@ reading the code and is a starting point, not a confirmed cause. File names are 
 
 ## Reported by the owner (2026-12-24)
 
-2. **Hovering houses bob too far up and down.**
-   Where to look: `travel` (and `height`) in `HOVER`, `house.ts`.
+None known. The next one gets number 10.
