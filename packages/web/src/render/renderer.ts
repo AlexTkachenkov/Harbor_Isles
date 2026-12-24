@@ -3,7 +3,7 @@ import { PLAYER_COLORS, RESOURCE_COLORS, TERRAIN_COLORS } from '../theme.ts';
 import { getSprite, shade, type SpriteName } from './art.ts';
 import { FOAM, boatShadow, boatShapes, type Shape } from './boat.ts';
 import { Camera, EYE, type Point } from './camera.ts';
-import { COIN, COIN_TOP } from './coin.ts';
+import { COIN, COIN_TOP, coinDepth } from './coin.ts';
 import { HOVER, houseDepth, lift, seen, tint } from './house.ts';
 import { hasPixels } from './canvas-size.ts';
 import { Land } from './land.ts';
@@ -237,8 +237,8 @@ export class Renderer {
     const c = this.ctx;
     // The ground under it can be higher than the tile's edge.
     const { height, out } = this.land.rest(h);
-    /* In stereo its foot lies with the tile and its top stands out as far as a token does. */
-    const depth = (up: number) => DEPTH.tile + out + (DEPTH.token - DEPTH.tile) * (up / COIN_TOP);
+    // In stereo its foot lies on the ground, and its top stands out no more than its own small height.
+    const depth = (up: number) => DEPTH.tile + out + coinDepth(up);
     this.disc(h.x + 0.05, h.y + 0.06, 0.32, 'rgba(0,0,0,.3)', height, depth(0));
     for (const { radius, height: up, fill, edge } of COIN) {
       this.path(circle(h.x, h.y, radius), height + up, depth(up));
