@@ -131,3 +131,24 @@ test('name and colour can change until the game starts', () => {
   assert.throws(() => rooms.profile(code, ben.token, 'Bo', 2), /alreadyStarted/);
   assert.deepEqual(rooms.snapshot(code, ben.token).colors, [1, 3]);
 });
+
+test('messages reach everyone, a whisper only its reader, and nobody else hears that there was one', () => {
+  const rooms = new Rooms();
+  const { code, token: ann } = rooms.create('Ann');
+  const ben = rooms.join(code, 'Ben').token, cal = rooms.join(code, 'Cal').token;
+  assert.throws(() => rooms.chat(code, ann, 'too early', null), /badRequest/);
+  rooms.start(code, ann);
+  const heard: Snapshot[][] = [ann, ben, cal].map((token) => {
+    const list: Snapshot[] = [];
+    rooms.watch(code, token, (s) => list.push(s));
+    list.length = 0;
+    return list;
+  });
+  assert.equal(rooms.chat(code, ann, 'hello', null), null);
+  assert.equal(rooms.chat(code, ben, 'psst', 2), null);
+  assert.deepEqual(heard.map((list) => list.length), [1, 2, 2]);
+  const texts = (token: string) => rooms.snapshot(code, token).chat.map((m) => m.text);
+  assert.deepEqual([ann, ben, cal].map(texts), [['hello'], ['hello', 'psst'], ['hello', 'psst']]);
+  assert.equal(rooms.chat(code, ann, ' ', null), 'emptyMessage');
+  assert.throws(() => rooms.chat(code, 'nobody', 'x', null), /notSeated/);
+});
