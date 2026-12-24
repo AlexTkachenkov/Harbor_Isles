@@ -40,7 +40,8 @@ The AI plays all of its own turn, trades with the bank, and accepts or declines 
 counteroffers.
 
 A game on one device is saved in that browser and can be resumed. The regular and the stereo edition share this one
-saved game, so it can be resumed on either. Only one tab plays it at a time. It does not move to another browser or device.
+saved game, so it can be resumed on either. "Regular view" in the stereo edition switches to the regular one and goes on with
+the game on screen, also online. Only one tab plays it at a time. It does not move to another browser or device.
 
 ## 3. Layers
 

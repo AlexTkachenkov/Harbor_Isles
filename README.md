@@ -163,7 +163,9 @@ keys and gestures for the board, because zooming the page would pull the two pic
 in side-by-side 3D: look through the screen until the two dots become three. It shares the saved game with the
 regular page (see below). Online play is on the main screen, above the local setup: a nickname and a code box, with
 "Create new online game" (empty code) or "Join game". The lobby, the game and the menu over a running game
-are drawn in both eyes. `/stereo/?join=CODE` fills in the code box. It uses the same rooms as the regular
+are drawn in both eyes. `/stereo/?join=CODE` fills in the code box.
+"Regular view", under the menu and under the game, switches to the regular page and goes on with the same game, on this
+device or online (`packages/web/src/switch.ts`). It is hidden while two phones are linked. It uses the same rooms as the regular
 page, so players on either page can share a game. Online play there needs Firebase (see below): the self-hosted
 server serves only the regular page.
 

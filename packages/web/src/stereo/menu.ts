@@ -61,6 +61,7 @@ export function createMenu(root: HTMLElement, choices: Choices, actions: MenuAct
       <button id="smaller">− ${t('stereo.smaller')}</button>
       <button id="bigger">+ ${t('stereo.bigger')}</button>
       <button id="cross" aria-pressed="false">${t('stereo.cross')}</button>
+      <button data-regular>${t('stereo.regular')}</button>
     </div>`;
   const view = root.querySelector<HTMLElement>('.stereo-view')!;
   const eyes = [...root.querySelectorAll<HTMLElement>('.eye')];

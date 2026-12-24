@@ -12,6 +12,7 @@ import { COLOR_CHOICES, setFirstColor, setSeatColors } from './theme.ts';
 import { patch } from './patch.ts';
 import { pageSaves } from './session/saves.ts';
 import type { Session } from './session/session.ts';
+import { broughtGame } from './switch.ts';
 import { GameUI } from './ui.ts';
 import { appearance, setAppearance, type Appearance } from './appearance.ts';
 import { cursor, setCursor, startCursor } from './cursor.ts';
@@ -361,7 +362,11 @@ window.addEventListener('hashchange', () => { if (!ui && !onlineRoom) menu(); })
 function start(data: unknown) {
   const kept = data as Saved | null | undefined;
   if (kept?.state) play(new LocalSession(kept, saves.open()));
-  else menu();
+  else {
+    menu();
+    // Coming from the stereo page in the middle of a game.
+    if (broughtGame()) pressMenu('resume');
+  }
   void findBackend().then(async (backend) => {
     online = backend;
     if (!backend) return;
