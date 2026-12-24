@@ -1,4 +1,7 @@
-import { test } from 'node:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import { makeServer, visitorOf } from '../src/http.ts';
@@ -51,16 +54,133 @@ test('a game over HTTP: join by code, private hands, turns enforced', async () =
   }
 });
 
-test('one visitor keeps at most five games', () => {
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+/** Moves the clock without running timers, so only the code under test clears rooms. */
+const clock = (t: TestContext) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  return (ms: number) => t.mock.timers.setTime(Date.now() + ms);
+};
+const exists = (rooms: Rooms, r: { code: string; token: string }) => {
+  try { rooms.snapshot(r.code, r.token); return true; } catch { return false; }
+};
+/** A started game. In play: the first pieces are placed. Finished: someone has won. */
+const started = (rooms: Rooms, visitor: string, stage: 'setup' | 'play' | 'finished' = 'play') => {
+  const host = rooms.create('Ann', visitor);
+  rooms.join(host.code, 'Ben');
+  rooms.start(host.code, host.token);
+  const { state } = (rooms as any).rooms.get(host.code);
+  if (stage !== 'setup') state.turn.phase = 'main';
+  if (stage === 'finished') state.winner = 0;
+  return host;
+};
+
+test('a started game nobody is connected to survives its visitor creating more', (t) => {
+  const wait = clock(t);
   const rooms = new Rooms();
-  const made = Array.from({ length: 5 }, () => rooms.create('Ann', '203.0.113.7'));
-  const stop = made.slice(1).map((r) => rooms.watch(r.code, r.token, () => {}));
-  const sixth = rooms.create('Ann', '203.0.113.7'); // replaces the one nobody is connected to
-  assert.throws(() => rooms.snapshot(made[0]!.code, made[0]!.token), /noRoom/);
-  stop.push(rooms.watch(sixth.code, sixth.token, () => {}));
-  assert.throws(() => rooms.create('Ann', '203.0.113.7'), /tooManyGames/);
-  rooms.create('Ben', '203.0.113.8');
-  stop.forEach((s) => s());
+  const games = [started(rooms, 'a'), started(rooms, 'a', 'setup')];
+  wait(30 * MINUTE);
+  const lobbies = Array.from({ length: 3 }, () => rooms.create('Ann', 'a'));
+  for (let i = 0; i < 5; i++) {
+    wait(6 * MINUTE);
+    lobbies.push(rooms.create('Ann', 'a')); // each replaces the oldest lobby
+    assert.deepEqual(lobbies.map((l) => exists(rooms, l)), lobbies.map((_, n) => n >= lobbies.length - 3));
+    if (i < 4) assert.ok(games.every((g) => exists(rooms, g)));
+  }
+  assert.ok(exists(rooms, games[0]!));
+});
+
+test('one visitor keeps at most five games: started ones are never replaced', (t) => {
+  const wait = clock(t);
+  const rooms = new Rooms();
+  const games = Array.from({ length: 5 }, () => started(rooms, 'a'));
+  wait(23 * HOUR);
+  assert.throws(() => rooms.create('Ann', 'a'), /tooManyGames/);
+  assert.ok(games.every((g) => exists(rooms, g)));
+  rooms.create('Ben', 'b'); // others are not affected
+  wait(HOUR + 1);
+  rooms.create('Ann', 'a'); // idle for a day: gone
+  assert.ok(!games.some((g) => exists(rooms, g)));
+});
+
+test('a lobby makes way only after everyone has been away for a while', (t) => {
+  const wait = clock(t);
+  const rooms = new Rooms();
+  const lobbies = Array.from({ length: 5 }, () => rooms.create('Ann', 'a'));
+  const stops = lobbies.map((l) => rooms.watch(l.code, l.token, () => {}));
+  wait(3 * HOUR);
+  assert.throws(() => rooms.create('Ann', 'a'), /tooManyGames/);
+  stops[2]!(); // the screen locks: neither replaced nor expired yet, however old the lobby is
+  assert.throws(() => rooms.create('Ann', 'a'), /tooManyGames/);
+  assert.ok(exists(rooms, lobbies[2]!));
+  wait(6 * MINUTE);
+  rooms.create('Ann', 'a');
+  assert.deepEqual(lobbies.map((l) => exists(rooms, l)), [true, true, false, true, true]);
+});
+
+test('finished games make way before lobbies', (t) => {
+  const wait = clock(t);
+  const rooms = new Rooms();
+  const lobby = rooms.create('Ann', 'a');
+  wait(MINUTE);
+  const done = started(rooms, 'a', 'finished');
+  for (let i = 0; i < 3; i++) started(rooms, 'a');
+  wait(6 * MINUTE);
+  rooms.create('Ann', 'a');
+  assert.ok(exists(rooms, lobby));
+  assert.ok(!exists(rooms, done));
+});
+
+test('a full server gives up idle lobbies, never games being played', (t) => {
+  const wait = clock(t);
+  const rooms = new Rooms();
+  const games = Array.from({ length: 199 }, (_, i) => started(rooms, `v${i}`));
+  const lobby = rooms.create('Ann', 'x');
+  assert.throws(() => rooms.create('Cal', 'y'), /serverFull/);
+  wait(6 * MINUTE);
+  const last = rooms.create('Cal', 'y');
+  assert.ok(!exists(rooms, lobby));
+  rooms.join(last.code, 'Dan');
+  rooms.start(last.code, last.token);
+  wait(30 * MINUTE);
+  assert.throws(() => rooms.create('Eve', 'z'), /serverFull/);
+  assert.ok([...games, last].every((g) => exists(rooms, g)));
+});
+
+test('idle rooms are cleared every hour without anyone creating a game', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: Date.now() });
+  const rooms = new Rooms();
+  const lobby = rooms.create('Ann', 'a');
+  const setup = started(rooms, 'a', 'setup');
+  const watched = rooms.create('Ann', 'a');
+  rooms.watch(watched.code, watched.token, () => {});
+  const game = started(rooms, 'a');
+  const hours = (n: number) => { for (let i = 0; i < n; i++) t.mock.timers.tick(HOUR); };
+  hours(2);
+  assert.deepEqual([lobby, setup, watched, game].map((r) => exists(rooms, r)), [false, false, true, true]);
+  hours(23);
+  assert.deepEqual([watched, game].map((r) => exists(rooms, r)), [true, false]);
+});
+
+test('after a restart players get time to reconnect', (t) => {
+  const wait = clock(t);
+  const dir = mkdtempSync(join(tmpdir(), 'harbor-isles-'));
+  try {
+    const file = join(dir, 'rooms.json');
+    const before = new Rooms(file);
+    const lobby = before.create('Ann', 'a');
+    const game = started(before, 'a');
+    before.create('Ann', 'b'); // saves the game as it is now
+    wait(48 * HOUR);
+    const after = new Rooms(file);
+    after.create('Cal', 'c');
+    assert.ok(exists(after, lobby) && exists(after, game));
+    wait(2 * HOUR);
+    after.create('Cal', 'c');
+    assert.ok(!exists(after, lobby) && exists(after, game));
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
 });
 
 test('the forwarded address counts only when it comes from a proxy', () => {
