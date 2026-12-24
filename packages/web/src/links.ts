@@ -3,8 +3,8 @@
  *   #CODE          join the online game with this code, in whichever display this device uses
  *   #phone-CODE    be the second phone of a stereo pair (stereo/duo.ts)
  *   ?view=stereo   use the stereo display from now on
- * The stereo page had an address of its own, /stereo/, until 25 December 2026. stereo/moved.html, built from
- * `movedTo`, sends old links and bookmarks on.
+ * The stereo page had an address of its own, /stereo/, until 25 December 2026. What is there now (build.mjs)
+ * uses `movedTo` to send old links and bookmarks on.
  */
 export interface Asked { join: string; phone: string; stereo: boolean }
 

@@ -316,7 +316,7 @@ const asked = readAddress(location.href);
 if (asked.stereo) setDisplay('stereo');
 // Being one of two linked phones needs stereo, whatever this phone usually shows.
 if (asked.phone || linkedPhones()) showDisplay('stereo');
-if (!asked.join) forgetAddress();
+if (asked.stereo || asked.phone) forgetAddress();
 choices.code = asked.join;
 
 // A link pasted into an open tab only changes the address.

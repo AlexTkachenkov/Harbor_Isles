@@ -28,20 +28,19 @@ Not in this version: expansions, accounts, public matchmaking, native apps.
 | Base game rules | Complete, with tests. Expansions are not started |
 | Pass-and-play on one device | Works. Hands can be hidden while the device is passed on |
 | Solo against AI | Works, with 1 to 3 AI opponents. Easy, Medium and Hard can be picked, but all three play the same for now |
-| Online through Firebase | Works on GitHub Pages, on both editions |
-| Online through a self-hosted server | Works, regular edition only |
-| Regular edition, at `/` | The board seen at a slight tilt, in a Simple or an Illustrated look |
-| Stereo edition, at `/stereo/` | The same game in side-by-side 3D |
-| Two phones as one 3D screen | Works, stereo edition: each phone shows one eye, linked by a QR code or a typed code |
-| Zooming the board | Both editions, up to eight times: buttons, wheel, two fingers or keys, and dragging to move around |
-| Settings | Graphics, animations, appearance and mouse pointer, kept on each device |
+| Online through Firebase | Works on GitHub Pages, in both displays |
+| Online through a self-hosted server | Works, in both displays. Linking two phones needs GitHub Pages |
+| Regular display | The board seen at a slight tilt, in a Simple or an Illustrated look |
+| Stereo display | The same game on the same page in side-by-side 3D. Settings switch between the two at any time, also in the middle of a game |
+| Two phones as one 3D screen | Works, stereo display: each phone shows one eye, linked by a QR code or a typed code |
+| Zooming the board | Both displays, up to eight times: buttons, wheel, two fingers or keys, and dragging to move around |
+| Settings | Display, graphics, animations, appearance and mouse pointer, kept on each device |
 
 The AI plays all of its own turn, trades with the bank, and accepts or declines offers. It does not make offers or
 counteroffers.
 
-A game on one device is saved in that browser and can be resumed. The regular and the stereo edition share this one
-saved game, so it can be resumed on either. "Regular view" in the stereo edition switches to the regular one and goes on with
-the game on screen, also online. Only one tab plays it at a time. It does not move to another browser or device.
+A game on one device is saved in that browser and can be resumed. Changing the display goes
+on with the game on screen, or the online seat, just as it was. Only one tab plays it at a time. It does not move to another browser or device.
 
 ## 3. Layers
 
@@ -190,3 +189,4 @@ machine stays supported; README, "Host it", has the steps and the limits.
 | 24 Dec 2026 | The specification and the rules are kept as text files in this repository |
 | 24 Dec 2026 | The regular and the stereo edition share one saved game, and there is never a second one |
 | 24 Dec 2026 | The regular edition zooms like the stereo one |
+| 24 Dec 2026 | The regular and the stereo page become one page, with the display as a setting |
