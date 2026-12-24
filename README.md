@@ -120,8 +120,19 @@ A seat's token travels in a request header, never in the address, so it stays ou
 
 The `TRUST_PROXY` setting mentioned in `compose.yaml` belongs to server work that is not released yet; it has no effect for now.
 
-One visitor (by network address) can keep 5 games at most; a sixth replaces their oldest unused one, or is
-refused if all are in use. A lobby nobody starts is dropped after an hour. The game has no password.
+One visitor can keep 5 games at most, and the server 200. Visitors are told apart by network address, so everyone in
+one home or school counts as one. The game has no password. When games are cleared (limits at the top of
+`packages/server/src/rooms.ts`; "idle" means nobody is connected and nothing changes):
+
+| Game | Makes way for a new one at a limit | Dropped when idle for |
+|---|---|---|
+| Lobby, not started | After 5 idle minutes | 1 hour |
+| Started, first pieces not all placed | Never | 1 hour |
+| Being played | Never | 24 hours |
+| Finished | After 5 idle minutes, before any lobby | 24 hours |
+
+If nothing can make way, the new game is refused. Clearing runs every hour and whenever someone creates a game. A
+restart starts the idle time again, so players can reconnect.
 
 Without Docker: `npm ci && npm run build && npm start`.
 

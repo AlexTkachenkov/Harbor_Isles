@@ -8,6 +8,7 @@ import { dirname } from 'node:path';
 import { apply, createGame, eventsFor, viewFor, type Action, type GameEvent, type GameState, type RngState } from '../../engine/src/index.ts';
 
 interface Member { name: string; token: string }
+/** touched: the last change, or the last time a connected player dropped off. */
 export interface Room { code: string; members: Member[]; state: GameState | null; touched: number; owner: string }
 /** What one seat is sent. */
 export interface Snapshot { code: string; seat: number; names: string[]; view: GameState | null; events: GameEvent[] }
@@ -15,9 +16,13 @@ export interface Snapshot { code: string; seat: number; names: string[]; view: G
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const MAX_ROOMS = 200;
 const MAX_PER_VISITOR = 5;
+/** Idle means nobody is connected and nothing changes. A game this idle is dropped. */
 const IDLE_LIMIT = 24 * 60 * 60 * 1000;
-/** A lobby nobody started is dropped much sooner. */
+/** A lobby nobody started, or a game still placing its first pieces, is dropped much sooner. */
 const LOBBY_LIMIT = 60 * 60 * 1000;
+/** Lobbies and finished games make way for a new game only when idle this long: a phone drops off whenever its screen locks. */
+const AWAY_LIMIT = 5 * 60 * 1000;
+const SWEEP_EVERY = 60 * 60 * 1000;
 /** Live update streams one seat may hold open, for a few tabs and reconnects. */
 const MAX_STREAMS_PER_SEAT = 3;
 
@@ -30,10 +35,15 @@ export class Rooms {
   private rooms = new Map<string, Room>();
   private listeners = new Map<string, Set<{ seat: number; send: (s: Snapshot) => void; close: () => void }>>();
   private file: string | null;
+  private startedAt = Date.now();
 
   /** file: where rooms are kept across restarts, or null to keep them in memory only. */
   constructor(file: string | null = null) {
     this.file = file;
+    setInterval(() => {
+      // A full disk must not take the server down from a timer.
+      try { this.expire(); } catch (e) { console.error(e); }
+    }, SWEEP_EVERY).unref();
     if (!file) return;
     try {
       for (const room of JSON.parse(readFileSync(file, 'utf8')) as Room[]) this.rooms.set(room.code, room);
@@ -67,21 +77,37 @@ export class Rooms {
 
   private watched(code: string) { return (this.listeners.get(code)?.size ?? 0) > 0; }
 
+  /** How long nobody has been connected and nothing has changed. Time the server was down does not count. */
+  private idle(room: Room) {
+    return this.watched(room.code) ? 0 : Date.now() - Math.max(room.touched, this.startedAt);
+  }
+
+  private drop(room: Room) {
+    this.rooms.delete(room.code);
+    this.listeners.delete(room.code);
+  }
+
+  /** Drops everything idle for too long. Runs every hour and before each new game. */
   private expire() {
-    for (const [code, room] of this.rooms)
-      if (!this.watched(code) && Date.now() - room.touched > (room.state ? IDLE_LIMIT : LOBBY_LIMIT)) this.rooms.delete(code);
+    const old = [...this.rooms.values()].filter((r) => {
+      const begun = r.state && !r.state.turn.phase.startsWith('setup');
+      return this.idle(r) > (begun ? IDLE_LIMIT : LOBBY_LIMIT);
+    });
+    if (!old.length) return;
+    old.forEach((r) => this.drop(r));
+    this.persist();
   }
 
   /**
-   * One visitor may keep only a few games. At the limit their oldest game that nobody is
-   * connected to makes way; if all are in use, the new one is refused.
+   * Drops one of these rooms to make way for a new game: a finished one, else a lobby, longest
+   * idle first. A game being played never makes way, connected or not. False if none can go.
    */
-  private makeSpaceFor(owner: string) {
-    const own = [...this.rooms.values()].filter((r) => r.owner === owner);
-    if (own.length < MAX_PER_VISITOR) return;
-    const unused = own.filter((r) => !this.watched(r.code)).sort((a, b) => a.touched - b.touched)[0];
-    if (!unused) throw new RoomError('tooManyGames');
-    this.rooms.delete(unused.code);
+  private makeWay(among: Room[]): boolean {
+    const spare = among
+      .filter((r) => (!r.state || r.state.winner !== null) && this.idle(r) > AWAY_LIMIT)
+      .sort((a, b) => Number(!a.state) - Number(!b.state) || this.idle(b) - this.idle(a))[0];
+    if (spare) this.drop(spare);
+    return !!spare;
   }
 
   /** visitor: whatever identifies the person asking, normally their network address. */
@@ -89,8 +115,9 @@ export class Rooms {
     this.expire();
     const host = this.member(name);
     const owner = createHash('sha256').update(visitor).digest('hex').slice(0, 16);
-    this.makeSpaceFor(owner);
-    if (this.rooms.size >= MAX_ROOMS) throw new RoomError('serverFull');
+    const own = [...this.rooms.values()].filter((r) => r.owner === owner);
+    if (own.length >= MAX_PER_VISITOR && !this.makeWay(own)) throw new RoomError('tooManyGames');
+    if (this.rooms.size >= MAX_ROOMS && !this.makeWay([...this.rooms.values()])) throw new RoomError('serverFull');
     let code: string;
     do code = Array.from({ length: 6 }, () => ALPHABET[randomInt(ALPHABET.length)]).join('');
     while (this.rooms.has(code));
@@ -155,7 +182,7 @@ export class Rooms {
     for (const old of mine.slice(0, mine.length - MAX_STREAMS_PER_SEAT + 1)) { set.delete(old); old.close(); }
     this.listeners.set(room.code, set.add(listener));
     send(this.seatSnapshot(room, listener.seat, []));
-    return () => { set.delete(listener); };
+    return () => { if (set.delete(listener)) room.touched = Date.now(); };
   }
 
   private changed(room: Room, events: GameEvent[]) {
