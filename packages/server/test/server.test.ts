@@ -107,3 +107,27 @@ test('online dice are not decided by the state before the roll', () => {
   }
   assert.ok(rolls.size > 1);
 });
+
+test('name and colour can change until the game starts', () => {
+  const rooms = new Rooms();
+  const ann = rooms.create('Ann');
+  const { code } = ann;
+  const seen = () => { const { names, colors } = rooms.snapshot(code, ann.token); return { names, colors }; };
+  rooms.profile(code, ann.token, undefined, 1);
+  const ben = rooms.join(code, 'Ben');
+  assert.deepEqual(seen(), { names: ['Ann', 'Ben'], colors: [1, 0] }, 'the usual colour was taken');
+  const updates: string[][] = [];
+  const stop = rooms.watch(code, ann.token, (s) => updates.push(s.names));
+  rooms.profile(code, ben.token, '  Benjamin the Great ', 3);
+  assert.deepEqual(seen(), { names: ['Ann', 'Benjamin the G'], colors: [1, 3] });
+  assert.equal(updates.length, 2, 'the others see it at once');
+  stop();
+  assert.throws(() => rooms.profile(code, ben.token, 'Bo', 1), /colorTaken/);
+  assert.throws(() => rooms.profile(code, ben.token, ' ', 2), /needName/);
+  for (const bad of [4, -1, 1.5, '2', null]) assert.throws(() => rooms.profile(code, ben.token, undefined, bad), /badRequest/);
+  assert.throws(() => rooms.profile(code, 'nope', 'Eve', 2), /notSeated/);
+  assert.deepEqual(seen(), { names: ['Ann', 'Benjamin the G'], colors: [1, 3] }, 'a refusal changes nothing');
+  rooms.start(code, ann.token);
+  assert.throws(() => rooms.profile(code, ben.token, 'Bo', 2), /alreadyStarted/);
+  assert.deepEqual(rooms.snapshot(code, ben.token).colors, [1, 3]);
+});

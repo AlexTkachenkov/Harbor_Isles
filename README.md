@@ -202,4 +202,10 @@ other hands (the self-hosted server does not allow that). The project needs Anon
 Database whose rules are `database.rules.json` (console: Realtime Database > Rules, paste, Publish).
 `src/online/config.ts` holds the web config, which is public by design.
 
+**Name and color in the lobby.** Players change them until the start. A guest cannot write to their own seat again, so
+the wish goes to the host through the same queue as moves; the host's browser writes the new name to the seat and
+everyone's colors to each player's own view (`src/online/lobby.ts`). This works with the published rules as they are:
+nothing has to be pasted into the console for it. `test/online.test.ts` plays it through on an in-memory stand-in for
+the database that follows `database.rules.json`.
+
 `npm run test:firebase` checks the rules against local emulators (needs Java 17 or newer).

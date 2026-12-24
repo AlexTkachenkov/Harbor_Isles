@@ -12,7 +12,7 @@ import { serverAvailable } from '../session/remote.ts';
 import { pageSaves } from '../session/saves.ts';
 import type { Session } from '../session/session.ts';
 import { t } from '../i18n/index.ts';
-import { setFirstColor } from '../theme.ts';
+import { setFirstColor, setSeatColors } from '../theme.ts';
 import { GameUI } from '../ui.ts';
 import { createDuo } from './duo.ts';
 import { createStereoGame, type StereoGame } from './game.ts';
@@ -84,7 +84,7 @@ function playOnline(session: Session) {
   $('game').hidden = false;
   theBoard().show();
   $('log').innerHTML = '';
-  setFirstColor(0);
+  setSeatColors(session.colors);
   const role = session.seat() === 0 ? 'host' : 'guest';
   // An online game keeps running behind the main menu, so "Main menu" pauses it instead of leaving.
   ui = new GameUI(session, duo.tee(theBoard()), false, role, { menu: pause, leave: menu });
@@ -142,6 +142,9 @@ const stereoMenu = createMenu($('menu'), choices, {
   },
   async startOnline() {
     try { await room?.start(); return null; } catch (e) { return errorText((e as Error).message); }
+  },
+  async change(profile) {
+    try { await room?.change(profile); return null; } catch (e) { return errorText((e as Error).message); }
   },
   copyLink: (code) => copyText(`${location.origin}${location.pathname}?join=${code}`),
   leaveOnline() {
