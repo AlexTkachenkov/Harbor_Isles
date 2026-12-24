@@ -7,6 +7,7 @@ import { COIN, COIN_TOP } from './coin.ts';
 import { HOVER, houseDepth, lift, seen, tint } from './house.ts';
 import { hasPixels } from './canvas-size.ts';
 import { Land } from './land.ts';
+import { pierShapes } from './pier.ts';
 import { STAND, raiderShadow, raiderShapes } from './raider.ts';
 import { settlementShadow, settlementShapes } from './settlement.ts';
 import { tile } from './tiles/index.ts';
@@ -357,18 +358,24 @@ export class Renderer {
       if (!relief) this.highlight(h);
     }
     if (relief) {
+      // The piers come before the land, which hides them where it stands in front.
+      for (const { edge } of board.harbors) {
+        const a = board.vertices[board.edges[edge]!.a]!, b = board.vertices[board.edges[edge]!.b]!;
+        const [x, y] = this.harborSpot(edge);
+        this.standing(x, y, pierShapes([a.x, a.y], [b.x, b.y], [x, y], [EYE[0] - x, EYE[1] - y, EYE[2]]), DEPTH.beach);
+      }
       this.land.draw(c, board.hexes, this.width, this.height);
       for (const h of board.hexes) this.highlight(h);
     }
 
-    // Harbors: two piers and a boat with the rate. The 3D boats bob, so they are drawn with what moves.
+    // Harbors: a boat with the rate, and in the simple look two piers. The 3D boats bob, so they are drawn with what moves.
     const boats = illustrated();
     this.labels = [];
     for (const harbor of board.harbors) {
       const e = board.edges[harbor.edge]!;
       const a = board.vertices[e.a]!, b = board.vertices[e.b]!;
       const [x, y] = this.harborSpot(harbor.edge);
-      for (const v of [a, b]) {
+      for (const v of boats ? [] : [a, b]) {
         const p = this.camera.project(v.x, v.y, 0, DEPTH.pier), q = this.camera.project(x, y, 0, DEPTH.shallows);
         c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(q.x, q.y);
         c.strokeStyle = '#8a6236'; c.lineWidth = p.scale * 0.09; c.stroke();

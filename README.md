@@ -20,7 +20,6 @@ Asked for on 2026-12-24: each of these gets a new model in the illustrated look.
 
 | Asset | What is in the game now |
 |---|---|
-| Docks (the piers to the ships) | Plain brown lines from the coast to the boat |
 | Roads | Two rows of flat 3D bricks: on the ground once built, floating while you choose one |
 | Floating houses (places for a new settlement) | The settlement that would be built, smaller, see-through and with a white outline, bobbing over its shadow and a ring |
 | Dice (possible) | The plain dice of the page, not drawn on the board |
@@ -33,6 +32,7 @@ Asked for on 2026-12-24: each of these gets a new model in the illustrated look.
 | Land tiles, with their trees, mountains and sheep | All six are in: woodland, grassland, wheat (with a turning windmill), clay, mountain and desert, each with room for its number |
 | Settlements | In: a house with a wing, angled and sized by where it stands |
 | Harbor boats | In, angled and sized by where they float, each with its rate on the water beside it |
+| Piers | In: two narrow oak piers for each boat, one from each corner, as long as it takes to reach the hull |
 | Raider (the robber) | In: a hooded thief with a lantern, angled and sized by where it stands |
 | Buttons | Low dotted buttons are in, in the stereo edition |
 | Cities | Not started |

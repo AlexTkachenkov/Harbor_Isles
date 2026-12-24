@@ -40,6 +40,9 @@ const shade = (hex: string, by: number) =>
 
 /** The deck's outline, along the hull (u) and across it (v). */
 const OUTLINE: Spot[] = [[0.92, 0], [0.66, 0.3], [0.2, 0.43], [-0.45, 0.4], [-0.82, 0.22], [-0.82, -0.22], [-0.45, -0.4], [0.2, -0.43], [0.66, -0.3]];
+/** The same outline on the water, in board units from the boat's spot. */
+export const HULL_LINE: [x: number, y: number][] = OUTLINE.map(([u, v]) =>
+  [SIZE * (u * Math.cos(TURN) - v * Math.sin(TURN)), SIZE * (u * Math.sin(TURN) + v * Math.cos(TURN))]);
 /** Heights: the deck, the hull's widest point, and how much lower than first drawn the rigging rides. */
 const HIGH = 0.325, MID = 0.231, DROP = 0.095;
 
