@@ -1,6 +1,7 @@
 import {
   canAfford, canPlay, citySpots, has, settlementSpots, total, trailSpots, tradeRatio,
 } from './rules.ts';
+import { openOffers } from './offers.ts';
 import { RESOURCES, type Action, type GameState, type PlayerId } from './types.ts';
 
 /**
@@ -14,9 +15,9 @@ export function legalActions(s: GameState, player: PlayerId): Action[] {
   if (t.phase === 'gameOver') return out;
 
   if (player !== t.player) {
-    if (s.trade && t.phase === 'main') {
-      if (has(p.resources, s.trade.want)) out.push({ type: 'respondTrade', player, response: 'accept' });
-      out.push({ type: 'respondTrade', player, response: 'decline' });
+    if (t.phase === 'main') for (const offer of openOffers(s)) {
+      if (has(p.resources, offer.want)) out.push({ type: 'respondTrade', player, offer: offer.id, response: 'accept' });
+      out.push({ type: 'respondTrade', player, offer: offer.id, response: 'decline' });
     }
     return out;
   }
@@ -74,13 +75,13 @@ export function legalActions(s: GameState, player: PlayerId): Action[] {
         for (const receive of RESOURCES)
           if (receive !== give && s.bank[receive] > 0) out.push({ type: 'bankTrade', player, give, receive });
       }
-      if (s.trade) {
-        for (const [partner, response] of Object.entries(s.trade.responses)) {
+      for (const offer of openOffers(s)) {
+        for (const [partner, response] of Object.entries(offer.responses)) {
           if (response === 'decline') continue;
-          const terms = response === 'accept' ? s.trade : response;
-          if (has(p.resources, terms.give)) out.push({ type: 'confirmTrade', player, partner: Number(partner) });
+          const terms = response === 'accept' ? offer : response;
+          if (has(p.resources, terms.give)) out.push({ type: 'confirmTrade', player, offer: offer.id, partner: Number(partner) });
         }
-        out.push({ type: 'cancelTrade', player });
+        out.push({ type: 'cancelTrade', player, offer: offer.id });
       }
       out.push({ type: 'endTurn', player });
     }

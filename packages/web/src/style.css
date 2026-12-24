@@ -72,6 +72,8 @@ button.on { outline: 3px solid var(--accent); outline-offset: -1px; }
 .cards { display: flex; flex-wrap: wrap; gap: 8px; }
 .card { flex: 1 1 130px; border: 1.5px solid var(--line); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
 .card p { font-size: 13px; color: var(--muted); flex: 1; }
+.offer { display: flex; flex-direction: column; gap: 8px; }
+.offer + * { border-top: 1px solid var(--line); padding-top: 10px; }
 .answer { border-left: 5px solid var(--c); padding-left: 8px; display: flex; flex-direction: column; gap: 4px; }
 .log-full { max-height: 55dvh; overflow: auto; }
 #menu { height: 100%; display: flex; align-items: center; justify-content: center; }

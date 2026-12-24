@@ -1,7 +1,7 @@
 /** Panels, buttons and dialogs. Reads the session's view and legal actions; holds no rules of its own. */
 import {
-  RESOURCES, canPlay, cardCount, handCount, publicPoints, total, totalPoints, tradeRatio,
-  type Action, type Card, type GameState, type Resource, type Resources,
+  MAX_OFFERS, RESOURCES, canPlay, cardCount, handCount, openOffers, publicPoints, total, totalPoints, tradeRatio,
+  type Action, type Card, type GameState, type OpenOffer, type Resource, type Resources,
 } from '../../engine/src/index.ts';
 import { runEffects, type Stage } from './effects.ts';
 import { t } from './i18n/index.ts';
@@ -38,6 +38,8 @@ export interface Shared {
   animations?: boolean;
   mode: Mode; dialog: Dialog; ghost: Spot | null; tab: 'bank' | 'players';
   give: Counts; want: Counts; bankGive: Resource | null; counterFor: number | null; seenSeat: number | null;
+  /** The offer being countered. Missing from a first phone still on an older page. */
+  counterOffer?: number | null;
   log: string[];
 }
 const zero = (): Counts => ({ timber: 0, clay: 0, wool: 0, grain: 0, ore: 0 });
@@ -53,6 +55,7 @@ export class GameUI {
   private want = zero();
   private bankGive: Resource | null = null;
   private counterFor: number | null = null;
+  private counterOffer: number | null = null;
   private seenSeat: number | null = null;
   private stage: Stage;
   private log: string[] = [];
@@ -73,8 +76,8 @@ export class GameUI {
   }
 
   share(): Shared {
-    const { mode, dialog, ghost, tab, give, want, bankGive, counterFor, seenSeat } = this;
-    return { visuals: visuals(), animations: animations(), mode, dialog, ghost, tab, give, want, bankGive, counterFor, seenSeat, log: this.log.slice(-40) };
+    const { mode, dialog, ghost, tab, give, want, bankGive, counterFor, counterOffer, seenSeat } = this;
+    return { visuals: visuals(), animations: animations(), mode, dialog, ghost, tab, give, want, bankGive, counterFor, counterOffer, seenSeat, log: this.log.slice(-40) };
   }
 
   /** Show what another screen on this seat is showing. */
@@ -89,6 +92,7 @@ export class GameUI {
     this.want = { ...zero(), ...shared.want };
     this.bankGive = shared.bankGive ?? null;
     this.counterFor = shared.counterFor ?? null;
+    this.counterOffer = shared.counterOffer ?? null;
     this.seenSeat = shared.seenSeat ?? null;
     this.log = [...shared.log];
     this.render();
@@ -199,22 +203,25 @@ export class GameUI {
         if (await this.send({ type: 'offerTrade', player: s.turn.player, give: nonZero(this.give), want: nonZero(this.want) })) this.resetPickers();
         break;
       case 'respond': {
-        const [who, response] = arg.split(':') as [string, 'accept' | 'decline'];
-        await this.send({ type: 'respondTrade', player: Number(who), response });
+        const [who, offer, response] = arg.split(':') as [string, string, 'accept' | 'decline'];
+        await this.send({ type: 'respondTrade', player: Number(who), offer: Number(offer), response });
         break;
       }
       case 'endCounter': this.counterFor = null; this.resetPickers(); break;
-      case 'counter': this.resetPickers(); this.counterFor = Number(arg); break;
+      case 'counter': this.resetPickers(); [this.counterFor, this.counterOffer] = arg.split(':').map(Number) as [number, number]; break;
       case 'sendCounter': {
         // The pickers are the responder's side; terms are stored from the turn player's side.
         const response = { give: nonZero(this.want), want: nonZero(this.give) };
-        if (await this.send({ type: 'respondTrade', player: this.counterFor!, response })) { this.counterFor = null; this.resetPickers(); }
+        if (await this.send({ type: 'respondTrade', player: this.counterFor!, ...(this.counterOffer !== null && { offer: this.counterOffer }), response })) { this.counterFor = null; this.resetPickers(); }
         break;
       }
-      case 'confirm':
-        if (await this.send({ type: 'confirmTrade', player, partner: Number(arg) })) this.dialog = null;
+      case 'confirm': {
+        const [partner, offer] = arg.split(':').map(Number) as [number, number];
+        const last = openOffers(s).length <= 1;
+        if (await this.send({ type: 'confirmTrade', player, offer, partner }) && last) this.dialog = null;
         break;
-      case 'cancelTrade': await this.send({ type: 'cancelTrade', player }); break;
+      }
+      case 'cancelTrade': await this.send({ type: 'cancelTrade', player, offer: Number(arg) }); break;
     }
     this.render();
   }
@@ -238,6 +245,10 @@ export class GameUI {
     const seat = this.session.seat();
     const covered = this.covered(s);
     if (s.turn.phase !== 'main') this.mode = null;
+    if (this.counterFor !== null && this.counterOffer !== null && !openOffers(s).some((o) => o.id === this.counterOffer)) {
+      this.counterFor = null; // that offer has closed
+      this.resetPickers();
+    }
     const stays = this.dialog === 'log' || this.dialog === 'menu' || this.dialog === 'settings' || this.dialog === 'leave';
     if (s.turn.player !== seat && s.turn.phase !== 'discard' && !stays) this.dialog = null;
     this.renderPlayers(s);
@@ -393,7 +404,7 @@ export class GameUI {
         <div class="row">${close}<button class="primary" data-act="windfall" ${total(this.want) === n ? '' : 'disabled'}>${t('action.ok')}</button></div>`;
     } else if (this.dialog === 'log') {
       body = `<div class="log-full">${this.log.slice().reverse().map((l) => `<div>${esc(l)}</div>`).join('')}</div>${close}`;
-    } else if (s.trade && s.turn.player !== seat && (!s.trade.responses[seat] || this.counterFor !== null)) {
+    } else if (s.turn.player !== seat && openOffers(s).some((o) => !o.responses[seat] || this.counterFor !== null)) {
       body = this.tradeBody(s, seat, names); // an offer is waiting for this seat's answer
     } else if (this.dialog === 'trade' && s.turn.phase === 'main') {
       body = this.tradeBody(s, seat, names);
@@ -428,30 +439,29 @@ export class GameUI {
         <div class="row"><button data-act="endCounter">${t('action.cancel')}</button><button class="primary" data-act="sendCounter">${t('trade.send')}</button></div>`;
     }
 
-    const offer = s.trade;
-    if (!offer) {
-      return `${tabs}${this.stepper('give', t('trade.give'), (r) => me.resources[r])}${this.stepper('want', t('trade.get'), () => 19)}
-        <button class="primary" data-act="offer" ${total(this.give) && total(this.want) ? '' : 'disabled'}>${t('trade.offer')}</button>`;
-    }
-    const rows = s.players.map((_, i) => {
+    const offers = openOffers(s);
+    const picker = () => `${this.stepper('give', t('trade.give'), (r) => me.resources[r])}${this.stepper('want', t('trade.get'), () => 19)}
+        <button class="primary" data-act="offer" ${total(this.give) && total(this.want) ? '' : 'disabled'}>${t(offers.length ? 'trade.another' : 'trade.offer')}</button>`;
+    const rows = (offer: OpenOffer) => s.players.map((_, i) => {
       if (i === s.turn.player || (s.turn.player !== seat && i !== seat)) return '';
       const answer = offer.responses[i];
       const status = !answer ? t('trade.waiting') : answer === 'accept' ? t('trade.accepted') : answer === 'decline' ? t('trade.declined')
         : t('trade.countered', { give: amounts(answer.give), get: amounts(answer.want) });
       const reply = this.session.controls(i) ? `
-        <button data-act="respond" data-arg="${i}:accept">${t('trade.accept')}</button>
-        <button data-act="respond" data-arg="${i}:decline">${t('trade.decline')}</button>
-        <button data-act="counter" data-arg="${i}">${t('trade.counter')}</button>` : '';
-      const able = this.session.legal().some((a) => a.type === 'confirmTrade' && a.partner === i);
-      const confirm = answer && answer !== 'decline' ? `<button class="primary" data-act="confirm" data-arg="${i}" ${able ? '' : 'disabled'}>${t('trade.confirm')}</button>` : '';
+        <button data-act="respond" data-arg="${i}:${offer.id}:accept">${t('trade.accept')}</button>
+        <button data-act="respond" data-arg="${i}:${offer.id}:decline">${t('trade.decline')}</button>
+        <button data-act="counter" data-arg="${i}:${offer.id}">${t('trade.counter')}</button>` : '';
+      const able = this.session.legal().some((a) => a.type === 'confirmTrade' && a.offer === offer.id && a.partner === i);
+      const confirm = answer && answer !== 'decline' ? `<button class="primary" data-act="confirm" data-arg="${i}:${offer.id}" ${able ? '' : 'disabled'}>${t('trade.confirm')}</button>` : '';
       return `<div class="answer" style="--c:${PLAYER_COLORS[i]}"><div><b>${names[i]}</b> ${status}</div><div class="row">${reply}${confirm}</div></div>`;
     }).join('');
     if (!mine) {
       // Seen from the responder's side: the turn player's "want" is what they would give.
-      return `<h2>${names[s.turn.player]}</h2><p>${t('trade.give')} ${amounts(offer.want)} · ${t('trade.get')} ${amounts(offer.give)}</p>${rows}`;
+      return `<h2>${names[s.turn.player]}</h2>${offers.map((o) =>
+        `<div class="offer"><p>${t('trade.give')} ${amounts(o.want)} · ${t('trade.get')} ${amounts(o.give)}</p>${rows(o)}</div>`).join('')}`;
     }
-    return `${tabs}<p>${t('trade.give')} ${amounts(offer.give)} · ${t('trade.get')} ${amounts(offer.want)}</p>${rows}
-      <button data-act="cancelTrade">${t('trade.withdraw')}</button>`;
+    return `${tabs}${offers.map((o) => `<div class="offer"><p>${t('trade.give')} ${amounts(o.give)} · ${t('trade.get')} ${amounts(o.want)}</p>${rows(o)}
+      <button data-act="cancelTrade" data-arg="${o.id}">${t('trade.withdraw')}</button></div>`).join('')}${offers.length < MAX_OFFERS ? picker() : ''}`;
   }
 }
 

@@ -1,4 +1,4 @@
-import { apply, createGame, eventsFor, legalActions, viewFor, type Action, type GameEvent, type GameState } from '../../../engine/src/index.ts';
+import { apply, createGame, eventsFor, legalActions, openOffers, viewFor, type Action, type GameEvent, type GameState } from '../../../engine/src/index.ts';
 import { BOTS, type Difficulty } from '../../../ai/src/index.ts';
 import type { Save } from './saves.ts';
 import type { Session } from './session.ts';
@@ -61,8 +61,8 @@ export class LocalSession implements Session {
     const s = this.saved.state;
     if (!this.solo || s.winner !== null) return undefined;
     if (s.turn.phase === 'discard') return Object.keys(s.discards).map(Number).find((p) => p !== 0);
-    if (s.trade) {
-      const unanswered = s.players.findIndex((_, p) => p !== 0 && p !== s.turn.player && !s.trade!.responses[p]);
+    for (const offer of openOffers(s)) {
+      const unanswered = s.players.findIndex((_, p) => p !== 0 && p !== s.turn.player && !offer.responses[p]);
       if (unanswered >= 0) return unanswered;
     }
     return s.turn.player !== 0 ? s.turn.player : undefined;

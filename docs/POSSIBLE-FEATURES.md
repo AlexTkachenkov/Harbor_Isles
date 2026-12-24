@@ -14,10 +14,9 @@ remodel is in the main `README.md`, "Models to revise".
 
 **Trading**
 
-- Offer several trades at the same time.
 - Make several counter-offers to one offer. Today a new answer replaces the one before.
 
-Both change the rules engine, which holds one open offer and one answer from each player.
+This changes the rules engine, which holds one answer from each player to an offer.
 
 **Seeing what happened**
 

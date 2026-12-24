@@ -43,7 +43,7 @@ test('a counter offer with smuggled text does not spoil the others\u2019 views',
   let state = createGame({ players: 3, seed: 'counter' });
   while (state.turn.phase !== 'preRoll') state = (apply(state, legalActions(state, state.turn.player)[0]!) as any).state;
   state.turn.phase = 'main';
-  state.trade = { give: { timber: 1 }, want: { ore: 1 }, responses: {} };
+  state.trades = [{ id: 1, give: { timber: 1 }, want: { ore: 1 }, responses: {} }];
   const responder = (state.turn.player + 1) % 3;
   state.players[responder]!.resources.grain = 1;
   const smuggled = { give: { timber: 1 }, want: { grain: 1 }, note: '<img src=x>' };

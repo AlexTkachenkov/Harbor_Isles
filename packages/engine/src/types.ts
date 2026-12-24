@@ -35,6 +35,8 @@ export type Phase =
 export interface TradeTerms { give: Partial<Resources>; want: Partial<Resources> } // from the turn player's side
 export type TradeResponse = 'accept' | 'decline' | TradeTerms;
 export interface TradeOffer extends TradeTerms { responses: Record<number, TradeResponse> }
+/** `id` tells the open offers apart and is never used twice in a game. */
+export interface OpenOffer extends TradeOffer { id: number }
 
 export interface GameState {
   version: 1;
@@ -57,7 +59,11 @@ export interface GameState {
   freeTrails: number;
   discards: Record<number, number>;
   victims: PlayerId[];
-  trade: TradeOffer | null;
+  /** Read it with openOffers(): games saved before several offers could be open don't have it. */
+  trades: OpenOffer[];
+  nextOffer: number;
+  /** The one open offer, only in those older games. */
+  trade?: TradeOffer | null;
   awards: { longestTrail: PlayerId | null; strongestGuard: PlayerId | null };
   rng: [number, number, number, number];
   winner: PlayerId | null;
@@ -78,9 +84,9 @@ export type Action = { player: PlayerId } & (
   | { type: 'steal'; victim: PlayerId }
   | { type: 'bankTrade'; give: Resource; receive: Resource }
   | { type: 'offerTrade'; give: Partial<Resources>; want: Partial<Resources> }
-  | { type: 'respondTrade'; response: TradeResponse }
-  | { type: 'confirmTrade'; partner: PlayerId }
-  | { type: 'cancelTrade' }
+  | { type: 'respondTrade'; offer?: number; response: TradeResponse } // offer may be left out while only one is open
+  | { type: 'confirmTrade'; offer?: number; partner: PlayerId }
+  | { type: 'cancelTrade'; offer?: number }
   | { type: 'endTurn' }
 );
 

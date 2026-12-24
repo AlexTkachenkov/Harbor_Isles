@@ -21,6 +21,8 @@ export const MIN_LONGEST_TRAIL = 5;
 export const MIN_STRONGEST_GUARD = 3;
 export const AWARD_POINTS = 2;
 export const HAND_LIMIT = 7;
+/** Trade offers one player can have open at a time (R7.6). */
+export const MAX_OFFERS = 4;
 export const VICTORY_TARGET = 10;
 
 export interface Scenario {
