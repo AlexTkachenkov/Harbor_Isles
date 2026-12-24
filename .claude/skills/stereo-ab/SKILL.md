@@ -143,6 +143,8 @@ Starting points when a comparison involves them. The code wins where it differs,
 - **Buttons**: very low, opaque white, border `#c9ccd1`, grey dots every 4px of radius 1.05, base level with
   the screen. Code for the game's rounded buttons: `packages/web/src/stereo/rounded.ts` and `faces.ts`.
 
+- **Raider** (in the game): a hooded thief with a lantern, through the board camera. Draft: `docs/drafts/raider/`.
+  Code: `packages/web/src/render/raider.ts`.
 - **Land tiles** (in the game): one file per terrain in `packages/web/src/render/tiles/`. Its `scene.ts` has the kit's
   `solid`, `prism`, `cone`, `frustum`, `box` and `scatter`, so a tile draft ports nearly line by line.
 

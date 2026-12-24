@@ -2,10 +2,11 @@ import { RESOURCES, type GameState, type HarborType, type Hex } from '../../../e
 import { PLAYER_COLORS, RESOURCE_COLORS, TERRAIN_COLORS } from '../theme.ts';
 import { getSprite, shade, type SpriteName } from './art.ts';
 import { boatShadow, boatShapes, type Shape } from './boat.ts';
-import { Camera, type Point } from './camera.ts';
+import { Camera, EYE, type Point } from './camera.ts';
 import { HOVER, houseFaces, houseDepth, lift, seen, tint } from './house.ts';
 import { hasPixels } from './canvas-size.ts';
 import { Land } from './land.ts';
+import { STAND, raiderShadow, raiderShapes } from './raider.ts';
 import { settlementShadow, settlementShapes } from './settlement.ts';
 import { tile } from './tiles/index.ts';
 import { illustrated } from '../visuals.ts';
@@ -391,15 +392,19 @@ export class Renderer {
     {
       const to = board.hexes[s.raider]!;
       let x = to.x, y = to.y + 0.3, lift = 0;
+      // The 3D one stands on the land, which is higher on some tiles.
+      let ground = relief ? this.land.rest(to).height : 0;
       if (this.raiderMove) {
         const k = progress(this.raiderMove.start, 700);
         const from = board.hexes[this.raiderMove.from]!;
         x = from.x + (to.x - from.x) * ease(k);
         y = from.y + 0.3 + (to.y - from.y) * ease(k);
         lift = Math.sin(k * Math.PI) * 1.2;
+        if (relief) ground += (this.land.rest(from).height - ground) * (1 - ease(k));
         if (k === 1) this.raiderMove = null;
       }
-      standing.push({ y, draw: () => this.sprite('raider', x + 0.22, y, undefined, lift, 1, DEPTH.piece) });
+      if (relief) standing.push({ y, draw: () => this.raider(x + STAND[0], y - 0.3 + STAND[1], ground, lift) });
+      else standing.push({ y, draw: () => this.sprite('raider', x + 0.22, y, undefined, lift, 1, DEPTH.piece) });
     }
     standing.sort((a, b) => a.y - b.y).forEach((item) => item.draw());
     if (!boats) this.labels.forEach((draw) => draw());
@@ -430,6 +435,12 @@ export class Renderer {
   private settlement(x: number, y: number, color: string, up = 0) {
     this.standing(x, y, settlementShadow(), DEPTH.tile);
     this.standing(x, y, settlementShapes(color, this.camera.towards(x, y)), DEPTH.tile, up);
+  }
+
+  /** The illustrated look's raider, on land of this height and `up` above it while it moves. */
+  private raider(x: number, y: number, ground: number, up: number) {
+    this.standing(x, y, raiderShadow(), DEPTH.tile, ground);
+    this.standing(x, y, raiderShapes([EYE[0] - x, EYE[1] - y, EYE[2] - ground - up]), DEPTH.tile, ground + up);
   }
 
   /**
