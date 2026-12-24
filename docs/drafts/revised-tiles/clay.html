@@ -593,10 +593,10 @@ function flower(scene, x, y, k) {
   post(scene, x, y, 0.008, 0, 0.08, '#4f8a3c');
   cone(scene, x, y, 0.035, 0.075, 0.04, 4, ['#f58fb0', '#fff3a0', '#ffffff', '#ef6a5a'][k % 4]);
 }
-function fence(scene, x, y, ang) {
-  for (const u of [-0.16, 0, 0.16]) post(scene, x + u * Math.cos(ang), y + u * Math.sin(ang), 0.015, 0, 0.12, '#9a6e44');
-  rbox(scene, x, y, 0.18, 0.008, ang, 0.05, 0.065, '#b88458');
-  rbox(scene, x, y, 0.18, 0.008, ang, 0.09, 0.105, '#b88458');
+function fence(scene, x, y, ang, len = 1) {
+  for (const u of [-0.16 * len, 0, 0.16 * len]) post(scene, x + u * Math.cos(ang), y + u * Math.sin(ang), 0.015, 0, 0.12, '#9a6e44');
+  rbox(scene, x, y, 0.18 * len, 0.008, ang, 0.05, 0.065, '#b88458');
+  rbox(scene, x, y, 0.18 * len, 0.008, ang, 0.09, 0.105, '#b88458');
 }
 
 /** A real pyramid of bricks: 3 x 3, then 2 x 2, then 1, seen from every side. */
@@ -837,12 +837,12 @@ const CLAY = {
     flat(scene, ring(-0.36, 0.4, 0.29, 14), 0.002, '#a9603c');
     flat(scene, ring(-0.36, 0.4, 0.22, 12), 0.004, '#6b3a22');
     flat(scene, ring(-0.35, 0.41, 0.14, 12), 0.006, '#4f8fa6');          // rain water at the bottom
-    benches.forEach((f, i) => scene.see(1, () => scene.prism(f, i * 0.15, (i + 1) * 0.15, ['#a14c2d', '#b65d37', '#cb7045'][i])));
-    const ladder = (x, y, z0) => { for (const u of [-0.045, 0.045]) box(scene, x + u, y, 0.01, 0.01, z0, z0 + 0.2, '#7a5230'); for (let k = 1; k < 5; k++) box(scene, x, y, 0.045, 0.006, z0 + k * 0.038, z0 + k * 0.038 + 0.012, '#b88458'); };
+    benches.forEach((f, i) => scene.see(1, () => scene.prism(f, i * 0.075, (i + 1) * 0.075, ['#a14c2d', '#b65d37', '#cb7045'][i])));
+    const ladder = (x, y, z0) => { for (const u of [-0.045, 0.045]) box(scene, x + u, y, 0.01, 0.01, z0, z0 + 0.1, '#7a5230'); for (let k = 1; k < 5; k++) box(scene, x, y, 0.045, 0.006, z0 + k * 0.019, z0 + k * 0.019 + 0.008, '#b88458'); };
     ladder(0.22, -0.06, 0);
-    ladder(-0.22, -0.23, 0.15);
+    ladder(-0.22, -0.23, 0.075);
     mound(scene, -0.3, -0.72, 0.9); mound(scene, 0.34, -0.7, 0.8, 1);
-    for (const [x, y, z, k] of [[0, -0.76, 0.45, 0], [-0.6, -0.42, 0.3, 1], [0.58, -0.45, 0.3, 2], [0.62, -0.18, 0.15, 3], [-0.56, -0.14, 0.15, 4]]) {
+    for (const [x, y, z, k] of [[0, -0.76, 0.225, 0], [-0.6, -0.42, 0.15, 1], [0.58, -0.45, 0.15, 2], [0.62, -0.18, 0.075, 3], [-0.56, -0.14, 0.075, 4]]) {
       cutBlocks(scene, x, y, z, k);
     }
     windlass(scene, -0.36, 0.12);
