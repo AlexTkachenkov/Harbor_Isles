@@ -20,6 +20,8 @@
   <div class="bar">
     <button id="play" type="button"></button>
     <label><input type="checkbox" id="cross"> Cross-eyed view</label>
+    <label>Zoom <input type="range" id="zoom" min="1" max="4" step="0.05" value="1"></label>
+    <button id="reset" type="button">Reset view</button>
     <label>Size <input type="range" id="size" min="140" max="420" value="300"></label>
   </div>
   <div id="variants"></div>
@@ -31,6 +33,15 @@
 const TILT = 0.5;                     // how much the ground is foreshortened: the game's angle (about 27 degrees)
 const ZS = Math.sqrt(1 - TILT * TILT); // heights are squashed by the same tilt as the ground
 const VIEW = [0, ZS, TILT];           // towards the viewer, for hiding far faces and sorting
+// GAME CAMERA (optional): give a variant `at: [x, y]`, its tile's spot on the board, and it is drawn through the
+// game's own perspective camera (packages/web/src/render/camera.ts) instead of the fixed angle above: heights at
+// true size, far faces hidden from each face's own spot, far spots smaller. About 46 deg above the ground at the
+// far edge (y -4.1), 56 in the middle (y 0), 70 at the near edge (y 4.38). Without `at`, nothing changes.
+const CAM_TILT = 34 * Math.PI / 180, DISTANCE = 17, COS = Math.cos(CAM_TILT), SIN = Math.sin(CAM_TILT);
+const EYE = [0, DISTANCE * SIN, DISTANCE * COS];
+const raw = (x, y, h = 0) => { const depth = DISTANCE - y * SIN - h * COS; return { x: x / depth, y: (y * COS - h * SIN) / depth }; };
+const elevation = (x, y) => Math.atan2(EYE[2], Math.hypot(EYE[0] - x, EYE[1] - y)) * 180 / Math.PI;
+const towards = (p) => { const d = sub(EYE, p), l = Math.hypot(...d); return [d[0] / l, d[1] / l, d[2] / l]; };
 const LIGHT = [-0.6, 0.55, 0.58];     // towards the light
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -55,7 +66,10 @@ function stereoAB(options) {
   const { perUnit = 0.024, floor = Infinity, above = 1 } = options.depth || {};
   const deep = (z) => (z <= floor ? z : floor + (z - floor) * above);
   const el = (id) => document.getElementById(id);
-  const play = el('play'), cross = el('cross'), size = el('size');
+  const play = el('play'), cross = el('cross'), size = el('size'), zoomEl = el('zoom');
+  // Zoom and drag are shared by every copy of every variant, so both eyes always match. pan is in shares of a copy's width.
+  const startZoom = Math.max(1, Math.min(4, options.zoom || 1));   // `zoom: 2` in the options starts zoomed in
+  let zoom = startZoom, panX = 0, panY = 0;
   el('title').textContent = title;
   el('note').textContent = note;
   document.title = title;
@@ -76,9 +90,13 @@ function stereoAB(options) {
     main.fillStyle = background;
     main.fillRect(0, 0, w, h);
 
-    const S = w / units, cx = w * middle[0], cy = h * middle[1], K = w * perUnit * way;
+    const S = w / units * zoom, cx = w * (middle[0] + panX), cy = h * middle[1] + w * panY, K = w * perUnit * way;
     /** Ground (x to the right, y towards the viewer) and height z, to canvas pixels for this eye. */
-    const P = ([x, y, z = 0]) => [cx + x * S + deep(z) * K, cy + y * S * TILT - z * S * ZS];
+    const at = variant.at, [wx, wy] = at || [0, 0], c0 = raw(wx, wy, 0);
+    const P = at
+      ? ([x, y, z = 0]) => { const q = raw(wx + x, wy + y, z); return [cx + (q.x - c0.x) * S * DISTANCE + deep(z) * K, cy + (q.y - c0.y) * S * DISTANCE]; }
+      : ([x, y, z = 0]) => [cx + x * S + deep(z) * K, cy + y * S * TILT - z * S * ZS];
+    const world = ([x, y, z = 0]) => [wx + x, wy + y, z];
     const path = (c, pts) => {
       c.beginPath();
       pts.forEach((p, i) => (i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])));
@@ -97,6 +115,12 @@ function stereoAB(options) {
         if (fill) { main.fillStyle = fill; main.fill(); }
         if (stroke) { main.strokeStyle = stroke; main.lineWidth = lineWidth; main.stroke(); }
       },
+      /** A small text label on the ground, centred under (x, y): for numbering the pieces of a lineup. */
+      label(x, y, text) {
+        const [px, py] = P([x, y, 0]);
+        main.fillStyle = '#1d2b35'; main.font = `700 ${Math.max(11, Math.round(w / 30))}px system-ui`; main.textAlign = 'center'; main.textBaseline = 'top';
+        main.fillText(text, px, py);
+      },
       tile(x, y, fill, edge = '#efe3bd') {
         this.polygon([0, 1, 2, 3, 4, 5].map((i) => hexCorner(x, y, i)), fill, edge);
       },
@@ -105,7 +129,7 @@ function stereoAB(options) {
         const [px, py] = P([x, y, 0]);
         main.fillStyle = `rgba(0,0,0,${alpha})`;
         main.beginPath();
-        main.ellipse(px, py, radius * S, radius * S * TILT, 0, 0, Math.PI * 2);
+        main.ellipse(px, py, radius * S, radius * S * (at ? COS : TILT), 0, 0, Math.PI * 2);
         main.fill();
       },
       /** Soft long shadow on the ground, for trails and walls. */
@@ -128,9 +152,10 @@ function stereoAB(options) {
           let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
           const mid = centroid(pts);
           if (dot(n, sub(mid, inside)) < 0) n = n.map((q) => -q);
-          if (dot(n, VIEW) <= 0) continue;
+          const wm = world(mid);
+          if (dot(n, at ? towards(wm) : VIEW) <= 0) continue;
           const lit = 0.66 + 0.48 * Math.max(0, dot(n, LIGHT) / (Math.hypot(...n) || 1));
-          group.faces.push({ pts, fill: shade(side.colour || colour, lit), edge, near: dot(mid, VIEW) });
+          group.faces.push({ pts, fill: shade(side.colour || colour, lit), edge, near: at ? -Math.hypot(...sub(EYE, wm)) : dot(mid, VIEW) });
         }
       },
       /** An upright slab: a footprint of [x, y] corners, from height z0 to z1. */
@@ -230,10 +255,14 @@ function stereoAB(options) {
     main.drawImage(sheet, x - pad, y, sheet.width / fine, sheet.height / fine);
   }
 
+  let drag = null, moved = false;
+  const limit = () => { const m = 0.55 * zoom; panX = Math.max(-m, Math.min(m, panX)); panY = Math.max(-m, Math.min(m, panY)); };
+  function setZoom(z) { const k = Math.max(1, Math.min(4, z)) / zoom; zoom *= k; panX *= k; panY *= k; zoomEl.value = zoom; limit(); draw(); }
+
   const rows = variants.map((variant) => {
     const box = document.createElement('section');
     const head = document.createElement('h2');
-    head.textContent = `${variant.id}. ${variant.name}`;
+    head.textContent = `${variant.id}. ${variant.name}` + (variant.at ? ` (${Math.round(elevation(variant.at[0], variant.at[1]))}\u00b0 above the ground)` : '');
     head.setAttribute('dir', 'auto');
     const pair = document.createElement('div');
     pair.className = 'pair';
@@ -243,10 +272,22 @@ function stereoAB(options) {
       canvas.setAttribute('aria-label', `${variant.id}, ${i ? 'right' : 'left'} copy`);
       canvas.addEventListener('click', (e) => {
         if (!variant.tap) return;
-        const r = canvas.getBoundingClientRect(), S = r.width / units;
-        variant.tap((e.clientX - r.left - r.width * middle[0]) / S, (e.clientY - r.top - r.height * middle[1]) / (S * TILT));
+        if (moved) return;
+        const r = canvas.getBoundingClientRect(), S = r.width / units * zoom;
+        variant.tap((e.clientX - r.left - r.width * (middle[0] + panX)) / S, (e.clientY - r.top - r.height * middle[1] - r.width * panY) / (S * (variant.at ? COS : TILT)));
         draw();
       });
+      // Wheel or the slider zooms; drag moves the picture.
+      canvas.style.cursor = 'grab';
+      canvas.addEventListener('wheel', (e) => { e.preventDefault(); setZoom(zoom * (e.deltaY < 0 ? 1.12 : 1 / 1.12)); }, { passive: false });
+      canvas.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY, px: panX, py: panY, w: canvas.getBoundingClientRect().width }; moved = false; canvas.setPointerCapture(e.pointerId); });
+      canvas.addEventListener('pointermove', (e) => {
+        if (!drag) return;
+        if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 3) moved = true;
+        if (moved) { panX = drag.px + (e.clientX - drag.x) / drag.w; panY = drag.py + (e.clientY - drag.y) / drag.w; limit(); draw(); }
+      });
+      const end = () => { drag = null; setTimeout(() => { moved = false; }); };
+      canvas.addEventListener('pointerup', end); canvas.addEventListener('pointercancel', end);
       pair.append(canvas);
       return canvas;
     });
@@ -276,8 +317,11 @@ function stereoAB(options) {
   play.addEventListener('click', () => { running = !running; label(); });
   cross.addEventListener('change', draw);
   size.addEventListener('input', draw);
+  zoomEl.addEventListener('input', () => setZoom(Number(zoomEl.value)));
+  el('reset').addEventListener('click', () => { zoom = startZoom; panX = panY = 0; zoomEl.value = zoom; draw(); });
   new ResizeObserver(() => requestAnimationFrame(draw)).observe(el('variants'));
   label();
+  zoomEl.value = zoom;
   draw();
   requestAnimationFrame(tick);
 }

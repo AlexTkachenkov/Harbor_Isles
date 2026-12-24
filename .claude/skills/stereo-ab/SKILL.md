@@ -67,6 +67,11 @@ Built pieces stand still, flush with the tiles: their base is at stereo depth `D
 - **Angle.** The template uses `TILT` 0.5, the game's angle, and squashes heights by `ZS` (the cosine of the
   same tilt), so a prop's height is drawn as the camera would. Do not draw heights at full scale: everything
   looks about half as tall again as it will in the game.
+- **Game camera (props that stand on the board).** Give a variant `at: [x, y]` (its tile's spot on the board: y -4.1
+  far edge = 46°, 0 middle = 56°, 4.38 near edge = 70°) and the kit draws it through the game's perspective camera,
+  as the README requires for models: true heights, far faces hidden from each face's own spot, far spots smaller.
+  Make one variant per spot to show the three angles on one scale. Without `at` the fixed `TILT` angle is used.
+  Example: `mockups/grassland-angles.html`.
 - **Draw order.** Solids are sorted by the middle of each face. A big face under other things (a tile slab, a
   hill) sorts by its own middle and can paint over props standing behind that middle. Put such a base in its
   own earlier group, `scene.see(1, () => ...)`, and draw the props after it.
@@ -140,3 +145,10 @@ Starting points when a comparison involves them. The code wins where it differs,
 
 The game's own stereo rendering is in `packages/web/src/stereo/` and `packages/web/src/render/`. After a pick,
 port it there, keep `npm test` and `npm run typecheck` green, and remove any A/B switch from the game.
+
+## Every page has zoom (keep it)
+
+The kit's pages always have zoom: a Zoom slider (1 to 4), the mouse wheel, drag to move the picture, and a "Reset
+view" button. It is shared by every copy, so both eyes always match. Never remove it, and any new page or kit
+(for example the large map pages) must include zoom too. Size tiles so they fill their copy (little background at
+zoom 1): choose `units` just above what the widest piece needs.
