@@ -51,14 +51,15 @@ In `packages/web/src`:
   Only the floating houses that mark open spots (`house.ts`) look the same everywhere. They are the built settlement
   (`settlement.ts`), painted once and stamped on every spot; the chosen one stands as it will once built.
 - `renderer.ts` paints in this order: sea and beach, tiles, piers and the shadows of hovering houses, land, highlights,
-  number tokens, built roads, raider; that
-  picture is kept, and over it, about 30 times a second: windmill sails, boats, floating roads, buildings, spots to choose.
+  number tokens, built roads, windmills, raider; that picture is kept, and over it, about 30 times a second: windmill
+  sails, boats, floating roads, buildings, spots to choose.
 - **Land tiles** (`render/tiles/`): one file per terrain (`forest`, `pasture`, `field`, `claypit`, `mountain`, `wasteland`),
   each returning a model of lit faces built with `scene.ts`. `flowers.ts` and `props.ts` are shared pieces. Models are in the
   drafts' units and `finish()` scales them to 0.95. Keep the middle clear for the number token (radius 0.31).
 - `land.ts` paints each tile once onto its own canvas and reuses it, because a tile has up to 3,200 faces. While
   zooming or dragging, the old pictures are stretched; they are repainted once the board rests. Anything that moves on a
-  tile has to be drawn separately, like the sails (`sails()` in `field.ts`).
+  tile has to be drawn separately, like the sails (`sails()` in `field.ts`). So does what a built road can run behind, as the
+  land is painted before the roads: the windmill itself (`mill` in `field.ts`).
 - Shapes hold no canvas code, so they are tested in plain Node.
 
 ## Working here
