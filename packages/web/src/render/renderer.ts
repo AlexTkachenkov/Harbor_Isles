@@ -1,7 +1,7 @@
 import { RESOURCES, type GameState, type HarborType, type Hex } from '../../../engine/src/index.ts';
 import { PLAYER_COLORS, RESOURCE_COLORS, TERRAIN_COLORS } from '../theme.ts';
 import { getSprite, shade, type SpriteName } from './art.ts';
-import { boatShadow, boatShapes, type Shape } from './boat.ts';
+import { FOAM, boatShadow, boatShapes, type Shape } from './boat.ts';
 import { Camera, EYE, type Point } from './camera.ts';
 import { COIN, COIN_TOP } from './coin.ts';
 import { HOVER, houseDepth, lift, seen, tint } from './house.ts';
@@ -69,6 +69,8 @@ export class Renderer {
   private step = 0;
   /* Set by each full drawing where roads float: the pieces that stand over them. */
   private over: (() => void)[] = [];
+  /* Set by each full drawing: the outline of each harbor's piers on the screen, which the waves stay out of. */
+  private docks: Path2D[] = [];
   /* Set by each full drawing: the harbors' labels, which in the illustrated look follow the boats. */
   private labels: (() => void)[] = [];
   /** `eye`: 0 draws the flat board, +0.5 or -0.5 one copy of a stereo pair (see camera.ts). */
@@ -357,12 +359,15 @@ export class Renderer {
       c.fill();
       if (!relief) this.highlight(h);
     }
+    this.docks = [];
     if (relief) {
       // The piers come before the land, which hides them where it stands in front.
       for (const { edge } of board.harbors) {
         const a = board.vertices[board.edges[edge]!.a]!, b = board.vertices[board.edges[edge]!.b]!;
         const [x, y] = this.harborSpot(edge);
-        this.standing(x, y, pierShapes([a.x, a.y], [b.x, b.y], [x, y], [EYE[0] - x, EYE[1] - y, EYE[2]]), DEPTH.beach);
+        const shapes = pierShapes([a.x, a.y], [b.x, b.y], [x, y], [EYE[0] - x, EYE[1] - y, EYE[2]]);
+        this.standing(x, y, shapes, DEPTH.beach);
+        this.docks.push(this.outline(x, y, shapes.filter((shape) => shape.stroke), DEPTH.beach));
       }
       // So do the shadows of what hovers. They keep still while the houses bob, so they need no repainting.
       for (const id of this.floating()) this.mark(board.vertices[id]!.x, board.vertices[id]!.y, HOVER.size);
@@ -490,11 +495,9 @@ export class Renderer {
     if (!boats) this.labels.forEach((draw) => draw());
 
     this.step = Math.floor(now / BOB_STEP);
-    if (this.moving() && !still()) {
-      // Keep the board as it is now, so that bobbing only redraws what lies on it.
-      this.below = copy(this.below, this.canvas);
-      this.bob();
-    }
+    // Keep the board as it is now, so that bobbing only redraws what lies on it, and the piers can be laid over the waves.
+    if (relief || (this.moving() && !still())) this.below = copy(this.below, this.canvas);
+    if (this.moving() && !still()) this.bob();
     this.spots();
     if (busy) this.redraw();
   }
@@ -503,10 +506,14 @@ export class Renderer {
   private boats() {
     const time = still() ? 0 : (this.step * BOB_STEP) / 1000;
     this.state!.board.harbors
-      .map((harbor, i) => ({ at: this.harborSpot(harbor.edge), colour: boatColor(harbor.type), phase: i * 1.7 }))
+      .map((harbor, i) => ({ at: this.harborSpot(harbor.edge), dock: this.docks[i], colour: boatColor(harbor.type), phase: i * 1.7 }))
       .sort((a, b) => a.at[1] - b.at[1])
-      .forEach(({ at: [x, y], colour, phase }) => {
-        this.standing(x, y, [boatShadow(), ...boatShapes(time, colour, this.camera.towards(x, y), phase)], DEPTH.shallows);
+      .forEach(({ at: [x, y], dock, colour, phase }) => {
+        const shapes = boatShapes(time, colour, this.camera.towards(x, y), phase);
+        // From the water up: the boat's shadow and waves, the piers, the boat.
+        this.standing(x, y, [boatShadow(), ...shapes.slice(0, FOAM)], DEPTH.shallows);
+        if (dock) this.uncover(dock);
+        this.standing(x, y, shapes.slice(FOAM), DEPTH.shallows);
       });
     this.labels.forEach((draw) => draw());
   }
@@ -531,6 +538,30 @@ export class Renderer {
     this.shapes(c, shapes, ([dx, dy, height]) =>
       // The camera adds half the height to the stereo depth: take that off, so tall parts pop out only a little.
       this.camera.project(x + dx, y + dy, height + up, rests + houseDepth(height, LOW) - (height + up) * 0.5));
+  }
+
+  /** The area that standing shapes cover on the screen. */
+  private outline(x: number, y: number, shapes: Shape[], rests: number) {
+    const path = new Path2D();
+    for (const { points } of shapes) {
+      const spots = points.map(([dx, dy, height]) => this.camera.project(x + dx, y + dy, height, rests + houseDepth(height, LOW) - height * 0.5));
+      // All the same way round, so that where two overlap counts as inside.
+      const area = spots.reduce((sum, p, i) => { const q = spots[(i + 1) % spots.length]!; return sum + p.x * q.y - q.x * p.y; }, 0);
+      if (area < 0) spots.reverse();
+      spots.forEach((p, i) => (i ? path.lineTo(p.x, p.y) : path.moveTo(p.x, p.y)));
+      path.closePath();
+    }
+    return path;
+  }
+
+  /** Bring back the still board in this area, over what was just painted there. */
+  private uncover(area: Path2D) {
+    if (!this.below) return;
+    const c = this.ctx;
+    c.save();
+    c.clip(area);
+    c.drawImage(this.below, 0, 0, this.width, this.height);
+    c.restore();
   }
 
   /** Paint flat shapes, each point where `place` puts it on the screen. */
