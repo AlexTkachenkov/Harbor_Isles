@@ -3,9 +3,11 @@ import { PLAYER_COLORS, RESOURCE_COLORS, TERRAIN_COLORS } from '../theme.ts';
 import { getSprite, shade, type SpriteName } from './art.ts';
 import { boatShadow, boatShapes, type Shape } from './boat.ts';
 import { Camera, EYE, type Point } from './camera.ts';
+import { COIN, COIN_TOP } from './coin.ts';
 import { HOVER, houseFaces, houseDepth, lift, seen, tint } from './house.ts';
 import { hasPixels } from './canvas-size.ts';
 import { Land } from './land.ts';
+import { pierShapes } from './pier.ts';
 import { STAND, raiderShadow, raiderShapes } from './raider.ts';
 import { settlementShadow, settlementShapes } from './settlement.ts';
 import { tile } from './tiles/index.ts';
@@ -204,6 +206,67 @@ export class Renderer {
     this.ctx.fill();
   }
 
+  /** The number token of the simple look: a flat cream disc. */
+  private token(h: Hex, number: number) {
+    const c = this.ctx;
+    this.disc(h.x + 0.04, h.y + 0.05, 0.31, 'rgba(16,32,44,.28)', 0, DEPTH.tile);
+    this.disc(h.x, h.y, 0.31, '#fbf3dc', 0.04, DEPTH.token);
+    const p = this.camera.project(h.x, h.y, 0.04, DEPTH.token);
+    const hot = number === 6 || number === 8;
+    c.fillStyle = hot ? '#b7283a' : '#26333d';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.font = `700 ${p.scale * 0.31}px Georgia, serif`;
+    c.fillText(String(number), p.x, p.y - p.scale * 0.04);
+    const pips = 6 - Math.abs(7 - number);
+    for (let i = 0; i < pips; i++) c.fillRect(p.x + (i - (pips - 1) / 2) * p.scale * 0.065 - p.scale * 0.018, p.y + p.scale * 0.14, p.scale * 0.036, p.scale * 0.036);
+  }
+
+  /** The number token of the illustrated look: a wooden chit, its number and pips lying flat on its top. */
+  private coin(h: Hex, number: number) {
+    const c = this.ctx;
+    // The ground under it can be higher than the tile's edge.
+    const { height, out } = this.land.rest(h);
+    /* In stereo its foot lies with the tile and its top stands out as far as a token does. */
+    const depth = (up: number) => DEPTH.tile + out + (DEPTH.token - DEPTH.tile) * (up / COIN_TOP);
+    this.disc(h.x + 0.05, h.y + 0.06, 0.32, 'rgba(0,0,0,.3)', height, depth(0));
+    for (const { radius, height: up, fill, edge } of COIN) {
+      this.path(circle(h.x, h.y, radius), height + up, depth(up));
+      if (typeof fill === 'string') c.fillStyle = fill;
+      else {
+        const left = this.camera.project(h.x - radius, h.y, height + up, depth(up));
+        const right = this.camera.project(h.x + radius, h.y, height + up, depth(up));
+        const across = c.createLinearGradient(left.x, left.y, right.x, right.y);
+        for (const [at, colour] of fill) across.addColorStop(at, colour);
+        c.fillStyle = across;
+      }
+      c.fill();
+      if (edge) {
+        c.strokeStyle = edge;
+        c.lineWidth = this.camera.project(h.x, h.y, height, depth(0)).scale * 0.008;
+        c.stroke();
+      }
+    }
+    // Drawn in hundredths of a board unit, on the plane of the top.
+    const at = (x: number, y: number) => this.camera.project(h.x + x, h.y + y, height + COIN_TOP, depth(COIN_TOP));
+    const middle = at(0, 0), east = at(0.1, 0), south = at(0, 0.1);
+    c.save();
+    c.transform((east.x - middle.x) / 10, (east.y - middle.y) / 10, (south.x - middle.x) / 10, (south.y - middle.y) / 10, middle.x, middle.y);
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.font = '700 31px Georgia, serif';
+    const pips = 6 - Math.abs(7 - number);
+    const figures = (colour: string, offset: number) => {
+      c.fillStyle = colour;
+      c.fillText(String(number), offset, offset - 4);
+      for (let i = 0; i < pips; i++) c.fillRect((i - (pips - 1) / 2) * 6.6 + offset - 1.8, 15.5 + offset - 1.8, 3.6, 3.6);
+    };
+    // A light copy just below and to the right makes them look carved in.
+    figures('rgba(255,240,205,.8)', 1.1);
+    figures(number === 6 || number === 8 ? '#9c1f1f' : '#3b2412', 0);
+    c.restore();
+  }
+
   /** A standing picture with its shadow cast to the lower right. */
   private sprite(name: SpriteName, x: number, y: number, color?: string, lift = 0, alpha = 1, z = DEPTH.tile) {
     const s = getSprite(name, color);
@@ -292,18 +355,24 @@ export class Renderer {
       if (!relief) this.highlight(h);
     }
     if (relief) {
+      // The piers come before the land, which hides them where it stands in front.
+      for (const { edge } of board.harbors) {
+        const a = board.vertices[board.edges[edge]!.a]!, b = board.vertices[board.edges[edge]!.b]!;
+        const [x, y] = this.harborSpot(edge);
+        this.standing(x, y, pierShapes([a.x, a.y], [b.x, b.y], [x, y], [EYE[0] - x, EYE[1] - y, EYE[2]]), DEPTH.beach);
+      }
       this.land.draw(c, board.hexes, this.width, this.height);
       for (const h of board.hexes) this.highlight(h);
     }
 
-    // Harbors: two piers and a boat with the rate. The 3D boats bob, so they are drawn with what moves.
+    // Harbors: a boat with the rate, and in the simple look two piers. The 3D boats bob, so they are drawn with what moves.
     const boats = illustrated();
     this.labels = [];
     for (const harbor of board.harbors) {
       const e = board.edges[harbor.edge]!;
       const a = board.vertices[e.a]!, b = board.vertices[e.b]!;
       const [x, y] = this.harborSpot(harbor.edge);
-      for (const v of [a, b]) {
+      for (const v of boats ? [] : [a, b]) {
         const p = this.camera.project(v.x, v.y, 0, DEPTH.pier), q = this.camera.project(x, y, 0, DEPTH.shallows);
         c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(q.x, q.y);
         c.strokeStyle = '#8a6236'; c.lineWidth = p.scale * 0.09; c.stroke();
@@ -329,19 +398,8 @@ export class Renderer {
     // Number tokens lie flat.
     for (const h of board.hexes) {
       if (h.number === null) continue;
-      // In the illustrated look the ground under it can be higher than the tile's edge.
-      const { height, out } = relief ? this.land.rest(h) : { height: 0, out: 0 };
-      this.disc(h.x + 0.04, h.y + 0.05, 0.31, 'rgba(16,32,44,.28)', height, DEPTH.tile + out);
-      this.disc(h.x, h.y, 0.31, '#fbf3dc', height + 0.04, DEPTH.token + out);
-      const p = this.camera.project(h.x, h.y, height + 0.04, DEPTH.token + out);
-      const hot = h.number === 6 || h.number === 8;
-      c.fillStyle = hot ? '#b7283a' : '#26333d';
-      c.textAlign = 'center';
-      c.textBaseline = 'middle';
-      c.font = `700 ${p.scale * 0.31}px Georgia, serif`;
-      c.fillText(String(h.number), p.x, p.y - p.scale * 0.04);
-      const pips = 6 - Math.abs(7 - h.number);
-      for (let i = 0; i < pips; i++) c.fillRect(p.x + (i - (pips - 1) / 2) * p.scale * 0.065 - p.scale * 0.018, p.y + p.scale * 0.14, p.scale * 0.036, p.scale * 0.036);
+      if (relief) this.coin(h, h.number);
+      else this.token(h, h.number);
     }
 
     // In the illustrated look, built roads are bricks lying on the ground.
