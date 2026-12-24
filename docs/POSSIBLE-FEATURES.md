@@ -21,7 +21,6 @@ Both change the rules engine, which holds one open offer and one answer from eac
 
 **Seeing what happened**
 
-- A very clear animation when your turn starts.
 - When the raider robs you, show what it took.
 - When you receive resources, show what you got.
 

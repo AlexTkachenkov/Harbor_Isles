@@ -3,7 +3,8 @@ import { PLAYER_COLORS, RESOURCE_COLORS, TERRAIN_COLORS } from '../theme.ts';
 import { getSprite, shade, type SpriteName } from './art.ts';
 import { FOAM, boatShadow, boatShapes, type Shape } from './boat.ts';
 import { Camera, EYE, type Point } from './camera.ts';
-import { COIN, COIN_TOP } from './coin.ts';
+import { cityShadow, cityShapes } from './city.ts';
+import { COIN, COIN_TOP, coinDepth } from './coin.ts';
 import { HOVER, houseDepth, lift, seen, tint } from './house.ts';
 import { hasPixels } from './canvas-size.ts';
 import { Land } from './land.ts';
@@ -16,7 +17,7 @@ import { illustrated } from '../visuals.ts';
 import { RESOURCE_EMOJI, resourceImage } from './icons.ts';
 import { isDark } from '../appearance.ts';
 import { animations } from '../motion.ts';
-import { FLOAT, TOP_LIGHT, causeway, roadShadow, waveHeight } from './paving.ts';
+import { FLOAT, TOP_LIGHT, type Built, causeway, roadShadow, waveHeight } from './paving.ts';
 
 export interface Highlights { vertices: number[]; edges: number[]; hexes: number[] }
 export type Spot = { kind: 'vertex' | 'edge' | 'hex'; id: number };
@@ -237,8 +238,8 @@ export class Renderer {
     const c = this.ctx;
     // The ground under it can be higher than the tile's edge.
     const { height, out } = this.land.rest(h);
-    /* In stereo its foot lies with the tile and its top stands out as far as a token does. */
-    const depth = (up: number) => DEPTH.tile + out + (DEPTH.token - DEPTH.tile) * (up / COIN_TOP);
+    // In stereo its foot lies on the ground, and its top stands out no more than its own small height.
+    const depth = (up: number) => DEPTH.tile + out + coinDepth(up);
     this.disc(h.x + 0.05, h.y + 0.06, 0.32, 'rgba(0,0,0,.3)', height, depth(0));
     for (const { radius, height: up, fill, edge } of COIN) {
       this.path(circle(h.x, h.y, radius), height + up, depth(up));
@@ -467,6 +468,8 @@ export class Renderer {
     }
     s.buildings.forEach((b, id) => {
       if (!b) return;
+      // The settlement that is about to become a city makes room for it.
+      if (illustrated() && this.ghost?.kind === 'vertex' && this.ghost.id === id) return;
       const v = board.vertices[id]!;
       const start = this.drops.get(`vertex${id}`);
       const k = start === undefined ? 1 : progress(start, 550);
@@ -474,6 +477,7 @@ export class Renderer {
         if (k < 1) this.disc(v.x, v.y, 0.15 + k * 0.5, `rgba(255,255,255,${0.5 * (1 - k)})`, 0, DEPTH.tile);
         const up = (1 - ease(k)) * 1.4;
         if (b.type === 'settlement' && illustrated()) this.settlement(v.x, v.y, PLAYER_COLORS[b.player]!, up);
+        else if (illustrated()) this.city(v.x, v.y, PLAYER_COLORS[b.player]!, up);
         else this.sprite(b.type, v.x, v.y + 0.12, PLAYER_COLORS[b.player], up, 1, DEPTH.piece);
       } };
       // Floating roads pass under the houses, so these wait until the roads are drawn.
@@ -528,6 +532,12 @@ export class Renderer {
   private settlement(x: number, y: number, color: string, up = 0) {
     this.standing(x, y, settlementShadow(), DEPTH.tile);
     this.standing(x, y, settlementShapes(color, this.camera.towards(x, y)), DEPTH.tile, up);
+  }
+
+  /** The illustrated look's city, `up` board units above the ground its shadow stays on. */
+  private city(x: number, y: number, color: string, up = 0, c = this.ctx) {
+    this.standing(x, y, cityShadow(), DEPTH.tile, 0, c);
+    this.standing(x, y, cityShapes(color, this.camera.towards(x, y)), DEPTH.tile, up, c);
   }
 
   /** The illustrated look's raider, on land of this height and `up` above it while it moves. */
@@ -625,6 +635,7 @@ export class Renderer {
       const type = buildings[this.ghost.id] ? 'city' : 'settlement';
       // As it will stand once built, only a little above the ground and see-through.
       if (chosen) this.veil(0.85, (l) => this.standing(v.x, v.y, settlementShapes(this.ghostColor, this.camera.towards(v.x, v.y)), DEPTH.tile, 0.15, l));
+      else if (illustrated()) this.veil(0.85, (l) => this.city(v.x, v.y, this.ghostColor, 0.1, l));
       else this.sprite(type, v.x, v.y + 0.12, this.ghostColor, 0.15, 0.85, DEPTH.ghost);
     }
   }
@@ -657,11 +668,11 @@ export class Renderer {
     this.veil(0.55, (l) => this.pave(l, open, DEPTH.trail));
   }
 
-  /** Which ends of an edge hold a building, which its road stops short of. */
-  private ends(id: number): [boolean, boolean] {
+  /** What stands on the ends of an edge, which its road stops short of. */
+  private ends(id: number): [Built, Built] {
     const { board, buildings } = this.state!;
     const e = board.edges[id]!;
-    return [Boolean(buildings[e.a]), Boolean(buildings[e.b])];
+    return [buildings[e.a]?.type ?? false, buildings[e.b]?.type ?? false];
   }
 
   private roadShadows(c: CanvasRenderingContext2D, ids: number[]) {

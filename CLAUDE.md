@@ -41,6 +41,8 @@ In `packages/web/src`:
 - `render/` draws the board on a canvas: see "Drawing".
 - `stereo/` is the side-by-side 3D edition: the same game drawn once per eye, its menu, pointer, and `duo*` for one
   seat split over two phones.
+- `turn-call.ts` is the big call when your own turn starts, alone in its file so that it can be replaced;
+  `turn-sign.ts` holds the signs that stay until the turn ends.
 - `visuals.ts`, `appearance.ts`, `motion.ts`, `cursor.ts` are the four settings, kept per device in localStorage.
 - `i18n/en.json` has every text on screen; use `t()`. `theme.ts` has the colours.
 
@@ -52,6 +54,7 @@ In `packages/web/src`:
   `illustrated()`; the simple look must stay exactly as it is.
 - World units: a tile's side is 1, x right, y towards the viewer, height up. `camera.ts` turns that into pixels, and in
   stereo shifts things sideways per eye. Everything on the board goes through it, so angle and size follow from the place.
+  A city (`city.ts`) is made of parts painted back to front; roads stop at its outline (`underCity`).
   Only the floating houses that mark open spots (`house.ts`) look the same everywhere. They are the built settlement
   (`settlement.ts`), painted once and stamped on every spot; the chosen one stands as it will once built.
 - `renderer.ts` paints in this order: sea and beach, tiles, piers and the shadows of hovering houses, land, highlights,
@@ -88,8 +91,8 @@ npm run build       # then open packages/web/dist/index.html
 
 ## State on 2026-12-24
 
-Done in the illustrated look: settlements, stone causeway roads, harbor boats and their piers, the raider, the number tokens, all six land tiles.
-Next: new models for the floating houses, cities and possibly the dice. `README.md`,
+Done in the illustrated look: settlements, cities, stone causeway roads, harbor boats and their piers, the raider, the number tokens, all six land tiles.
+Next: new models for the floating houses and possibly the dice. `README.md`,
 "Models to revise", is the list to keep up to date. Bugs are in `docs/KNOWN-BUGS.md`: check it before
 changing a model, and take a bug off it in the commit that fixes it. Ideas are in `docs/POSSIBLE-FEATURES.md`.
 
