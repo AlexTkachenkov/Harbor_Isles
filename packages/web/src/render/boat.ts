@@ -66,6 +66,9 @@ function around(line: Spot[], by: number): Spot[] {
   return points;
 }
 
+/** How many of the first boatShapes() are waves on the water: three rings going out and the foam at the hull. */
+export const FOAM = 4;
+
 /** The boat's shadow on the water. It stays put while the boat bobs. */
 export function boatShadow(): Shape {
   return {
@@ -79,8 +82,8 @@ export function boatShadow(): Shape {
 
 /**
  * The boat at `time` seconds, in the harbor's colour. `phase` sets boats apart, so that they do not
- * all rise together. `view` points from the boat to the camera. Foam comes first: it can never show
- * through the boat.
+ * all rise together. `view` points from the boat to the camera. Foam comes first, FOAM shapes of it: it
+ * can never show through the boat, and renderer.ts lays the piers over it.
  */
 export function boatShapes(time: number, colour: string, view: Vec, phase = 0): Shape[] {
   const shapes: Shape[] = [];
