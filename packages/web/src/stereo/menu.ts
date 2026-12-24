@@ -65,6 +65,8 @@ export function createMenu(root: HTMLElement, choices: Choices, actions: MenuAct
   let page: Page = 'setup';
   /** Online play is offered once a backend has answered (see setOnline). */
   let online = false;
+  /** What this kind of online play keeps about a player, shown under the online button. */
+  let kept = '';
   let nickname = '';
   let code = '';
   let busy = false;
@@ -108,6 +110,7 @@ export function createMenu(root: HTMLElement, choices: Choices, actions: MenuAct
         <input class="z" data-id="code"${tab} maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" style="--c:var(--line)" placeholder="${t('online.code')}" aria-label="${t('online.code')}" value="${esc(code)}">
         <div class="line">${button('enter', t(code.trim() ? 'online.join' : 'online.create'), null, 'primary')}</div>
         ${notice ? note(notice, '#c8434f') : ''}
+        ${note(kept)}
         ${caption(t('online.local'))}` : '';
     const setup = `
       <div class="opts">
@@ -283,9 +286,10 @@ export function createMenu(root: HTMLElement, choices: Choices, actions: MenuAct
       pointer?.hide();
       render();
     },
-    /** A backend answered: show the online boxes (or take them away). */
-    setOnline(available: boolean) {
-      online = available;
+    /** A backend answered: show the online boxes, with a line on what it keeps. */
+    setOnline(keeps: string) {
+      online = true;
+      kept = keeps;
       render();
     },
     /** Fill in the code boxes, for a join link. */

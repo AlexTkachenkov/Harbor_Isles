@@ -100,6 +100,7 @@ button .icon { margin-left: .15em; }
 .online #code:not(:placeholder-shown) { text-transform: uppercase; }
 @media (max-width: 360px) { .online input::placeholder { font-size: 12.5px; } }
 .online small { color: #c8434f; }
+#menu .kept { margin: 0; font-size: 12px; color: var(--muted); }
 .code-row { display: flex; justify-content: center; align-items: center; gap: 10px; }
 #menu h1.code { letter-spacing: 3px; cursor: text; -webkit-user-select: all; user-select: all; }
 .code-row button { min-height: 32px; padding: 4px 10px; font-size: 13px; }

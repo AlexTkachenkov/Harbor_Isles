@@ -210,7 +210,7 @@ duo.open();
 void findBackend().then(async (found) => {
   backend = found;
   if (!found) return;
-  stereoMenu.setOnline(true);
+  stereoMenu.setOnline(t(found === serverBackend ? 'online.keptServer' : 'online.keptFirebase'));
   room = await found.resume(roomEvents);
   const join = new URLSearchParams(location.search).get('join')?.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
   if (join && !room) {

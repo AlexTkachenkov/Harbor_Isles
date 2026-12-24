@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { makeServer, visitorOf } from '../src/http.ts';
 import { Rooms, type Snapshot } from '../src/rooms.ts';
 import { legalActions, total } from '../../engine/src/index.ts';
@@ -106,4 +109,67 @@ test('online dice are not decided by the state before the roll', () => {
     rolls.add(String(room.state.turn.dice));
   }
   assert.ok(rolls.size > 1);
+});
+
+test('names are cleaned when they come in', () => {
+  const rooms = new Rooms();
+  const { code, token } = rooms.create('\u202EA\u200Bnn\u0007');
+  rooms.join(code, 'בן');
+  assert.deepEqual(rooms.snapshot(code, token).names, ['Ann', 'בן']);
+  assert.throws(() => rooms.join(code, '\u200B\u2066'), /needName/);
+  assert.throws(() => rooms.join(code, { toString: 1 }), /needName/);
+});
+
+test('nothing about a visitor\u2019s address is saved, and old files are cleaned', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'harbor-'));
+  const file = join(folder, 'rooms.json');
+  const saved = () => JSON.parse(readFileSync(file, 'utf8')) as any[];
+  try {
+    const rooms = new Rooms(file);
+    const { code, token } = rooms.create('Ann', '203.0.113.7');
+    assert.deepEqual(Object.keys(saved()[0]).sort(), ['code', 'members', 'state', 'touched']);
+    // The same address gives another hash in another run.
+    const owner = (r: Rooms) => [...(r as any).rooms.values()].at(-1).owner as string;
+    const other = new Rooms();
+    other.create('Ann', '203.0.113.7');
+    assert.notEqual(owner(rooms), owner(other));
+
+    // A file from before: with an address hash, an uncleaned name and a lobby long past its time.
+    const now = Date.now();
+    writeFileSync(file, JSON.stringify([
+      { ...saved()[0], members: [{ name: '\u202EAnn', token }], owner: '0123456789abcdef' },
+      { code: 'OLDOLD', members: [{ name: 'Ben', token: 'x' }], state: null, touched: now - 2 * 60 * 60 * 1000, owner: '0123456789abcdef' },
+    ]));
+    const after = new Rooms(file);
+    assert.ok(!readFileSync(file, 'utf8').includes('0123456789abcdef'));
+    assert.deepEqual(saved().map((r) => r.code), [code]);
+    assert.deepEqual(after.snapshot(code, token).names, ['Ann'], 'the seat is still theirs');
+    // Games from before a restart belong to nobody, so they count towards no visitor's limit.
+    for (let i = 0; i < 5; i++) after.create('Ann', '203.0.113.7');
+    assert.ok(after.snapshot(code, token));
+  } finally { rmSync(folder, { recursive: true }); }
+});
+
+test('a sweep takes games past their time out of the file', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'harbor-'));
+  const file = join(folder, 'rooms.json');
+  try {
+    const rooms = new Rooms(file);
+    const { code } = rooms.create('Ann');
+    rooms.sweep();
+    assert.ok(readFileSync(file, 'utf8').includes('Ann'));
+    (rooms as any).rooms.get(code).touched -= 2 * 60 * 60 * 1000;
+    rooms.sweep();
+    assert.equal(readFileSync(file, 'utf8'), '[]');
+  } finally { rmSync(folder, { recursive: true }); }
+});
+
+test('a file that cannot be read is not written over at the start', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'harbor-'));
+  const file = join(folder, 'rooms.json');
+  try {
+    writeFileSync(file, 'broken');
+    new Rooms(file);
+    assert.equal(readFileSync(file, 'utf8'), 'broken');
+  } finally { rmSync(folder, { recursive: true }); }
 });

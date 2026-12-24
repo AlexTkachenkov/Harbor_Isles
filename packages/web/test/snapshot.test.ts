@@ -22,6 +22,12 @@ test('views written by the game are accepted, whatever the players are called', 
   }
 });
 
+test('names the host\u2019s browser did not clean are cleaned', () => {
+  const view = viewFor(createGame({ players: 2, seed: 'x' }), 1);
+  const text = JSON.stringify({ seq: 1, seat: 1, names: ['\u202EAnn\u200B', '\u2066'], view, events: [] });
+  assert.deepEqual(readSnapshot(text)!.names, ['Ann', '#2']);
+});
+
 test('a view carrying markup is refused', () => {
   const view = viewFor(createGame({ players: 2, seed: 'x' }), 1) as any;
   const snapshot = (change: (v: any) => void) => {

@@ -18,7 +18,7 @@ import {
   type DataSnapshot, type Unsubscribe,
 } from 'firebase/database';
 import {
-  apply, createGame, eventsFor, legalActions, viewFor,
+  apply, cleanName, createGame, eventsFor, legalActions, shownNames, viewFor,
   type Action, type GameEvent, type GameState, type PlayerId, type RngState,
 } from '../../../engine/src/index.ts';
 import type { Session } from '../session/session.ts';
@@ -58,18 +58,21 @@ function fail(e: unknown): never {
   throw new Error(/^[a-zA-Z]+$/.test(message) ? message : 'offline');
 }
 
-function cleanName(name: string): string {
-  const clean = name.trim().slice(0, 14);
+function nameFrom(raw: string): string {
+  const clean = cleanName(raw);
   if (!clean) throw new Error('needName');
   return clean;
 }
 
+/** Who is seated. Another player's browser wrote these names and may not have cleaned them. */
 function members(snapshot: DataSnapshot): Member[] {
   const list: Member[] = [];
   snapshot.forEach((child) => {
     list.push({ seat: Number(child.key), ...(child.val() as { uid: string; name: string }) });
   });
-  return list.sort((a, b) => a.seat - b.seat);
+  list.sort((a, b) => a.seat - b.seat);
+  const names = shownNames(list.map((m) => m.name));
+  return list.map((m, i) => ({ ...m, name: names[i]! }));
 }
 
 /** What the screen sees of an online game, for the host and for guests. */
@@ -139,7 +142,7 @@ class Host implements OnlineRoom {
 
   private snapshot(secret: Secret, seat: number, events: GameEvent[]): Snapshot {
     return {
-      seq: secret.seq, seat, names: secret.players.map((p) => p.name),
+      seq: secret.seq, seat, names: shownNames(secret.players.map((p) => p.name)),
       view: viewFor(secret.state, seat), events: eventsFor(events, seat),
     };
   }
@@ -284,7 +287,7 @@ class Guest implements OnlineRoom {
 /* ---------- entry ---------- */
 
 async function create(rawName: string, events: RoomEvents): Promise<OnlineRoom> {
-  const name = cleanName(rawName);
+  const name = nameFrom(rawName);
   const uid = await signInAsGuest(auth).catch(fail);
   // A code that is already taken is refused by the rules, so try another.
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -303,7 +306,7 @@ async function create(rawName: string, events: RoomEvents): Promise<OnlineRoom> 
 }
 
 async function join(rawCode: string, rawName: string, events: RoomEvents): Promise<OnlineRoom> {
-  const name = cleanName(rawName);
+  const name = nameFrom(rawName);
   const code = rawCode.toUpperCase();
   if (!/^[A-Z2-9]{6}$/.test(code)) throw new Error('noRoom');
   const uid = await signInAsGuest(auth).catch(fail);

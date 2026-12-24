@@ -20,7 +20,7 @@ Code depends only downwards: web and server and ai use engine; engine uses nothi
 
 | Path | Holds |
 |---|---|
-| `packages/engine` | The rules, pure and deterministic. `apply(state, action)` is the only way a game changes; it returns a new state and events, or an error. `legalActions`, `viewFor` (hides other hands, deck and seed) and `eventsFor`. Numbers and costs are data in `data.ts` |
+| `packages/engine` | The rules, pure and deterministic. `apply(state, action)` is the only way a game changes; it returns a new state and events, or an error. `legalActions`, `viewFor` (hides other hands, deck and seed) and `eventsFor`. Numbers and costs are data in `data.ts`. `names.ts` cleans player names for all online play |
 | `packages/ai` | Bots. They get `viewFor` output only. All three difficulties currently use the same `simpleBot`; new ones plug into `BOTS` |
 | `packages/server` | Self-hosted referee: `http.ts` (page, JSON API, server-sent events), `rooms.ts` (rooms, seats, saving) |
 | `packages/web/src` | The game in the browser, below |

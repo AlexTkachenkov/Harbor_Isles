@@ -71,6 +71,8 @@
   "online.start": "Start game",
   "online.wait": "Waiting for the host to start",
   "online.leave": "Leave",
+  "online.keptServer": "This server keeps your nickname and the game for about a day after the last move.",
+  "online.keptFirebase": "Your nickname and the game are kept in this site's Google Firebase database until the host presses Leave.",
   "info.game": "Game",
   "info.round": "Round {n}",
   "info.setup": "Setup",

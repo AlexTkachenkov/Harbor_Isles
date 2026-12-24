@@ -120,6 +120,12 @@ A seat's token travels in a request header, never in the address, so it stays ou
 
 The `TRUST_PROXY` setting mentioned in `compose.yaml` belongs to server work that is not released yet; it has no effect for now.
 
+**What the server keeps.** Nicknames and games, in `data/rooms.json`, until about a day after the last move (an hour for
+a lobby nobody started; longer while someone has the game open). Expired games are removed every ten minutes. Network
+addresses are never saved: the limit below uses a hash whose key lives in memory only, so after a restart everyone's
+count starts at zero. Older versions did save a hash of each creator's address that could be worked back; the first
+start of this version removes it from the file, but not from backups you made of it.
+
 One visitor (by network address) can keep 5 games at most; a sixth replaces their oldest unused one, or is
 refused if all are in use. A lobby nobody starts is dropped after an hour. The game has no password.
 
@@ -162,11 +168,24 @@ The game screen talks to a `Session` (`packages/web/src/session/session.ts`):
 - `online/firebase.ts`: online play through Firebase, used on GitHub Pages (whenever no game server serves the
   page). Works.
 
+### Player names
+
+`packages/engine/src/names.ts` cleans names for every kind of online play: hidden, control and direction-changing
+characters go, at most 14 characters stay, emoji and all scripts are kept. The server does it when a name comes in.
+In Firebase play another player's browser writes the name, so each page also cleans what it reads (a name with nothing
+readable shows as `#2`, its seat). Put a name in a line of text through `inLine()` (`i18n/index.ts`), which keeps
+numbers next to a Hebrew or Arabic name in their place.
+
 ### Firebase
 
 The host's browser is the referee, so the host's page must stay open, and a host who knows how could peek at
 other hands (the self-hosted server does not allow that). The project needs Anonymous sign-in and a Realtime
 Database whose rules are `database.rules.json` (console: Realtime Database > Rules, paste, Publish).
 `src/online/config.ts` holds the web config, which is public by design.
+
+**What Firebase keeps.** Nicknames, random guest ids and the game, in the project's database. They are removed when the
+host leaves the game; if the host only closes the page, they stay until someone deletes the room in the console
+(Realtime Database > Data, under `rooms` and `secrets`). The online menu tells players this in one line, and has its own
+line for the self-hosted server (`online.keptFirebase` and `online.keptServer` in `en.json`): change them if this changes.
 
 `npm run test:firebase` checks the rules against local emulators (needs Java 17 or newer).
