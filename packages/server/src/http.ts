@@ -71,6 +71,9 @@ export function makeServer(rooms: Rooms, page: () => string) {
       if (verb === 'join') return json(res, 200, rooms.join(code, data.name));
       if (verb === 'profile') { rooms.profile(code, data.token, data.name, data.color); return json(res, 200, { ok: true }); }
       if (verb === 'start') { rooms.start(code, data.token); return json(res, 200, { ok: true }); }
+      if (verb === 'move') return json(res, 200, data.cancel ? rooms.keepSeat(code, data.token) : rooms.offerSeat(code, data.token));
+      if (verb === 'waits') return json(res, 200, { waits: rooms.seatWaits(data.key) });
+      if (verb === 'take') return json(res, 200, rooms.takeSeat(data.key));
       if (verb === 'action') return json(res, 200, { error: rooms.act(code, data.token, data.action) });
       return json(res, 404, { error: 'notFound' });
     } catch (e) {

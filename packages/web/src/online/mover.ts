@@ -37,8 +37,9 @@ export function createMover(page: {
   };
   return {
     ready() {
+      const move = page.backend()?.move;
       const what = page.what();
-      return Boolean(page.backend()?.move && what && ('saved' in what || what.room.handOver));
+      return Boolean(move && what && (move.saves || 'room' in what));
     },
     open() {
       const move = page.backend()?.move;

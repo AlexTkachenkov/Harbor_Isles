@@ -20,6 +20,8 @@ const MAX_PER_VISITOR = 5;
 const IDLE_LIMIT = 24 * 60 * 60 * 1000;
 /** A lobby nobody started is dropped much sooner. */
 const LOBBY_LIMIT = 60 * 60 * 1000;
+/** How long a code that moves a seat to another device works. */
+const MOVE_LIMIT = 5 * 60 * 1000;
 /** Live update streams one seat may hold open, for a few tabs and reconnects. */
 const MAX_STREAMS_PER_SEAT = 3;
 
@@ -31,6 +33,8 @@ export class RoomError extends Error {}
 export class Rooms {
   private rooms = new Map<string, Room>();
   private listeners = new Map<string, Set<{ seat: number; send: (s: Snapshot) => void; close: () => void }>>();
+  /** Seats on their way to another device, by the code for it. In memory only, and never logged. */
+  private moves = new Map<string, { code: string; token: string; until: number }>();
   private file: string | null;
 
   /** file: where rooms are kept across restarts, or null to keep them in memory only. */
@@ -103,9 +107,7 @@ export class Rooms {
     const owner = createHash('sha256').update(visitor).digest('hex').slice(0, 16);
     this.makeSpaceFor(owner);
     if (this.rooms.size >= MAX_ROOMS) throw new RoomError('serverFull');
-    let code: string;
-    do code = Array.from({ length: 6 }, () => ALPHABET[randomInt(ALPHABET.length)]).join('');
-    while (this.rooms.has(code));
+    const code = this.newCode();
     this.rooms.set(code, { code, members: [host], state: null, touched: Date.now(), owner });
     this.persist();
     return { code, token: host.token };
@@ -143,6 +145,56 @@ export class Rooms {
     if (room.members.length < 2) throw new RoomError('needPlayers');
     room.state = createGame({ players: room.members.length, seed: freshRng() });
     this.changed(room, []);
+  }
+
+  /** A code that no room and no moving seat has. */
+  private newCode(): string {
+    let code: string;
+    do code = Array.from({ length: 6 }, () => ALPHABET[randomInt(ALPHABET.length)]).join('');
+    while (this.rooms.has(code) || this.moves.has(code));
+    return code;
+  }
+
+  /** A code with which another device can take this seat over: once, and for a few minutes. A seat has one at most. */
+  offerSeat(code: string, token: unknown) {
+    const room = this.get(code);
+    const member = room.members[this.seatOf(room, token)]!;
+    if (!room.state) throw new RoomError('moveFailed');
+    this.keepSeat(code, token);
+    const key = this.newCode();
+    this.moves.set(key, { code: room.code, token: member.token, until: Date.now() + MOVE_LIMIT });
+    return { key };
+  }
+
+  /** The seat stays where it is: its code stops working. */
+  keepSeat(code: string, token: unknown) {
+    const room = this.get(code);
+    this.seatOf(room, token);
+    for (const [key, move] of this.moves) if (move.token === token || move.until < Date.now()) this.moves.delete(key);
+    return { ok: true };
+  }
+
+  private moving(key: unknown) {
+    const move = this.moves.get(String(key ?? '').toUpperCase());
+    return move && move.until >= Date.now() ? move : undefined;
+  }
+
+  seatWaits(key: unknown): boolean { return this.moving(key) !== undefined; }
+
+  /** The other device takes the seat. It gets a new token, so the old device is out at once. */
+  takeSeat(key: unknown) {
+    const move = this.moving(key);
+    if (!move) throw new RoomError('noRoom');
+    this.moves.delete(String(key).toUpperCase());
+    const room = this.get(move.code);
+    const seat = this.seatOf(room, move.token);
+    const member = room.members[seat]!;
+    member.token = randomBytes(24).toString('base64url');
+    room.touched = Date.now();
+    this.persist();
+    const set = this.listeners.get(room.code);
+    for (const l of [...(set ?? [])]) if (l.seat === seat) { set!.delete(l); l.close(); }
+    return { code: room.code, token: member.token };
   }
 
   /** Applies an action for the seat that owns the token. Returns an error code or null. */

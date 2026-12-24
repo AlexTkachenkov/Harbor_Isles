@@ -47,6 +47,8 @@ export interface OnlineBackend {
   resume(events: RoomEvents): Promise<OnlineRoom | null>;
   /** Move a game to another device (move.ts). `what` is asked for when that device is there. Missing where it isn't possible. */
   move?: {
+    /** Whether a game saved on this device can move too, or only online seats. */
+    saves: boolean;
     offer(what: () => Moving, events: MoveEvents): Promise<MoveOffer>;
     /** Whether this code belongs to a moving game and not to a room to join. */
     waits(code: string): Promise<boolean>;
