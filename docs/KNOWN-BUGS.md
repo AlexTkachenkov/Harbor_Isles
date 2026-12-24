@@ -5,8 +5,6 @@ confirmed cause. File names are in `packages/web/src/render/`. When one is fixed
 
 ## Reported by the owner (2026-12-24)
 
-1. **Piers show above things that should hide them.**
-   Where to look: `draw()` in `renderer.ts` paints the piers after all the land, so they also cover land that stands in front of them.
 2. **Hovering houses bob too far up and down.**
    Where to look: `travel` (and `height`) in `HOVER`, `house.ts`.
 4. **The shadow of a hovering house shows over the terrain instead of under it.**
