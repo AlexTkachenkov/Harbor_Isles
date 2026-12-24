@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Camera, EYE, TILT } from '../src/render/camera.ts';
-import { sheepFaces, sheepShadow, type Vec } from '../src/render/sheep.ts';
+import { sheepBody, type Vec } from '../src/render/sheep.ts';
+import { showing } from '../src/render/tiles/scene.ts';
 
 /** The eye, seen from a sheep standing at (x, y). */
 const eyeFrom = (x: number, y: number): Vec => [EYE[0] - x, EYE[1] - y, EYE[2]];
+/** The faces of a sheep that show from this eye, far to near. */
+const sheepFaces = (size: number, turn: number, nod: number, eye: Vec) =>
+  showing(sheepBody(size, turn, nod).map((f) => ({ ...f, edge: '', bias: 0 })), eye);
 const shown = (x: number, y: number, turn = 0.6) => sheepFaces(1, turn, 0.03, eyeFrom(x, y));
 
 test('the eye is where the camera looks from: it has no depth and sits in the middle of the picture', () => {
@@ -49,7 +53,4 @@ test('size scales a sheep, turning moves it about the vertical only, and a nod l
   assert.ok(Math.abs(tallest(1, 0.6) - tallest(1, -2)) < 1e-9);
   assert.ok(Math.abs(tallest(1, 0.6, 0) - 0.233) < 1e-9, 'the body is the highest part, 0.233 up');
   assert.ok(Math.abs(tallest(1, 0.6, 0) - tallest(1, 0.6, 0.08)) < 1e-9);
-  const shadow = sheepShadow(1, 0.6);
-  assert.equal(shadow.length, 14);
-  assert.ok(shadow.flat().every(Number.isFinite));
 });
