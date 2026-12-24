@@ -1,6 +1,7 @@
 # Harbor Isles: base game rules
 
-Reference for the engine. Written in our own words from the publisher's rules (see Sources). Rule numbers (R1, R2...) are used by the tests.
+Reference for the engine, for 2 to 4 players. Written in our own words from the publisher's rules (see Sources). Rule numbers (R1, R2...) are
+used by the tests and in the code, so keep them: add new ones at the end of a section. Last checked against the engine on 24 Dec 2026.
 
 ## Terms
 
@@ -25,7 +26,7 @@ Reference for the engine. Written in our own words from the publisher's rules (s
 - R1.1 19 land hexes in rings of 3-4-5-4-3: 4 forest, 4 pasture, 4 field, 3 claypit, 3 mountain, 1 wasteland. Placed at random.
 - R1.2 18 number tokens: one 2, one 12, two each of 3, 4, 5, 6, 8, 9, 10, 11. No 7. The wasteland gets none.
 - R1.3 No two tokens showing 6 or 8 may be on neighbouring hexes.
-- R1.4 9 harbors on the coast: 4 general (3:1) and one 2:1 harbor for each resource. A harbor serves the two corners of its coast edge.
+- R1.4 9 harbors on the coast: 4 general (3:1) and one 2:1 harbor for each resource. A harbor serves the two corners of its coast edge. The harbors are spread evenly along the coast; which is which is random.
 - R1.5 The raider starts on the wasteland.
 
 ## R2. Components per game
@@ -40,7 +41,7 @@ Reference for the engine. Written in our own words from the publisher's rules (s
 - R3.2 Round one, in turn order: each player places a settlement and then a trail touching it.
 - R3.3 Round two, in reverse order (the last player goes twice in a row): a second settlement and a trail touching that new settlement. It does not need to connect to the first.
 - R3.4 The second settlement immediately gives one resource for each producing hex it touches.
-- R3.5 The distance rule (R6.3) applies during setup. Trail and card rules about connection to your network do not apply to setup settlements.
+- R3.5 The distance rule (R6.3) applies during setup. The rule that a settlement must touch one of your trails (R6.4) does not.
 - R3.6 The player who started the setup takes the first turn.
 
 ## R4. A turn
@@ -72,7 +73,8 @@ Reference for the engine. Written in our own words from the publisher's rules (s
 - R7.2 Other players may accept, decline or answer with a counteroffer. The turn player chooses whether to complete a trade, and with whom.
 - R7.3 No gifts: each side gives at least one resource. No like-for-like: the same resource cannot be on both sides.
 - R7.4 Island cards cannot be traded or given away.
-- R7.5 Bank trade: 4 of one resource for 1 of another. With a general harbor, 3 for 1. With a resource harbor, 2 of that resource for 1 other. The bank must have the card you ask for.
+- R7.5 Bank trade: 4 of one resource for 1 of another. With a general harbor, 3 for 1. With a resource harbor, 2 of that resource for 1 other. The bank must have the resource you ask for.
+- R7.6 One offer can be open at a time. You must hold what you offer, and a player must hold what they accept or counter with. The offer closes when the turn player makes a new one, withdraws it, builds, buys or plays a card, trades with the bank or ends the turn.
 
 ## R8. Island cards
 
@@ -80,10 +82,10 @@ Reference for the engine. Written in our own words from the publisher's rules (s
 - R8.2 Play at most one Guard or progress card (Trailblazing, Windfall, Corner the Market) per turn.
 - R8.3 A card cannot be played on the turn it was bought (Landmarks excepted, see R8.8).
 - R8.4 Guard: move the raider and steal (R10). The card stays face up and counts towards Strongest Guard. Progress cards leave the game after use.
-- R8.5 Trailblazing: place 2 trails for free under the normal rules. With only one trail piece or one legal spot, place what you can.
-- R8.6 Windfall: take any 2 resources from the bank, the same or different. They can be spent at once.
+- R8.5 Trailblazing: place 2 trails for free under the normal rules. With only one trail piece or one legal spot, place what you can. With none, the card cannot be played.
+- R8.6 Windfall: take any 2 resources from the bank, the same or different. They can be spent at once. If the bank holds only one resource, take that one.
 - R8.7 Corner the Market: name a resource; every other player hands you all of theirs.
-- R8.8 Landmark: worth 1 point, kept hidden. It is never "played"; it counts at once, and you reveal it when it wins you the game.
+- R8.8 Landmark: worth 1 point, kept hidden. It is never "played"; it counts at once, and is revealed when the game is won.
 
 ## R9. Rolling a 7
 
@@ -94,7 +96,7 @@ Reference for the engine. Written in our own words from the publisher's rules (s
 ## R10. Raider
 
 - R10.1 The raider must move to a different land hex. The wasteland is allowed.
-- R10.2 The turn player steals one random resource from one opponent who has a building on a corner of that hex. With several such opponents, the turn player picks.
+- R10.2 The turn player steals one random resource from one opponent who has a building on a corner of that hex. With several such opponents, the turn player picks among those who have resources.
 - R10.3 A victim with no resources gives nothing. You cannot steal from yourself.
 - R10.4 A Guard played before rolling is resolved first; then you roll.
 
