@@ -280,6 +280,9 @@ export class Renderer {
       if (!relief) this.highlight(h);
     }
     if (relief) {
+      // On the ground, so that whatever stands on the tiles hides them.
+      for (const harbor of board.harbors) this.piers(harbor.edge);
+      this.shadows();
       this.land.draw(c, board.hexes, this.width, this.height);
       for (const h of board.hexes) this.highlight(h);
     }
@@ -288,14 +291,8 @@ export class Renderer {
     const boats = illustrated();
     this.labels = [];
     for (const harbor of board.harbors) {
-      const e = board.edges[harbor.edge]!;
-      const a = board.vertices[e.a]!, b = board.vertices[e.b]!;
       const [x, y] = this.harborSpot(harbor.edge);
-      for (const v of [a, b]) {
-        const p = this.camera.project(v.x, v.y, 0, DEPTH.pier), q = this.camera.project(x, y, 0, DEPTH.shallows);
-        c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(q.x, q.y);
-        c.strokeStyle = '#8a6236'; c.lineWidth = p.scale * 0.09; c.stroke();
-      }
+      if (!relief) this.piers(harbor.edge);
       if (!boats) this.sprite('boat', x, y, harborColor(harbor.type), 0, 1, DEPTH.shallows);
       this.labels.push(() => {
         const p = this.camera.project(x, y + (boats ? 0.56 : 0.3), 0, DEPTH.label);
@@ -414,6 +411,39 @@ export class Renderer {
     if (busy) this.redraw();
   }
 
+  /** The two piers from a harbor's coast edge to its boat. */
+  private piers(edge: number) {
+    const { board } = this.state!;
+    const c = this.ctx;
+    const e = board.edges[edge]!;
+    const [x, y] = this.harborSpot(edge);
+    for (const v of [board.vertices[e.a]!, board.vertices[e.b]!]) {
+      const p = this.camera.project(v.x, v.y, 0, DEPTH.pier), q = this.camera.project(x, y, 0, DEPTH.shallows);
+      c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(q.x, q.y);
+      c.strokeStyle = '#8a6236'; c.lineWidth = p.scale * 0.09; c.stroke();
+    }
+  }
+
+  /**
+   * What the hovering houses and the settlement being chosen cast on the ground: a shadow each, and a ring
+   * around an open spot. They keep still while the houses bob, so they can lie under the land.
+   */
+  private shadows() {
+    const { board } = this.state!;
+    const c = this.ctx;
+    // In stereo they are no nearer than the tiles.
+    for (const id of this.floating()) {
+      const { x, y } = board.vertices[id]!;
+      this.disc(x, y, 0.2 * HOVER.size, 'rgba(0,0,0,.25)', 0, DEPTH.tile);
+      this.path(circle(x, y, 0.25 * HOVER.size), 0, DEPTH.tile);
+      c.strokeStyle = 'rgba(255,255,255,.9)';
+      c.lineWidth = 1.5;
+      c.stroke();
+    }
+    const chosen = this.tentativeAt();
+    if (chosen) this.hover(c, chosen.x, chosen.y, settlementShadow(), 0);
+  }
+
   /** The harbors' boats on their water, far to near, and then the rates. */
   private boats() {
     const time = still() ? 0 : (this.step * BOB_STEP) / 1000;
@@ -442,15 +472,19 @@ export class Renderer {
       this.camera.project(x + dx, y + dy, height + up, rests + houseDepth(height, LOW) - (height + up) * 0.5));
   }
 
-  /** The settlement being chosen: it hovers, and looks the same wherever it is, like the floating houses. */
-  private tentative(l: CanvasRenderingContext2D, x: number, y: number, up: number) {
-    const hover = (shapes: Shape[], lifted: number) => this.shapes(l, shapes, ([dx, dy, height]) => {
+  /** The place of the settlement being chosen, in the illustrated look. */
+  private tentativeAt() {
+    const s = this.state!;
+    return illustrated() && this.ghost?.kind === 'vertex' && !s.buildings[this.ghost.id] ? s.board.vertices[this.ghost.id]! : null;
+  }
+
+  /** Part of the settlement being chosen, `lifted` off the ground: it looks the same wherever it is, like the floating houses. */
+  private hover(l: CanvasRenderingContext2D, x: number, y: number, shapes: Shape[], lifted: number) {
+    this.shapes(l, shapes, ([dx, dy, height]) => {
       const at = this.camera.stand(x, y, DEPTH.tile + houseDepth(height, LOW), [0, 0, 0]);
       const [right, down] = seen([dx, dy, height]);
       return { x: at.x + right * at.scale, y: at.y + (down - lifted) * at.scale, scale: at.scale };
     });
-    hover(settlementShadow(), 0);
-    hover(settlementShapes(this.ghostColor), up);
   }
 
   /** Paint flat shapes, each point where `place` puts it on the screen. */
@@ -505,7 +539,7 @@ export class Renderer {
     if (this.ghost?.kind === 'vertex') {
       const v = board.vertices[this.ghost.id]!;
       const type = buildings[this.ghost.id] ? 'city' : 'settlement';
-      if (type === 'settlement' && illustrated()) this.veil(0.85, (l) => this.tentative(l, v.x, v.y, 0.15));
+      if (this.tentativeAt()) this.veil(0.85, (l) => this.hover(l, v.x, v.y, settlementShapes(this.ghostColor), 0.15));
       else this.sprite(type, v.x, v.y + 0.12, this.ghostColor, 0.15, 0.85, DEPTH.ghost);
     }
   }
@@ -607,20 +641,9 @@ export class Renderer {
   }
 
   private houses(at: { x: number; y: number }[]) {
-    const c = this.ctx;
     const floor = lift(still() ? 0 : this.step * BOB_STEP, HOVER);
-    const { size, height } = HOVER;
+    const { size } = HOVER;
     const faces = houseFaces(size);
-    // On the ground: a shadow that shrinks as the house rises, and a ring around the spot.
-    const shadow = 0.2 * size * (1 - (floor - height) * 2);
-    for (const { x, y } of at) {
-      // Both lie on the board, so in stereo they are no nearer than the tiles.
-      this.disc(x, y, shadow, 'rgba(0,0,0,.25)', 0, DEPTH.tile);
-      this.path(circle(x, y, 0.25 * size), 0, DEPTH.tile);
-      c.strokeStyle = 'rgba(255,255,255,.9)';
-      c.lineWidth = 1.5;
-      c.stroke();
-    }
     this.veil(HOVER.opacity, (l) => {
       l.lineJoin = 'round';
       l.strokeStyle = '#fff';

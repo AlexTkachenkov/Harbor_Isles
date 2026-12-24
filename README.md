@@ -47,6 +47,9 @@ edge to 70° at the near edge, and far ones come out smaller, like the tiles. Th
 stereo. Build new models the same way: give their points as [x, y, height] in the world, and hide far faces using
 `camera.towards(x, y)`.
 
+What lies on the ground (piers, the shadow and ring under a hovering house) is painted before the land tiles, so that
+trees and mountains in front hide it.
+
 The exception is what hovers while you choose a spot: the floating houses and the chosen settlement look the same
 everywhere.
 
