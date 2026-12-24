@@ -30,3 +30,8 @@ Both change the rules engine, which holds one open offer and one answer from eac
 
 - A chat in the log, for messages to everyone and whispers to one player. To think about: it needs new Firebase rules, and a
   whisper must reach only its reader. Names and messages are free text from strangers, so they must be escaped and limited.
+
+**Making the game**
+
+- A dev mode for working on the visuals: see the game and the map with full control over them. Place any building in any
+  color, move tiles and numbers around, roll the dice whenever. Drafted in `DEV-MODE.md`, with questions still open.

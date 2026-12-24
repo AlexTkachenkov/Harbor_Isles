@@ -84,6 +84,7 @@ B1 from `mockups/boats-b.html` is in the game. Kept for later: A (sloop), C (lon
 | `docs/RULES.md` | The rules the engine follows. |
 | `docs/KNOWN-BUGS.md` | Known bugs, not fixed yet. |
 | `docs/POSSIBLE-FEATURES.md` | Ideas and wishes for later. |
+| `docs/DEV-MODE.md` | Draft specification of a dev mode for working on the visuals. Not built. |
 | `docs/drafts` | Approved art drafts, each folder with its notes. |
 | `CLAUDE.md` | How the platform fits together, for new sessions. |
 
