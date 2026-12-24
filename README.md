@@ -12,7 +12,7 @@ Play it: https://alextkachenkov.github.io/Harbor_Isles/ (stereo edition: add `st
 Turning the art of the stereo edition into real 3D, in its illustrated look (`/stereo/`, "Visuals: Illustrated").
 The simple look stays as it is. The brick roads and floating settlement houses also show on the flat board.
 
-Things that look wrong are listed separately, in `docs/KNOWN-BUGS.md`.
+Things that are wrong are listed separately, in `docs/KNOWN-BUGS.md`, and ideas in `docs/POSSIBLE-FEATURES.md`.
 
 ### Models to revise
 
@@ -22,6 +22,7 @@ Asked for on 2026-12-24: each of these gets a new model in the illustrated look.
 |---|---|
 | Roads | Two rows of flat 3D bricks: on the ground once built, floating while you choose one |
 | Floating houses (places for a new settlement) | The settlement that would be built, smaller, see-through and with a white outline, bobbing over its shadow and a ring. How far, how high and how fast is `HOVER` in `src/render/house.ts`; `travel` was halved to 0.027 on 2026-12-24 |
+| Cities | A flat picture from the simple look, not a 3D model |
 | Dice (possible) | The plain dice of the page, not drawn on the board |
 
 ### Everything else
@@ -35,7 +36,6 @@ Asked for on 2026-12-24: each of these gets a new model in the illustrated look.
 | Piers | In: two narrow oak piers for each boat, one from each corner, as long as it takes to reach the hull. The boat's waves pass under them |
 | Raider (the robber) | In: a hooded thief with a lantern, angled and sized by where it stands |
 | Buttons | Low dotted buttons are in, in the stereo edition |
-| Cities | Not started |
 | Sea and beach | Not started |
 | Other props | Not started |
 | Cards, panels and pop-ups | Not started |
@@ -82,7 +82,8 @@ B1 from `mockups/boats-b.html` is in the game. Kept for later: A (sloop), C (lon
 | `packages/web` | The browser game. `src/effects.ts` maps every rule event to its animation and log line; `src/render/art.ts` holds the board art, `src/render/boat.ts` the 3D harbor boat, `src/render/rate.ts` where a harbor's rate goes beside it, `src/render/settlement.ts` the 3D settlement, `src/render/raider.ts` the 3D raider, `src/render/tiles/` the 3D land tiles (one file for each kind of land) and `src/render/land.ts` what paints them, `art/icons` the resource icons; `src/i18n` the texts. `src/visuals.ts` is the switch between the simple and the illustrated look, `src/appearance.ts` light or dark, `src/cursor.ts` the mouse pointer (dot or your mouse), `src/motion.ts` animations on or off, and `src/render/paving.ts` holds the brick roads and the settings of the wave they float on while being chosen. |
 | `docs/SPEC.md` | The rolling specification: goal, what exists, how online play works, open questions and decisions. |
 | `docs/RULES.md` | The rules the engine follows. |
-| `docs/KNOWN-BUGS.md` | Known visual bugs, not fixed yet. |
+| `docs/KNOWN-BUGS.md` | Known bugs, not fixed yet. |
+| `docs/POSSIBLE-FEATURES.md` | Ideas and wishes for later. |
 | `docs/drafts` | Approved art drafts, each folder with its notes. |
 | `CLAUDE.md` | How the platform fits together, for new sessions. |
 
