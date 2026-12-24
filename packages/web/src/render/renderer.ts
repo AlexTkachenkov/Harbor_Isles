@@ -1,12 +1,13 @@
-import { RESOURCES, type GameState, type HarborType } from '../../../engine/src/index.ts';
+import { RESOURCES, type GameState, type HarborType, type Hex } from '../../../engine/src/index.ts';
 import { PLAYER_COLORS, RESOURCE_COLORS, TERRAIN_COLORS } from '../theme.ts';
 import { getSprite, shade, type SpriteName } from './art.ts';
 import { boatShadow, boatShapes, type Shape } from './boat.ts';
-import { Camera, EYE, type Point } from './camera.ts';
+import { Camera, type Point } from './camera.ts';
 import { HOVER, houseFaces, houseDepth, lift, seen, tint } from './house.ts';
 import { hasPixels } from './canvas-size.ts';
+import { Land } from './land.ts';
 import { settlementShadow, settlementShapes } from './settlement.ts';
-import { sheepFaces, sheepShadow } from './sheep.ts';
+import { tile } from './tiles/index.ts';
 import { illustrated } from '../visuals.ts';
 import { RESOURCE_EMOJI, resourceImage } from './icons.ts';
 import { isDark } from '../appearance.ts';
@@ -19,12 +20,10 @@ export type Spot = { kind: 'vertex' | 'edge' | 'hex'; id: number };
 const PROPS: Record<string, SpriteName> = {
   forest: 'pine', pasture: 'sheep', field: 'sheaf', claypit: 'bricks', mountain: 'peak', wasteland: 'cactus',
 };
-/** Which way the 3D sheep face, in radians about the vertical: towards the viewer on the right, away, left... */
-const SHEEP_TURNS = [0.6, -0.5, 2.5, 1.4, 0.2];
 /** Where props stand inside a hex, leaving the middle free for the number token. */
 const PROP_SPOTS: [number, number][] = [[-0.32, -0.45], [0.3, -0.48], [-0.55, 0.02], [0.55, -0.02], [-0.28, 0.5], [0.3, 0.47]];
 const SEA_RADIUS = 5.35;
-/** Height, in board units, above which a 3D boat or settlement stands out in stereo much less. */
+/** Height, in board units, above which a 3D boat, settlement or tile stands out in stereo much less. */
 const LOW = 0.1;
 /**
  * How far each layer stands out from the sea in the stereo pair, in board units. The flat board
@@ -44,6 +43,8 @@ const BOB_STEP = 33;
 export class Renderer {
   private ctx: CanvasRenderingContext2D;
   private camera: Camera;
+  /** The 3D tiles of the illustrated look. */
+  private land: Land;
   private state: GameState | null = null;
   private highlights: Highlights = { vertices: [], edges: [], hexes: [] };
   private ghost: Spot | null = null;
@@ -67,6 +68,7 @@ export class Renderer {
   constructor(readonly canvas: HTMLCanvasElement, private eye = 0) {
     this.camera = new Camera(eye);
     this.ctx = canvas.getContext('2d')!;
+    this.land = new Land(this.camera, DEPTH.tile, LOW, () => this.redraw());
     new ResizeObserver(() => this.resize()).observe(canvas);
     for (const r of RESOURCES) resourceImage(r).addEventListener('load', () => this.redraw());
   }
@@ -264,9 +266,10 @@ export class Renderer {
     for (const h of board.hexes) { this.path(this.hexPoints(h.x, h.y, 1.3), 0, DEPTH.shallows); c.fill(); }
     for (const h of board.hexes) { this.path(this.hexPoints(h.x, h.y, 1.12), 0, DEPTH.beach); c.fillStyle = night ? '#cbb985' : '#efdca6'; c.fill(); }
 
-    // Tiles.
+    // Tiles. In the illustrated look the 3D land stands on them.
+    const relief = illustrated();
     for (const h of board.hexes) {
-      const [light, dark] = TERRAIN_COLORS[h.terrain];
+      const [light, dark] = relief ? tile(h.terrain).floor : TERRAIN_COLORS[h.terrain];
       const top = this.camera.project(h.x, h.y - 1), bottom = this.camera.project(h.x, h.y + 1);
       const gradient = c.createLinearGradient(0, top.y, 0, bottom.y);
       gradient.addColorStop(0, light);
@@ -274,13 +277,11 @@ export class Renderer {
       this.path(this.hexPoints(h.x, h.y, 0.95), 0, DEPTH.tile);
       c.fillStyle = gradient;
       c.fill();
-      if (this.highlights.hexes.includes(h.id)) {
-        c.fillStyle = this.ghost?.kind === 'hex' && this.ghost.id === h.id ? 'rgba(255,255,255,.55)' : 'rgba(255,255,255,.2)';
-        c.fill();
-        c.strokeStyle = '#fff';
-        c.lineWidth = 2;
-        c.stroke();
-      }
+      if (!relief) this.highlight(h);
+    }
+    if (relief) {
+      this.land.draw(c, board.hexes, this.width, this.height);
+      for (const h of board.hexes) this.highlight(h);
     }
 
     // Harbors: two piers and a boat with the rate. The 3D boats bob, so they are drawn with what moves.
@@ -315,9 +316,11 @@ export class Renderer {
     // Number tokens lie flat.
     for (const h of board.hexes) {
       if (h.number === null) continue;
-      this.disc(h.x + 0.04, h.y + 0.05, 0.31, 'rgba(16,32,44,.28)', 0, DEPTH.tile);
-      this.disc(h.x, h.y, 0.31, '#fbf3dc', 0.04, DEPTH.token);
-      const p = this.camera.project(h.x, h.y, 0.04, DEPTH.token);
+      // In the illustrated look the ground under it can be higher than the tile's edge.
+      const { height, out } = relief ? this.land.rest(h) : { height: 0, out: 0 };
+      this.disc(h.x + 0.04, h.y + 0.05, 0.31, 'rgba(16,32,44,.28)', height, DEPTH.tile + out);
+      this.disc(h.x, h.y, 0.31, '#fbf3dc', height + 0.04, DEPTH.token + out);
+      const p = this.camera.project(h.x, h.y, height + 0.04, DEPTH.token + out);
       const hot = h.number === 6 || h.number === 8;
       c.fillStyle = hot ? '#b7283a' : '#26333d';
       c.textAlign = 'center';
@@ -361,19 +364,12 @@ export class Renderer {
 
     // Everything that stands up, far to near.
     const standing: { y: number; draw: () => void }[] = [];
-    for (const h of board.hexes) {
+    for (const h of relief ? [] : board.hexes) {
       PROP_SPOTS.forEach(([dx, dy], i) => {
         if (h.terrain === 'wasteland' && i !== 2 && i !== 3) return;
         if ((h.terrain === 'mountain' || h.terrain === 'claypit') && (i === 1 || i === 4)) return;
         const jitter = (((h.id * 7 + i * 13) % 5) - 2) * 0.025;
         const x = h.x + dx + jitter, y = h.y + dy - jitter;
-        if (h.terrain === 'pasture' && illustrated()) {
-          // 3D sheep in the illustrated look: four to a pasture, each its own size and way round.
-          if (i === 2 || i === 3) return;
-          const size = 0.7 + 0.08 * ((h.id + i) % 4), turn = SHEEP_TURNS[(h.id * 3 + i) % SHEEP_TURNS.length]!;
-          standing.push({ y, draw: () => this.sheep(x, y, size, turn) });
-          return;
-        }
         standing.push({ y, draw: () => this.sprite(PROPS[h.terrain]!, x, y) });
       });
     }
@@ -474,36 +470,25 @@ export class Renderer {
     }
   }
 
-  /**
-   * A 3D sheep standing at a spot of the map. Every point goes through the camera, so it is seen from where
-   * the camera is: nearer ones from another side and height than far ones, as the tiles are.
-   */
-  private sheep(x: number, y: number, size: number, turn: number) {
+  /** A tile that can be picked is lit up. */
+  private highlight(h: Hex) {
+    if (!this.highlights.hexes.includes(h.id)) return;
     const c = this.ctx;
-    const at = (dx: number, dy: number, up: number) => this.camera.project(x + dx, y + dy, up, DEPTH.tile);
-    c.lineJoin = 'round';
-    c.beginPath();
-    sheepShadow(size, turn).forEach(([dx, dy], i) => { const p = at(dx, dy, 0); i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y); });
-    c.closePath();
-    c.fillStyle = 'rgba(0,0,0,.2)';
+    this.path(this.hexPoints(h.x, h.y, 0.95), 0, DEPTH.tile);
+    c.fillStyle = this.ghost?.kind === 'hex' && this.ghost.id === h.id ? 'rgba(255,255,255,.55)' : 'rgba(255,255,255,.2)';
     c.fill();
-    const { scale } = at(0, 0, 0);
-    c.strokeStyle = 'rgba(0,0,0,.4)';
-    c.lineWidth = Math.max(0.5, 0.005 * scale);
-    for (const face of sheepFaces(size, turn, 0.03, [EYE[0] - x, EYE[1] - y, EYE[2]])) {
-      c.beginPath();
-      face.points.forEach(([dx, dy, up], i) => { const p = at(dx, dy, up); i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y); });
-      c.closePath();
-      c.fillStyle = face.fill;
-      c.fill();
-      c.stroke();
-    }
+    c.strokeStyle = '#fff';
+    c.lineWidth = 2;
+    c.stroke();
   }
 
-  /** What is drawn over the still board: the 3D boats, legal spots and the tentative piece. */
+  /** What is drawn over the still board: the turning windmills, the 3D boats, legal spots and the tentative piece. */
   private spots() {
-    if (illustrated()) this.boats();
     const { board, buildings } = this.state!;
+    if (illustrated()) {
+      this.land.mills(this.ctx, board.hexes, still() ? 0 : (this.step * BOB_STEP) / 1000);
+      this.boats();
+    }
     const floating = this.floating();
     const paved = this.paved();
     if (paved) this.roads();
