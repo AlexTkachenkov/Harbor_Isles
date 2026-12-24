@@ -177,6 +177,11 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
     }, true);
   }
 
+  // GameUI listens to the left copy, so typing starts there whichever copy was pressed.
+  right.addEventListener('focusin', (e) => {
+    if (e.target instanceof HTMLInputElement) left.querySelector<HTMLInputElement>(`input[data-id="${e.target.dataset.id}"]`)?.focus();
+  });
+
   setEyes(menu.classList.contains('cross'));
   // The board's depth is drawn inside the canvas, so the pointer has to ask the renderer about it.
   const pointer = attachPointer(pair, (hit, side, other, x, y) => {
@@ -229,7 +234,7 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
         to.innerHTML = from.innerHTML;
         to.className = from.className;
         to.hidden = from.hidden;
-        for (const button of to.querySelectorAll('button')) button.tabIndex = -1;
+        for (const button of to.querySelectorAll<HTMLElement>('button, input')) button.tabIndex = -1;
       }
       draw(last);
       dressButtons();

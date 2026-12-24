@@ -1,10 +1,12 @@
 /** Panels, buttons and dialogs. Reads the session's view and legal actions; holds no rules of its own. */
 import {
   RESOURCES, canPlay, cardCount, handCount, publicPoints, total, totalPoints, tradeRatio,
-  type Action, type Card, type GameState, type Resource, type Resources,
+  type Action, type Card, type ChatMessage, type GameState, type Resource, type Resources,
 } from '../../engine/src/index.ts';
+import { ChatBox, chatLine } from './chat-box.ts';
 import { runEffects, type Stage } from './effects.ts';
 import { t } from './i18n/index.ts';
+import { patch } from './patch.ts';
 import type { Highlights, Renderer, Spot } from './render/renderer.ts';
 import { progress } from './session/saves.ts';
 import type { Session } from './session/session.ts';
@@ -57,6 +59,8 @@ export class GameUI {
   private stage: Stage;
   private log: string[] = [];
   private busy = false;
+  /** Online games only. */
+  private chat: ChatBox | null = null;
 
   private suspended = false;
 
@@ -69,8 +73,56 @@ export class GameUI {
       runEffects(events, this.stage, this.log);
       this.renderLog();
     });
+    this.startChat();
     this.render();
   }
+
+  private startChat() {
+    // Belongs to this game, so an earlier game's box hears nothing any more.
+    for (const place of [$('log'), $('modal')]) place.oninput = place.onkeydown = null;
+    const { chat, names } = this.session;
+    if (!chat) return;
+    const box = this.chat = new ChatBox(chat);
+    const line = (m: ChatMessage) => chatLine(m, this.session.seat(), names);
+    this.log.push(...chat.all().map(line));
+    chat.subscribe((news) => {
+      this.log.push(...news.map(line));
+      const others = news.filter((m) => m.from !== this.session.seat());
+      // On a phone and in stereo the log is out of sight until it is opened.
+      if (others.length && this.dialog !== 'log' && !$('log').offsetParent) {
+        box.unread += others.length;
+        this.stage.toast(line(others.at(-1)!));
+      }
+      this.showChat();
+    });
+    for (const place of [$('log'), $('modal')]) {
+      place.oninput = (e) => {
+        const input = e.target as HTMLInputElement;
+        if (input.dataset.id !== 'chat') return;
+        box.draft = input.value;
+        // The stereo pair repeats what is typed in its other copy.
+        if (this.dialog === 'log') this.render();
+      };
+      place.onkeydown = (e) => {
+        if (e.key === 'Enter' && !e.isComposing && (e.target as HTMLElement).dataset.id === 'chat') void this.say();
+      };
+    }
+    this.renderLog();
+  }
+
+  private async say() {
+    const error = await this.chat!.send();
+    if (error) this.stage.toast(t(`error.${error}`).startsWith('error.') ? t('error.generic') : t(`error.${error}`));
+    this.showChat();
+  }
+
+  private showChat() {
+    this.render();
+    this.renderLog();
+  }
+
+  /** The place to write, or nothing in a game that has no chat. */
+  private chatHtml() { return this.chat?.html(this.session.seat(), this.session.names.map(esc), esc) ?? ''; }
 
   share(): Shared {
     const { mode, dialog, ghost, tab, give, want, bankGive, counterFor, seenSeat } = this;
@@ -159,6 +211,8 @@ export class GameUI {
       case 'mode': this.mode = this.mode === arg ? null : (arg as Mode); this.ghost = null; break;
       case 'buy': await this.send({ type: 'buyCard', player }); break;
       case 'end': this.mode = null; this.dialog = null; await this.send({ type: 'endTurn', player }); break;
+      case 'chatTo': this.chat?.next(player, s.players.length); this.renderLog(); break;
+      case 'say': if (this.chat) await this.say(); break;
       case 'open': this.dialog = arg as Dialog; this.resetPickers(); this.mode = null; break;
       case 'look': setVisuals(arg as Visuals); break;
       case 'motion': setAnimations(arg === 'on'); break;
@@ -238,6 +292,7 @@ export class GameUI {
     const seat = this.session.seat();
     const covered = this.covered(s);
     if (s.turn.phase !== 'main') this.mode = null;
+    if (this.chat && this.dialog === 'log') this.chat.unread = 0;
     const stays = this.dialog === 'log' || this.dialog === 'menu' || this.dialog === 'settings' || this.dialog === 'leave';
     if (s.turn.player !== seat && s.turn.phase !== 'discard' && !stays) this.dialog = null;
     this.renderPlayers(s);
@@ -296,7 +351,7 @@ export class GameUI {
       button('buy', t('action.buy'), can('buyCard')),
       button('open', t('action.cards', { n: covered ? '?' : held }), !covered && held > 0, 'cards'),
       button('open', t('action.trade'), main, 'trade'),
-      button('open', t('action.log'), true, 'log', 'small'),
+      button('open', this.chat?.unread ? t('chat.unread', { n: this.chat.unread }) : t('action.log'), true, 'log', 'small'),
       button('open', t('action.quit'), true, 'menu', 'small'),
       this.gameInfo(s),
     ].join('');
@@ -321,7 +376,8 @@ export class GameUI {
   }
 
   private renderLog() {
-    $('log').innerHTML = this.log.slice(-40).reverse().map((l) => `<div>${esc(l)}</div>`).join('');
+    // Patched, so a message being typed here keeps its cursor.
+    patch($('log'), this.chatHtml() + this.log.slice(-40).reverse().map((l) => `<div>${esc(l)}</div>`).join(''));
   }
 
   private stepper(which: 'give' | 'want', label: string, max: (r: Resource) => number, cap = Infinity) {
@@ -392,7 +448,7 @@ export class GameUI {
       body = `<h2>${t('windfall.title')}</h2>${this.stepper('want', '', (r) => s.bank[r], n)}
         <div class="row">${close}<button class="primary" data-act="windfall" ${total(this.want) === n ? '' : 'disabled'}>${t('action.ok')}</button></div>`;
     } else if (this.dialog === 'log') {
-      body = `<div class="log-full">${this.log.slice().reverse().map((l) => `<div>${esc(l)}</div>`).join('')}</div>${close}`;
+      body = `${this.chatHtml()}<div class="log-full">${this.log.slice().reverse().map((l) => `<div>${esc(l)}</div>`).join('')}</div>${close}`;
     } else if (s.trade && s.turn.player !== seat && (!s.trade.responses[seat] || this.counterFor !== null)) {
       body = this.tradeBody(s, seat, names); // an offer is waiting for this seat's answer
     } else if (this.dialog === 'trade' && s.turn.phase === 'main') {
@@ -402,7 +458,10 @@ export class GameUI {
     const modal = $('modal');
     modal.hidden = !sheet || this.suspended;
     modal.className = covered ? 'cover' : '';
-    modal.innerHTML = sheet ? `<div class="sheet">${body}</div>` : '';
+    const html = sheet ? `<div class="sheet">${body}</div>` : '';
+    // A message being typed keeps its cursor while the others play on.
+    if (this.dialog === 'log' && modal.querySelector('.chat')) patch(modal, html);
+    else modal.innerHTML = html;
   }
 
   private tradeBody(s: GameState, seat: number, names: string[]): string {
