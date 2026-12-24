@@ -38,7 +38,8 @@ Not in this version: expansions, accounts, public matchmaking, native apps.
 The AI plays all of its own turn, trades with the bank, and accepts or declines offers. It does not make offers or
 counteroffers.
 
-A game on one device is saved in that browser and can be resumed. The regular and the stereo edition each keep their own.
+A game on one device is saved in that browser and can be resumed. The regular and the stereo edition share this one
+saved game, so it can be resumed on either. Only one tab plays it at a time. It does not move to another browser or device.
 
 ## 3. Layers
 
@@ -180,3 +181,4 @@ machine stays supported; README, "Host it", has the steps and the limits.
 | 23 Dec 2026 | Pass-and-play stays beside solo and online play |
 | 24 Dec 2026 | The raider is the hooded thief with a lantern |
 | 24 Dec 2026 | The specification and the rules are kept as text files in this repository |
+| 24 Dec 2026 | The regular and the stereo edition share one saved game |
