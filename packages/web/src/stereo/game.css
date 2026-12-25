@@ -62,3 +62,5 @@
 #game.stereo { touch-action: pan-x pan-y; }
 #game.stereo .zoom { right: .4em; bottom: .3em; z-index: 2; gap: .3em; transform: translateX(calc(10px * var(--way) * var(--k))); }
 #game.stereo .zoom button { width: 2.1em; min-height: 2.1em; padding: 0; font-size: 1.15em; }
+/* The buttons beside the pair and the burger above them (dock.ts) are for a phone held sideways: see short.css. */
+.dock, .dock-away { display: none; }

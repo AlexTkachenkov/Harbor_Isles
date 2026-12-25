@@ -161,7 +161,8 @@ stereo, two fingers can be on the same copy of the board, or one on each.
 ## Full screen
 
 "Full screen" hides the browser's own bars, which take over half the height of a phone held sideways. It is an icon in the
-top corner of the menu and of the board in the regular display, and a button in the bar in stereo. It follows the
+top corner of the menu and of the board in the regular display, and a button in the bar in stereo (behind the burger in a
+game on a phone held sideways). It follows the
 real state, so leaving with the phone's back gesture changes it too (`packages/web/src/fullscreen.ts`). Browsers that
 can't show a page in full screen, like the ones on iPhones, don't get the button. Changing the display keeps full screen on.
 
@@ -181,7 +182,11 @@ Stereo draws the menu and the game side by side, once per eye: look through the 
   kinds still work (`packages/web/src/links.ts`).
 
 On a phone held sideways (up to 500 pixels high) the bar moves beside the two pictures and the menu's rows are lower
-(`packages/web/src/stereo/short.css`).
+(`packages/web/src/stereo/short.css`). In a game, the game's own buttons stand there instead, once for both eyes, with
+"End turn" at the thumb, and a burger above them opens the bar with the display's buttons (`packages/web/src/stereo/dock.ts`).
+So the board gets the height, and the copies start wider there: 300 pixels instead of 250, about 5 cm from eye to eye. "Smaller" and
+"Bigger" are remembered apart from the size used elsewhere. One set of buttons has no depth: raised buttons need a copy
+per eye. Two linked phones, a phone held upright and a computer keep the buttons under each copy.
 
 ## The saved game
 
