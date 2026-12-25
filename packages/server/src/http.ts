@@ -37,13 +37,26 @@ function json(res: ServerResponse, status: number, value: unknown) {
   res.end(JSON.stringify(value));
 }
 
+/**
+ * Sent with the page. What the page itself may load is in its own <meta> tag (packages/web/policy.ts); here is what does
+ * not work there: no other site may show the game in a frame. Browsers apply both policies.
+ */
+const PAGE_HEADERS = {
+  'content-type': 'text/html; charset=utf-8',
+  'cache-control': 'no-cache',
+  'x-content-type-options': 'nosniff',
+  'content-security-policy': "frame-ancestors 'none'",
+  'x-frame-options': 'DENY',
+  'referrer-policy': 'strict-origin', // as in the page
+};
+
 export function makeServer(rooms: Rooms, page: () => string) {
   return createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? '/', 'http://local');
       const [, api, resource, code, verb] = url.pathname.split('/');
       if (req.method === 'GET' && url.pathname === '/') {
-        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' });
+        res.writeHead(200, PAGE_HEADERS);
         return res.end(page());
       }
       if (api !== 'api') return json(res, 404, { error: 'notFound' });

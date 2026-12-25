@@ -52,7 +52,9 @@ In `packages/web/src`:
 - `display.ts`, `visuals.ts`, `appearance.ts`, `motion.ts`, `cursor.ts` are the settings, kept per device in localStorage.
 - `i18n/en.json` has every text on screen; use `t()`. `theme.ts` has the colours.
 
-`build.mjs` bundles the page into one self-contained HTML file in `packages/web/dist/` (not committed).
+`build.mjs` bundles the page into one self-contained HTML file in `packages/web/dist/` (not committed). It also
+writes `policy.ts` into the page: what it may run and which addresses it may reach. No `onclick="..."` in markup, no `eval`;
+a new outside address goes in there.
 
 ## Drawing
 
