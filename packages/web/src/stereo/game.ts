@@ -103,10 +103,14 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
     });
   }
 
+  /** The zoom that was saved last: dragging leaves it alone, and saving takes time. */
+  let kept = 0;
   /** Both boards are zoomed and dragged alike: only what is inside the two windows changes, not their size or place. */
   const zoom = createZoom({
     look(to, x, y) {
       for (const renderer of renderers) renderer.look(to, x, y);
+      if (to === kept) return;
+      kept = to;
       try { localStorage.setItem(ZOOM_KEY, String(to)); } catch { /* private browsing */ }
     },
     drag: () => renderers[0]?.drag ?? { x: 0, y: 0 },
