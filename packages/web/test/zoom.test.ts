@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import { Camera } from '../src/render/camera.ts';
+import type { Finger } from '../src/zoom.ts';
 
 /* Just enough of a page for zoom.ts: a window of 400 x 300 with the board in it. */
 class Input {}
@@ -11,7 +12,8 @@ const { createZoom } = await import('../src/zoom.ts');
 const event = (type: string, more: object) => Object.assign(new Event(type, { cancelable: true }), more);
 const button = (way: string) => ({ dataset: { zoom: way }, disabled: false, onclick: () => {} });
 let camera: Camera, canvas: HTMLCanvasElement, out: ReturnType<typeof button>, into: ReturnType<typeof button>;
-let zoom: ReturnType<typeof createZoom>, taps: number[][], active: boolean;
+let zoom: ReturnType<typeof createZoom>, taps: number[][], active: boolean, led: boolean;
+let told: (Finger | null)[];
 
 const window400 = (left: number) => Object.assign(new EventTarget(), {
   clientWidth: 400, clientHeight: 300, setPointerCapture() {}, getBoundingClientRect: () => ({ left, top: 50 }),
@@ -24,11 +26,15 @@ beforeEach(() => {
   [out, into] = [button('-1'), button('1')];
   taps = [];
   active = true;
+  led = false;
+  told = [];
   zoom = createZoom({
     look: (to, x, y) => camera.look(to, x, y),
     drag: () => camera.drag,
     root: { querySelectorAll: () => [out, into] } as unknown as ParentNode,
     active: () => active,
+    touched: (finger) => told.push(finger),
+    led: () => led,
   });
   zoom.listen(canvas, (x, y) => taps.push([x, y]));
   zoom.look(1, 0, 0);
@@ -147,6 +153,63 @@ test('a tap counts for the copy it is on, also after a finger was lost', () => {
   touch(right, 'down', 580, 120, 3, true); touch(right, 'up', 580, 120, 3, true);
   assert.equal(rightTaps.length, 2);
   assert.deepEqual([taps, zoom.seen().zoom], [[], 1]);
+});
+
+/* Two linked phones (stereo/duo.ts). The other phone's finger lies right of this screen. */
+const beyond = (x: number): Finger => ({ x: 0, y: 0, screen: { x, y: 200 } });
+
+test('one finger here and one on another screen pinch, whichever moves, and neither order nor lifting taps', () => {
+  for (const farFirst of [true, false]) {
+    zoom.look(1, 0, 0);
+    if (farFirst) zoom.far(beyond(500));
+    pointer('down', 200, 150); // at 300 on the screen
+    if (!farFirst) zoom.far(beyond(500));
+    assert.equal(zoom.paired(), true);
+    zoom.far(beyond(600));
+    near(zoom.seen().zoom, 1.5);
+    pointer('move', 100, 150);
+    near(zoom.seen().zoom, 2);
+    zoom.far(null);
+    assert.equal(zoom.paired(), false);
+    const { x, y } = zoom.seen();
+    pointer('move', 110, 155); // what stays drags on from here
+    assert.deepEqual(zoom.seen(), { zoom: 2, x: x + 10, y: y + 5 });
+    pointer('up', 110, 155);
+  }
+  assert.equal(taps.length, 0);
+});
+
+test('the finger on another screen alone does nothing, nor beside two here', () => {
+  zoom.far(beyond(500)); zoom.far(beyond(700));
+  assert.equal(zoom.seen().zoom, 1);
+  pointer('down', 150, 150, 1); pointer('down', 250, 150, 2);
+  assert.equal(zoom.paired(), false);
+  zoom.far(beyond(900));
+  assert.equal(zoom.seen().zoom, 1);
+  pointer('move', 350, 150, 2);
+  near(zoom.seen().zoom, 2);
+});
+
+test('the one finger here is told of from the middle of the board, and not while there are two', () => {
+  pointer('down', 210, 160); pointer('move', 212, 160);
+  assert.deepEqual(told, [{ x: 10, y: 10, screen: { x: 310, y: 210 } }, { x: 12, y: 10, screen: { x: 312, y: 210 } }]);
+  pointer('down', 300, 160, 2); pointer('move', 320, 160, 2); pointer('up', 320, 160, 2); pointer('up', 212, 160);
+  assert.deepEqual(told.slice(2).map((f) => f && f.x), [null, 12, null]);
+});
+
+test('while another screen moves the board one finger here does not, and then drags on without a jump', () => {
+  zoom.look(3, 0, 0);
+  led = true;
+  pointer('down', 200, 150); pointer('move', 240, 150);
+  assert.deepEqual(zoom.seen(), { zoom: 3, x: 0, y: 0 });
+  zoom.look(4, 20, 0);
+  led = false;
+  pointer('move', 250, 150);
+  assert.deepEqual(zoom.seen(), { zoom: 4, x: 30, y: 0 });
+  pointer('up', 250, 150);
+  led = true;
+  pointer('down', 200, 150); pointer('up', 200, 150);
+  assert.equal(taps.length, 0);
 });
 
 test('the buttons stop at the whole board and at eight times', () => {

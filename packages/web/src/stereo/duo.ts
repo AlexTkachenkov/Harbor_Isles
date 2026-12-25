@@ -13,8 +13,8 @@ import type { LocalSession } from '../session/local.ts';
 import type { Session } from '../session/session.ts';
 import type { GameUI, PairedBoard } from '../ui.ts';
 import {
-  moment, readFrame, readSettings, readTap, unplayed,
-  type HostLink, type Link, type MirrorLink, type Screen, type Settings,
+  moment, pinching, readFrame, readSettings, readTap, unplayed,
+  type HostLink, type Link, type MirrorLink, type Screen, type Settings, type Touch,
 } from './duo-protocol.ts';
 import type { StereoGame } from './game.ts';
 import { qrSvg } from './qr.ts';
@@ -39,6 +39,8 @@ const SCALE = { cross: 1, through: 0.8, min: 0.4, step: 0.05 };
 const TICKET = 'harbor-isles.stereo.duo';
 const SCALE_KEY = 'harbor-isles.stereo.duo.scale';
 const PATIENCE = 6000;
+/** A finger on the second phone: how often its moves are told, how often it says that it is still there, and when it is taken for lost. */
+const FINGER = { step: 50, still: 500, lost: 2000 };
 interface Ticket { role: 'host' | 'mirror'; code: string; side: 0 | 1 }
 /** The link this tab had before a reload, if any. */
 export function kept(): Ticket | null {
@@ -83,6 +85,12 @@ export function createDuo(host: DuoHost) {
   let sent = '';
   /** When this phone last zoomed or dragged. */
   let movedAt = 0;
+  /** The finger on the second phone, and whether it has been part of a pinch since it came down. */
+  let far: Touch | null = null;
+  let pinched = false;
+  let farLost: ReturnType<typeof setTimeout> | undefined;
+  /** See Settings.pinch. */
+  let pinch = 0;
 
   // Mirroring.
   let mirrored: MirrorSession | null = null;
@@ -90,6 +98,10 @@ export function createDuo(host: DuoHost) {
   let played = 0;
   let settings: Settings | null = null;
   let waiting: ReturnType<typeof setTimeout> | undefined;
+  /** The finger here, and what the first phone last heard of it. */
+  let near: Touch | null = null;
+  let told: { near: Touch | null; at: number } = { near: null, at: 0 };
+  let telling: ReturnType<typeof setInterval> | undefined;
 
   /* ---------- the pieces on screen ---------- */
 
@@ -131,7 +143,9 @@ export function createDuo(host: DuoHost) {
     Math.max(160, Math.min(view.clientWidth - 4, (view.clientHeight - 4) / TALL)) * scale();
   function size() {
     host.menu.style.setProperty('--duo', String(scale()));
-    if (made) host.board().setWidth(side === null ? null : sizing);
+    if (!made) return;
+    host.board().side = side ?? 0;
+    host.board().setWidth(side === null ? null : sizing);
   }
 
   /** Show one copy, the one for this side, or both again (null). */
@@ -314,6 +328,10 @@ export function createDuo(host: DuoHost) {
     mirrorUi = null;
     settings = null;
     clearTimeout(waiting);
+    clearInterval(telling);
+    near = null;
+    if (made) host.board().led = false;
+    reach(null);
     keep(null);
     void awake(false);
     hide();
@@ -348,13 +366,33 @@ export function createDuo(host: DuoHost) {
     const chosen = (what: string) => host.game.querySelector<HTMLElement>(`[data-${what}].on`)?.getAttribute(`data-${what}`) ?? 'current';
     const next: Settings = {
       side: hostSide ? 0 : 1, cross: crossed(), buttons: chosen('buttons'), spots: chosen('spots'),
-      look: made ? host.board().getLook() : { zoom: 1, x: 0, y: 0 },
+      look: made ? host.board().getLook() : { zoom: 1, x: 0, y: 0 }, pinch,
     };
     const text = JSON.stringify(next);
     if (text !== sent) hosting.settings((sent = text));
   }
 
+  /** The second phone's finger is here now. With one on this phone it pinches, and this phone does the zooming for both. */
+  function reach(at: Touch | null) {
+    clearTimeout(farLost);
+    // Its lift may never arrive, and then every drag here would be taken for a pinch.
+    if (at) farLost = setTimeout(() => reach(null), FINGER.lost);
+    if (at && !far) pinched = false;
+    far = at;
+    if (made) host.board().setFar(at);
+    paired();
+  }
+  /** Tell the second phone when a pinch across the two starts and ends. */
+  function paired() {
+    const now = made && host.board().paired();
+    if (now) pinched = true;
+    if (now === pinching(pinch)) return;
+    pinch++;
+    sendSettings();
+  }
+
   function swap() {
+    reach(null);
     hostSide = hostSide ? 0 : 1;
     if (hosting) keep({ role: 'host', code: hosting.code, side: hostSide });
     layout(hostSide);
@@ -372,15 +410,18 @@ export function createDuo(host: DuoHost) {
     const ui = host.ui();
     if (tap.do === 'look') {
       // Zooming moves no piece, so only the settings go back.
-      if (now) host.board().setLook(tap.look);
+      if (now && tap.pinch === pinch && !pinching(pinch)) host.board().setLook(tap.look);
       return sendSettings();
     }
+    if (tap.do === 'finger') return reach(now ? tap.at : null);
     got++;
     if (tap.do === 'swap') swap();
     else if (tap.do === 'cross') { if (tap.cross !== crossed()) crossButton()?.click(); }
     else if (now && ui && tap.on === moment(now)) {
-      if (tap.do === 'spot') ui.tapSpot(tap.spot);
-      else {
+      if (tap.do === 'spot') {
+        // Lifted before it heard that it was pinching.
+        if (!pinched) ui.tapSpot(tap.spot);
+      } else {
         // Only what this screen offers right now can be pressed.
         const button = [...host.game.querySelectorAll<HTMLButtonElement>('.eye[data-side="0"] [data-act]')].find((el) =>
           el.dataset.act === tap.act && (el.dataset.arg ?? '') === tap.arg && !el.disabled && !el.closest('[hidden]'));
@@ -438,6 +479,8 @@ export function createDuo(host: DuoHost) {
   function apply(text: string) {
     const next = readSettings(text);
     if (!next) return;
+    // The first phone zooms for both while a finger is on each, and says where that ended.
+    const led = pinching(next.pinch) || (!!settings && settings.pinch !== next.pinch);
     settings = next;
     if (next.side !== side) layout(next.side);
     if (next.cross !== crossed()) crossButton()?.click();
@@ -446,8 +489,9 @@ export function createDuo(host: DuoHost) {
       const button = [...host.game.querySelectorAll<HTMLElement>(`[data-${what}]`)].find((el) => el.getAttribute(`data-${what}`) === next[what]);
       if (button && !button.classList.contains('on')) button.click();
     }
+    host.board().led = !!mirroring && pinching(next.pinch);
     // While fingers here are moving the board, the first phone's answers lag behind them.
-    if (mirrored && Date.now() - movedAt > 600) host.board().setLook(next.look);
+    if (mirrored && (led || Date.now() - movedAt > 600)) host.board().setLook(next.look);
   }
 
   function send(tap: object) {
@@ -463,9 +507,26 @@ export function createDuo(host: DuoHost) {
     movedAt = Date.now();
     pending ??= setTimeout(() => {
       pending = undefined;
-      if (mirroring) mirroring.tap(JSON.stringify({ do: 'look', look: host.board().getLook() }));
+      if (mirroring) mirroring.tap(JSON.stringify({ do: 'look', look: host.board().getLook(), pinch: settings?.pinch ?? 0 }));
       else sendSettings();
-    }, 100);
+    }, pinching(pinch) ? FINGER.step : 100);
+  }
+
+  /** The one finger on this phone's board came, moved or went. */
+  function touched(next: Touch | null) {
+    if (!mirroring) return paired();
+    const changed = !near !== !next;
+    near = next;
+    if (!changed) return; // its moves are told in steps
+    clearInterval(telling);
+    tell();
+    if (near) telling = setInterval(() => {
+      if (near !== told.near || Date.now() - told.at >= FINGER.still) tell();
+    }, FINGER.step);
+  }
+  function tell() {
+    told = { near, at: Date.now() };
+    mirroring?.tap(JSON.stringify({ do: 'finger', at: near }));
   }
 
   // Crossed or not is one choice for both phones, whichever phone it is made on.
@@ -485,6 +546,7 @@ export function createDuo(host: DuoHost) {
     boardMade() {
       made = true;
       host.board().onLook = moved;
+      host.board().onTouch = touched;
       bars();
       size();
       sendSettings();
