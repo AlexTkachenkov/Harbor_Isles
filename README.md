@@ -131,7 +131,7 @@ behind the proxy counts as one visitor sharing the limits below (the log says so
 the sole way in: with Caddy on the same machine publish the port as `"127.0.0.1:8787:8787"`; with Caddy in Docker
 remove `ports:`.
 
-Limits per visitor, kept in memory (`packages/server/src/http.ts`; IPv6 visitors count by their /64 network):
+Limits per visitor, kept in memory (`packages/server/src/limiter.ts`, `http.ts`; IPv6 visitors count by their /64 network):
 
 | What | At once | Then |
 |---|---|---|
