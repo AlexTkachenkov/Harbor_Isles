@@ -68,6 +68,14 @@ function around(line: Spot[], by: number): Spot[] {
 
 /** How many of the first boatShapes() are waves on the water: three rings going out and the foam at the hull. */
 export const FOAM = 4;
+/** How many of them change shape as the boat bobs: the waves, and the sides of the hull that go into the water. The rest only rises and sinks. */
+export const WET = FOAM + OUTLINE.length;
+
+/** How far the boat has risen above its middle height, in board units, and the most it ever does. */
+export const boatRise = (time: number, phase = 0) => SIZE * TRAVEL * Math.sin(time * PACE + phase);
+export const MOST_RISE = SIZE * TRAVEL;
+/** The part of the boat that keeps its shape, at its middle height. */
+export const boatBody = (colour: string, view: Vec) => boatShapes(0, colour, view).slice(WET);
 
 /** The boat's shadow on the water. It stays put while the boat bobs. */
 export function boatShadow(): Shape {
@@ -83,11 +91,11 @@ export function boatShadow(): Shape {
 /**
  * The boat at `time` seconds, in the harbor's colour. `phase` sets boats apart, so that they do not
  * all rise together. `view` points from the boat to the camera. Foam comes first, FOAM shapes of it: it
- * can never show through the boat, and renderer.ts lays the piers over it.
+ * can never show through the boat, and renderer.ts lays the piers over it. `wet` leaves out all but the first WET.
  */
-export function boatShapes(time: number, colour: string, view: Vec, phase = 0): Shape[] {
+export function boatShapes(time: number, colour: string, view: Vec, phase = 0, wet = false): Shape[] {
   const shapes: Shape[] = [];
-  const off = SIZE * (TRAVEL * Math.sin(time * PACE + phase) - SINK);
+  const off = boatRise(time, phase) - SIZE * SINK;
   /** Boat coordinates to the world: x, y on the water and height, nothing below the water. */
   const at = (u: number, v: number, up: number): Vec => [
     SIZE * (u * Math.cos(TURN) - v * Math.sin(TURN)),
@@ -145,6 +153,7 @@ export function boatShapes(time: number, colour: string, view: Vec, phase = 0): 
   const belly = OUTLINE.map(([u, v]) => at(u * 0.98, v * 1.02, MID));
   const top = OUTLINE.map(([u, v]) => at(u, v, HIGH));
   solid([...line.map((p) => at(...p.spot, p.up)), ...belly], walls, HULL, at(0, 0, MID), true);
+  if (wet) return shapes;
   solid([...belly, ...top], walls, TRIM, at(0, 0, MID), true);
   solid(top, [OUTLINE.map((_, i) => i)], DECK, at(0, 0, HIGH - 1));
 
