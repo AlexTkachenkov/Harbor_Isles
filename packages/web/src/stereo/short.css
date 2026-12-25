@@ -39,8 +39,8 @@
   .dock-buttons button.dressed { position: relative; opacity: 1; background: transparent; border-color: transparent; color: transparent; outline: 0; }
   .dock-buttons button.dressed:focus-visible { outline: 2px solid var(--accent); }
   /* The bar opens under the burger, over the buttons, so that the pair stays in view while its size is changed. */
-  #game.stereo:not(.duo) > .stereo-bar { position: absolute; z-index: 8; right: 0; top: 50px; width: 164px; max-height: calc(100% - 50px); align-content: start; visibility: hidden; }
-  #game.stereo:not(.duo) > .stereo-bar.open { visibility: visible; box-shadow: -4px 6px 16px rgba(0, 0, 0, .3); border-radius: 0 0 0 12px; }
+  #game.stereo:not(.duo) > .stereo-bar { position: absolute; z-index: 8; right: 0; top: 50px; bottom: 0; width: 164px; align-content: start; visibility: hidden; }
+  #game.stereo:not(.duo) > .stereo-bar.open { visibility: visible; }
   #game.stereo:not(.duo) > .stereo-bar button { min-height: 38px; }
   #game.stereo:not(.duo) > .stereo-bar > [data-cross], #game.stereo:not(.duo) > .stereo-bar > [data-regular] { grid-column: span 2; }
   #game.stereo:not(.duo) > .dock-away { display: block; position: absolute; inset: 0; z-index: 7; }

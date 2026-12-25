@@ -196,3 +196,4 @@ machine stays supported; README, "Host it", has the steps and the limits.
 | 24 Dec 2026 | The regular and the stereo edition share one saved game, and there is never a second one |
 | 24 Dec 2026 | The regular edition zooms like the stereo one |
 | 24 Dec 2026 | The regular and the stereo page become one page, with the display as a setting |
+| 25 Dec 2026 | Stereo on a phone held sideways: the game's buttons go to the right of the pair, the display's buttons behind a burger |

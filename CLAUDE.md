@@ -44,7 +44,8 @@ In `packages/web/src`:
 - `fullscreen.ts` is the "Full screen" button in both displays. Its markup comes from `fullButton()`; one listener does the rest.
 - `render/` draws the board on a canvas: see "Drawing".
 - `stereo/` is the side-by-side 3D display: the same game drawn once per eye, its menu, pointer, and `duo*` for one
-  seat split over two phones. `short.css` is its layout for a phone held sideways: the bar beside the pair, lower rows.
+  seat split over two phones. `short.css` is its layout for a phone held sideways: the bar beside the pair, lower rows,
+  and in a game one set of buttons beside the pair with the bar behind a burger (`dock.ts` repeats what `ui.ts` wrote).
 - `turn-call.ts` is the short call when your own turn starts, alone in its file so that it can be replaced;
   `turn-sign.ts` holds the signs that stay until the turn ends.
 - `display.ts`, `visuals.ts`, `appearance.ts`, `motion.ts`, `cursor.ts` are the settings, kept per device in localStorage.
