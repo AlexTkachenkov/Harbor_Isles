@@ -32,6 +32,12 @@ export class Camera {
   /** Stereo depth is counted from the ground in the middle of the window. */
   private middle = 0;
 
+  /**
+   * Pixels of the canvas in a CSS pixel. The board is only dragged by whole ones, so that a picture of
+   * a part of it fits wherever it is dragged. 0 leaves the drag as it is asked for.
+   */
+  grid = 0;
+
   private eye: number;
 
   /**
@@ -97,7 +103,8 @@ export class Camera {
   private settle() {
     const within = (want: number, board: number, window: number) => {
       const room = Math.max(0, (board * this.zoom - window) / 2);
-      return Math.min(room, Math.max(-room, want));
+      const got = Math.min(room, Math.max(-room, want));
+      return this.grid ? Math.trunc(got * this.grid) / this.grid : got;
     };
     this.panX = within(this.wantX, this.boardWidth, this.width);
     this.panY = within(this.wantY, this.boardHeight, this.height);
