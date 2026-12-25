@@ -182,11 +182,12 @@ Stereo draws the menu and the game side by side, once per eye: look through the 
   kinds still work (`packages/web/src/links.ts`).
 
 On a phone held sideways (up to 500 pixels high) the bar moves beside the two pictures and the menu's rows are lower
-(`packages/web/src/stereo/short.css`). In a game, the game's own buttons stand there instead, once for both eyes, with
-"End turn" at the thumb, and a burger above them opens the bar with the display's buttons (`packages/web/src/stereo/dock.ts`).
-So the board gets the height, and the copies start wider there: 300 pixels instead of 250, about 5 cm from eye to eye. "Smaller" and
-"Bigger" are remembered apart from the size used elsewhere. One set of buttons has no depth: raised buttons need a copy
-per eye. Two linked phones, a phone held upright and a computer keep the buttons under each copy.
+(`packages/web/src/stereo/short.css`). In a game, a burger in the corner opens that bar, and the game's buttons are in a
+drawer under the board of each copy, opened with ▲ beside the resources (`packages/web/src/stereo/drawer.ts`). While it is closed the
+board gets the height; "Roll" and "End turn" stay out, beside the prompt. The drawer is remembered open or closed. The copies
+start wider there: 320 pixels instead of 250, 5 to 6 cm from eye to eye. "Smaller" and "Bigger" are remembered apart from
+the size used elsewhere. The buttons have to be in both copies: one set beside them, tried on 25 December 2026, has no
+depth. Two linked phones, a phone held upright and a computer show all buttons under each copy.
 
 ## The saved game
 

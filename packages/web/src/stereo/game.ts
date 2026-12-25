@@ -13,15 +13,15 @@ import type { PairedBoard } from '../ui.ts';
 import { illustrated } from '../visuals.ts';
 import { createZoom, zoomButtons } from '../zoom.ts';
 import { isDark, onAppearance } from '../appearance.ts';
-import { createDock } from './dock.ts';
+import { createBurger, createDrawer, drawerButton } from './drawer.ts';
 import { depthAt, dress, ground, undress } from './faces.ts';
 import { seeded, twin } from './pair.ts';
 import { attachPointer } from './pointer.ts';
 
-/** Copy widths in pixels. `beside`: the usual one where the buttons stand beside the pair (dock.ts), about 5 cm from eye to eye. */
-const SIZE = { usual: 250, beside: 300, min: 160, max: 430, step: 20 };
+/** Copy widths in pixels. `sideways`: the usual one on a phone held sideways, 5 to 6 cm from eye to eye. */
+const SIZE = { usual: 250, sideways: 320, min: 160, max: 430, step: 20 };
 const GAP = 12;
-const SIZE_KEY = 'harbor-isles.stereo.size', BESIDE_KEY = 'harbor-isles.stereo.size.beside';
+const SIZE_KEY = 'harbor-isles.stereo.size', SIDEWAYS_KEY = 'harbor-isles.stereo.size.beside';
 const ZOOM_KEY = 'harbor-isles.stereo.zoom';
 /** How far a fully raised button stands out, in pixels between the copies at the usual size. */
 const BUTTON_RISE = 1.4;
@@ -51,10 +51,11 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
   left.innerHTML = '<i class="focus-dot"></i>';
   left.append(find('players'), find('board'), find('panel'), find('modal'));
   left.querySelector('#board')!.insertAdjacentHTML('beforeend', zoomButtons());
+  left.querySelector('#hand')!.insertAdjacentHTML('afterend', drawerButton());
   left.insertAdjacentHTML('beforeend', '<i class="pointer" hidden></i>');
   const right = left.cloneNode(true) as HTMLElement;
   right.setAttribute('aria-hidden', 'true');
-  for (const button of right.querySelectorAll<HTMLButtonElement>('[data-zoom]')) button.tabIndex = -1;
+  for (const button of right.querySelectorAll<HTMLButtonElement>('[data-zoom], .drawer')) button.tabIndex = -1;
   left.dataset.side = '0';
   right.dataset.side = '1';
   const eyes = [left, right];
@@ -73,7 +74,7 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
   const pair = game.querySelector<HTMLElement>('.eyes')!;
   pair.append(left, right);
   const view = game.querySelector<HTMLElement>('.stereo-view')!;
-  const dock = createDock(game);
+  const burger = createBurger(game);
 
   const within = <T extends HTMLElement>(eye: HTMLElement, id: string) => eye.querySelector<T>(`#${id}`)!;
   let cross = false;
@@ -87,21 +88,19 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
   onAppearance(() => { floor = undefined; dressButtons(); });
   /** The illustrated look has low dotted buttons on dotted ground; the simple one the ordinary ones. */
   function dressButtons() {
-    // Beside the pair there is one set for both eyes, so nothing in it can rise.
-    const sets = dock.shown() ? [{ box: dock.grid, shift: 0 }]
-      : eyes.map((eye, side) => ({ box: within(eye, 'actions'), shift: buttonShift(side) }));
-    for (const { box, shift } of sets) {
+    eyes.forEach((eye, side) => {
+      const box = within(eye, 'actions');
       box.classList.toggle('dotted', illustrated());
       if (illustrated()) {
         floor ??= ground(isDark());
         box.style.backgroundImage = floor.image;
         box.style.backgroundSize = `${floor.width}px ${floor.height}px`;
       } else box.style.backgroundImage = '';
-      for (const button of box.querySelectorAll('button')) {
-        if (illustrated()) dress(button, shift, scale());
+      for (const button of eye.querySelectorAll<HTMLButtonElement>('.drawer, #actions button')) {
+        if (illustrated()) dress(button, buttonShift(side), scale());
         else undress(button);
       }
-    }
+    });
   }
 
   /** Both boards are zoomed and dragged alike: only what is inside the two windows changes, not their size or place. */
@@ -150,29 +149,28 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
     dressButtons();
   }
 
-  /** The width picked for each place of the buttons, or 0: beside the pair there is room for wider copies. */
-  const picked = { usual: 0, beside: 0 };
-  const place = () => (dock.shown() ? 'beside' : 'usual');
+  /** The width picked for each way of holding the phone, or 0. */
+  const picked = { usual: 0, sideways: 0 };
+  const held = () => (burger.shown() ? 'sideways' : 'usual');
   let sizing: ((view: HTMLElement) => number) | null = null;
   function fit() {
     const room = view.clientWidth;
     if (!room) return;
-    const at = place();
+    const at = held();
     const width = Math.floor(sizing ? sizing(view) : Math.min(Math.max(picked[at] || SIZE[at], SIZE.min), SIZE.max, (room - 3 * GAP) / 2));
     game.style.setProperty('--w', `${width}px`);
     game.style.setProperty('--k', String(width / SIZE.usual));
   }
   new ResizeObserver(fit).observe(view);
   // The button pictures are made to measure, so remake them when the copies change size.
-  const measure = new ResizeObserver(dressButtons);
-  measure.observe(within(left, 'actions'));
-  measure.observe(dock.grid);
+  new ResizeObserver(dressButtons).observe(within(left, 'actions'));
+  createDrawer(game, dressButtons);
 
   for (const button of game.querySelectorAll<HTMLButtonElement>('[data-size]')) {
     button.onclick = () => {
-      const at = place();
+      const at = held();
       picked[at] = Math.min(SIZE.max, Math.max(SIZE.min, (left.offsetWidth || SIZE[at]) + Number(button.dataset.size) * SIZE.step));
-      try { localStorage.setItem(at === 'beside' ? BESIDE_KEY : SIZE_KEY, String(picked[at])); } catch { /* private browsing */ }
+      try { localStorage.setItem(at === 'sideways' ? SIDEWAYS_KEY : SIZE_KEY, String(picked[at])); } catch { /* private browsing */ }
       fit();
     };
   }
@@ -199,7 +197,7 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
     if (button) {
       const from = button.getBoundingClientRect(), box = eyes[side]!.getBoundingClientRect();
       const inX = x - (from.left - box.left), inY = y - (from.top - box.top);
-      const twinOf = eyes[other]!.querySelectorAll('#actions button')[[...eyes[side]!.querySelectorAll('#actions button')].indexOf(button)]!;
+      const twinOf = eyes[other]!.querySelectorAll('button.dressed')[[...eyes[side]!.querySelectorAll('button.dressed')].indexOf(button)]!;
       const apart = twinOf.getBoundingClientRect().left - eyes[other]!.getBoundingClientRect().left - (from.left - box.left);
       return apart + (buttonShift(other) - buttonShift(side)) * depthAt(button, inX, inY, scale());
     }
@@ -228,9 +226,9 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
     show() {
       try {
         picked.usual = Number(localStorage.getItem(SIZE_KEY));
-        picked.beside = Number(localStorage.getItem(BESIDE_KEY));
+        picked.sideways = Number(localStorage.getItem(SIDEWAYS_KEY));
       } catch { /* private browsing */ }
-      dock.close();
+      burger.close();
       if (menu.classList.contains('cross') !== cross) setEyes(!cross);
       for (const eye of eyes) within(eye, 'fx').innerHTML = '';
       last = undefined;
@@ -249,7 +247,6 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
         to.hidden = from.hidden;
         for (const button of to.querySelectorAll('button')) button.tabIndex = -1;
       }
-      dock.update(within(left, 'actions'), !within(left, 'modal').hidden);
       draw(last);
       dressButtons();
       // The right copy was rebuilt, perhaps under a still pointer.
