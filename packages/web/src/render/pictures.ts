@@ -36,6 +36,8 @@ interface Picture {
   /** The picture's corner, in its own pixels from the corner of the window. */
   left: number;
   top: number;
+  /** Smaller than it could be, for a part that is far away. */
+  rough: boolean;
   /** An earlier, small one for when this one is let go. */
   small: Picture | null;
 }
@@ -49,6 +51,8 @@ export interface Part {
   box: () => Box;
   /** Paints it where it is now, in CSS pixels. */
   paint: (on: CanvasRenderingContext2D) => void;
+  /** It takes long to paint, so it may come a few drawings later than the rest. A small picture of it is always kept. */
+  slow?: boolean;
 }
 
 /** Whole pixels and a part of one that together come nearest to `down` pixels. */
@@ -68,8 +72,10 @@ export class Pictures {
   /** The parts asked for since the last full drawing began, and those of them that are near the window. */
   private asked = new Set<string>();
   private near = new Set<string>();
-  /** Parts just outside the window that have no sharp picture yet. */
+  /** Parts just outside the window that have no sharp picture yet, and slow ones farther away that have none at all. */
   private ahead: (() => void)[] = [];
+  private later: (() => void)[] = [];
+  private first = true;
   /** Where the board was in the last full drawing, and where it last rested. */
   private view = '';
   private rested = '';
@@ -94,10 +100,12 @@ export class Pictures {
     this.width = width;
     this.height = height;
     // Nothing to stretch yet.
-    if (!this.kept.size) this.rested = view;
+    this.first = !this.kept.size;
+    if (this.first) this.rested = view;
     this.asked.clear();
     this.near.clear();
     this.ahead = [];
+    this.later = [];
     this.spent = 0;
     this.stale = false;
   }
@@ -127,26 +135,27 @@ export class Pictures {
 
   /** Paint what lies just outside the window, one after the other. */
   private next() {
-    if (this.ahead.length) this.timer = window.setTimeout(() => { this.ahead.shift()?.(); this.next(); }, PAUSE);
+    const paint = this.ahead.shift() ?? this.later.shift();
+    if (paint) this.timer = window.setTimeout(() => { paint(); this.next(); }, PAUSE);
   }
 
   /** Put a part on the board, `down` CSS pixels lower. `moves` is for what goes up and down all the time. */
-  put(c: CanvasRenderingContext2D, { key, at, box, paint }: Part, down = 0, moves = false) {
+  put(c: CanvasRenderingContext2D, { key, at, box, paint, slow = false }: Part, down = 0, moves = false) {
     const ratio = c.getTransform().a;
     const parts = moves && at.scale * ratio < FINE ? PARTS : 1;
     const { whole, part } = steps(down * ratio, parts);
     const name = moves ? `${key}/${part}` : key;
     let picture = this.kept.get(name);
-    const sharp = picture && picture.ratio === ratio && Math.abs(picture.at.scale / at.scale - 1) < 1e-6;
+    const sharp = picture && !picture.rough && picture.ratio === ratio && Math.abs(picture.at.scale / at.scale - 1) < 1e-6;
     const room = picture ? this.place(picture, at) : box();
     const far = outside(room, this.width, this.height);
     if (this.drawing) {
       this.asked.add(key);
       if (far < AHEAD) this.near.add(key);
     }
-    const make = () => {
+    const make = (most = LARGEST) => {
       const before = this.kept.get(name);
-      const made = this.picture(at, box(), paint, ratio, part / parts);
+      const made = this.picture(at, box(), paint, ratio, part / parts, most);
       if (!made) return undefined;
       if (before) made.small = area(before) <= SMALL && area(before) < area(made) ? before : before.small;
       if (made.small) made.small.small = null;
@@ -155,10 +164,11 @@ export class Pictures {
     };
     if (far) {
       if (this.drawing && far < AHEAD && !sharp) this.ahead.push(() => void make());
+      else if (this.drawing && slow && !picture) this.later.push(() => void make(Math.sqrt(SMALL)));
       return;
     }
     if (!sharp && (!picture || this.view === this.rested)) {
-      if (!picture || this.spent < BUDGET) {
+      if (this.spent < BUDGET || (!picture && (this.first || !slow))) {
         const start = performance.now();
         picture = make();
         this.spent += performance.now() - start;
@@ -184,9 +194,9 @@ export class Pictures {
     return { left: x, top: y, right: x + (canvas.width / fine) * k, bottom: y + (canvas.height / fine) * k };
   }
 
-  private picture(at: Point, box: Box, paint: Part['paint'], ratio: number, lower: number): Picture | null {
+  private picture(at: Point, box: Box, paint: Part['paint'], ratio: number, lower: number, most: number): Picture | null {
     // Its pixels line up with those of the board, unless it has to be smaller than it is shown.
-    const fine = Math.min(ratio, LARGEST / (box.right - box.left), LARGEST / (box.bottom - box.top));
+    const fine = Math.min(ratio, most / (box.right - box.left), most / (box.bottom - box.top));
     const left = Math.floor(box.left * fine), top = Math.floor(box.top * fine);
     const canvas = document.createElement('canvas');
     canvas.width = Math.ceil(box.right * fine) - left;
@@ -195,6 +205,6 @@ export class Pictures {
     const on = canvas.getContext('2d')!;
     on.setTransform(fine, 0, 0, fine, -left, -top + lower);
     paint(on);
-    return { canvas, at, ratio, fine, left, top, small: null };
+    return { canvas, at, ratio, fine, left, top, rough: most < LARGEST && fine < ratio, small: null };
   }
 }

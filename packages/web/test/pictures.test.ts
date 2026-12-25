@@ -32,7 +32,7 @@ test('a board in a window with pixels is dragged by whole ones', () => {
 /* A canvas that only counts, and a clock that is turned by hand. */
 const real = { document: globalThis.document, window: globalThis.window, clearTimeout: globalThis.clearTimeout };
 afterEach(() => { Object.assign(globalThis, real); });
-function setting() {
+function setting(slow = false) {
   let due: (() => void) | null = null, redraws = 0;
   const context = (canvas: object) => ({ canvas, puts: [] as number[][], getTransform: () => ({ a: 2 }), setTransform() {}, save() {}, restore() {}, drawImage(_: unknown, ...at: number[]) { this.puts.push(at); } });
   Object.assign(globalThis, {
@@ -41,7 +41,7 @@ function setting() {
   });
   const pictures = new Pictures(() => { redraws++; }), c = context({ width: 200, height: 200 });
   let painted = 0;
-  const part = (x: number, scale = 10): Part => ({ key: 'house', at: { x, y: 50, scale }, box: () => ({ left: x - scale, right: x + scale, top: 50 - scale, bottom: 50 + scale }), paint: () => { painted++; } });
+  const part = (x: number, scale = 10): Part => ({ key: 'house', at: { x, y: 50, scale }, box: () => ({ left: x - scale, right: x + scale, top: 50 - scale, bottom: 50 + scale }), paint: () => { painted++; }, slow });
   const draw = (x: number, scale = 10) => { pictures.begin(`${x} ${scale}`, 100, 100); pictures.put(c as unknown as CanvasRenderingContext2D, part(x, scale)); pictures.end(); return c.puts.at(-1)!; };
   return { draw, painted: () => painted, redraws: () => redraws, wait: () => { const f = due; due = null; f?.(); } };
 }
@@ -65,6 +65,11 @@ test('what lies just outside the window is painted while the board rests, and wh
   assert.equal(painted(), 0);
   wait();
   assert.equal(painted(), 1);
+  // A slow one that is far away gets a small picture, so that there is something to show when it comes near.
+  const slow = setting(true);
+  slow.draw(300);
+  slow.wait();
+  assert.equal(slow.painted(), 1);
   const far = setting();
   far.draw(300);
   far.wait();

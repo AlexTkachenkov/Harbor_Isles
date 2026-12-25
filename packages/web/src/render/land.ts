@@ -47,7 +47,7 @@ export class Land {
   draw(c: CanvasRenderingContext2D, hexes: Hex[], pictures: Pictures) {
     for (const hex of [...hexes].sort((a, b) => a.y - b.y)) {
       const { layers, top } = tile(hex.terrain);
-      this.put(c, hex, `tile ${hex.terrain}`, layers, top, pictures);
+      this.put(c, hex, `tile ${hex.terrain}`, layers, top, pictures, true);
     }
   }
 
@@ -56,12 +56,13 @@ export class Land {
     for (const hex of hexes) if (hex.terrain === 'field') this.put(c, hex, 'mill', [mill], tile('field').top, pictures);
   }
 
-  private put(c: CanvasRenderingContext2D, hex: Hex, name: string, layers: Face[][], top: number, pictures: Pictures) {
+  private put(c: CanvasRenderingContext2D, hex: Hex, name: string, layers: Face[][], top: number, pictures: Pictures, slow = false) {
     pictures.put(c, {
       key: `${name} ${hex.x} ${hex.y}`,
       at: this.place(hex, [0, 0, 0]),
       box: () => this.box(hex, top),
       paint: (on) => { for (const layer of layers) this.faces(on, hex, layer); },
+      slow,
     });
   }
 
