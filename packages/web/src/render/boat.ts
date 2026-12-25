@@ -71,9 +71,8 @@ export const FOAM = 4;
 /** How many of them change shape as the boat bobs: the waves, and the sides of the hull that go into the water. The rest only rises and sinks. */
 export const WET = FOAM + OUTLINE.length;
 
-/** How far the boat has risen above its middle height, in board units, and the most it ever does. */
+/** How far the boat has risen above its middle height, in board units. */
 export const boatRise = (time: number, phase = 0) => SIZE * TRAVEL * Math.sin(time * PACE + phase);
-export const MOST_RISE = SIZE * TRAVEL;
 /** The part of the boat that keeps its shape, at its middle height. */
 export const boatBody = (colour: string, view: Vec) => boatShapes(0, colour, view).slice(WET);
 
