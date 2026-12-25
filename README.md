@@ -124,6 +124,9 @@ If Caddy itself runs in Docker, put both on one network and use `reverse_proxy h
 
 A seat's token travels in a request header, never in the address, so it stays out of access logs.
 
+The server forbids other sites to show the game in a frame. What the page itself may load is in the page (see "What the
+page may load").
+
 The `TRUST_PROXY` setting mentioned in `compose.yaml` belongs to server work that is not released yet; it has no effect for now.
 
 One visitor (by network address) can keep 5 games at most; a sixth replaces their oldest unused one, or is
@@ -208,6 +211,14 @@ The code is `packages/web/src/session/saves.ts`.
 `.github/workflows/pages.yml` tests, builds and publishes the game on every push to `main`. Turn it on once in
 the repository under Settings > Pages > Source: GitHub Actions. Pages is static, so online play there goes
 through Firebase (see below) instead of a game server.
+
+## What the page may load
+
+`packages/web/policy.ts` lists what the page may run and which addresses it may reach (a Content-Security-Policy), and
+the build writes that into the page. It runs its own script, recognized by its hash, and no other script written into the
+page. Something new that comes from another address has to be added there, or browsers block it. The database's region is
+taken from `src/online/config.ts`. GitHub Pages cannot send headers, so there other sites can still show the game in a
+frame; the self-hosted server forbids it.
 
 ## Session options
 

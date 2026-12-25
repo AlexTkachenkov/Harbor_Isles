@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import { makeServer, visitorOf } from '../src/http.ts';
 import { Rooms, type Snapshot } from '../src/rooms.ts';
+import { REFERRER } from '../../web/policy.ts';
 import { legalActions, total } from '../../engine/src/index.ts';
 
 test('a game over HTTP: join by code, private hands, turns enforced', async () => {
@@ -45,6 +46,19 @@ test('a game over HTTP: join by code, private hands, turns enforced', async () =
     assert.equal((await fetch(`${base}/api/rooms/${host.code}/events?token=${host.token}`)).status, 400);
     assert.equal((await fetch(`${base}/api/rooms/${host.code}/events`, { headers: { authorization: 'Bearer nope' } })).status, 400);
     assert.equal((await post(`/api/rooms/${host.code}/action`, { token: 'nope', action: {} })).error, 'notSeated');
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
+test('the page may not be framed by other sites', async () => {
+  const server = makeServer(new Rooms(), () => '<p>page</p>').listen(0);
+  try {
+    const { headers } = await fetch(`http://localhost:${(server.address() as AddressInfo).port}/`);
+    assert.equal(headers.get('content-security-policy'), "frame-ancestors 'none'");
+    assert.equal(headers.get('x-frame-options'), 'DENY');
+    assert.equal(headers.get('referrer-policy'), REFERRER, 'the same as in the page itself');
   } finally {
     server.closeAllConnections();
     server.close();
