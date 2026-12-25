@@ -1,5 +1,5 @@
 /**
- * The name box in the lobby, on both pages. A new name is sent a moment after the last key, so there is
+ * The name box in the lobby, in both displays. A new name is sent a moment after the last key, so there is
  * no button to press, and what is being typed is never overwritten when somebody else joins.
  */
 export function createNameBox(save: (name: string) => Promise<void>, wait = 700) {
