@@ -7,12 +7,14 @@ import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync }
 import { dirname } from 'node:path';
 import { apply, createGame, eventsFor, viewFor, type Action, type GameEvent, type GameState, type RngState } from '../../engine/src/index.ts';
 
-interface Member { name: string; token: string }
+interface Member { name: string; token: string; color: number }
 export interface Room { code: string; members: Member[]; state: GameState | null; touched: number; owner: string }
 /** What one seat is sent. */
-export interface Snapshot { code: string; seat: number; names: string[]; view: GameState | null; events: GameEvent[] }
+export interface Snapshot { code: string; seat: number; names: string[]; colors: number[]; view: GameState | null; events: GameEvent[] }
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+/** As many as the page has (COLOR_CHOICES in web/src/theme.ts). */
+const COLORS = [0, 1, 2, 3];
 const MAX_ROOMS = 200;
 const MAX_PER_VISITOR = 5;
 const IDLE_LIMIT = 24 * 60 * 60 * 1000;
@@ -56,7 +58,10 @@ export class Rooms {
     try {
       const rooms = JSON.parse(text) as Room[];
       if (!Array.isArray(rooms) || !rooms.every((r) => typeof r?.code === 'string' && Array.isArray(r.members))) throw new Error('not a list of games');
-      for (const room of rooms) this.rooms.set(room.code, room);
+      for (const room of rooms) {
+        room.members.forEach((m, seat) => { m.color ??= seat; }); // kept before colours could be picked
+        this.rooms.set(room.code, room);
+      }
     } catch (e) { this.setAside(file, e); }
   }
 
@@ -98,10 +103,17 @@ export class Rooms {
     return !this.saveFailed;
   }
 
-  private member(name: unknown): Member {
+  private cleanName(name: unknown): string {
     const clean = String(name ?? '').trim().slice(0, 14);
     if (!clean) throw new RoomError('needName');
-    return { name: clean, token: randomBytes(24).toString('base64url') };
+    return clean;
+  }
+
+  /** A newcomer gets the usual colour of their seat, or the first free one if that is taken. */
+  private member(name: unknown, others: Member[] = []): Member {
+    const free = COLORS.filter((c) => !others.some((m) => m.color === c));
+    const color = free.includes(others.length) ? others.length : free[0]!;
+    return { name: this.cleanName(name), token: randomBytes(24).toString('base64url'), color };
   }
 
   private get(code: string): Room {
@@ -154,10 +166,25 @@ export class Rooms {
     const room = this.get(code);
     if (room.state) throw new RoomError('alreadyStarted');
     if (room.members.length >= 4) throw new RoomError('roomFull');
-    const member = this.member(name);
+    const member = this.member(name, room.members);
     room.members.push(member);
     this.changed(room, []);
     return { code: room.code, token: member.token };
+  }
+
+  /** Change a player's own name, colour or both, until the game starts. */
+  profile(code: string, token: unknown, name: unknown, color: unknown) {
+    const room = this.get(code);
+    const me = room.members[this.seatOf(room, token)]!;
+    if (room.state) throw new RoomError('alreadyStarted');
+    const newName = name === undefined ? me.name : this.cleanName(name);
+    if (color !== undefined) {
+      if (!COLORS.includes(color as number)) throw new RoomError('badRequest');
+      if (room.members.some((m) => m !== me && m.color === color)) throw new RoomError('colorTaken');
+      me.color = color as number;
+    }
+    me.name = newName;
+    this.changed(room, []);
   }
 
   start(code: string, token: unknown) {
@@ -189,7 +216,7 @@ export class Rooms {
 
   private seatSnapshot(room: Room, seat: number, events: GameEvent[]): Snapshot {
     return {
-      code: room.code, seat, names: room.members.map((m) => m.name),
+      code: room.code, seat, names: room.members.map((m) => m.name), colors: room.members.map((m) => m.color),
       view: room.state && viewFor(room.state, seat), events: eventsFor(events, seat),
     };
   }

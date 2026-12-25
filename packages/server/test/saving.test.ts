@@ -119,3 +119,15 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const)
     assert.ok(Date.now() - start < 1500);
     assert.equal(saved(file)[0]!.code, made.code);
   });
+
+test('rooms saved before colours get their seat colour, and it is saved again', (t) => {
+  const { dir, tick } = setup(t);
+  const file = join(dir, 'rooms.json');
+  const old = { code: 'ABCDEF', members: [{ name: 'Ann', token: 'a' }, { name: 'Ben', token: 'b' }], state: null, touched: Date.now(), owner: 'x' };
+  writeFileSync(file, JSON.stringify([old]));
+  const rooms = new Rooms(file);
+  assert.deepEqual(rooms.snapshot('ABCDEF', 'b').colors, [0, 1]);
+  rooms.profile('ABCDEF', 'b', 'Bob', 3);
+  tick(2000);
+  assert.deepEqual(new Rooms(file).snapshot('ABCDEF', 'a').colors, [0, 3]);
+});

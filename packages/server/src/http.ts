@@ -69,6 +69,7 @@ export function makeServer(rooms: Rooms, page: () => string) {
       const data = await body(req);
       if (!code) return json(res, 200, rooms.create(data.name, visitorOf(req.socket.remoteAddress, req.headers['x-forwarded-for'])));
       if (verb === 'join') return json(res, 200, rooms.join(code, data.name));
+      if (verb === 'profile') { rooms.profile(code, data.token, data.name, data.color); return json(res, 200, { ok: true }); }
       if (verb === 'start') { rooms.start(code, data.token); return json(res, 200, { ok: true }); }
       if (verb === 'action') return json(res, 200, { error: rooms.act(code, data.token, data.action) });
       return json(res, 404, { error: 'notFound' });

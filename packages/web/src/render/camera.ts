@@ -21,6 +21,8 @@ export class Camera {
   private height = 0;
   private boardWidth = 0;
   private boardHeight = 0;
+  /** The size of the board when the drag below was asked for. 0 before it had one. */
+  private dragged = 0;
   /** What was asked for by look(), and the drag that is possible of it. */
   private zoom = 1;
   private wantX = 0;
@@ -29,6 +31,12 @@ export class Camera {
   private panY = 0;
   /** Stereo depth is counted from the ground in the middle of the window. */
   private middle = 0;
+
+  /**
+   * Pixels of the canvas in a CSS pixel. The board is only dragged by whole ones, so that a picture of
+   * a part of it fits wherever it is dragged. 0 leaves the drag as it is asked for.
+   */
+  grid = 0;
 
   private eye: number;
 
@@ -59,6 +67,14 @@ export class Camera {
     const ys = p.map((q) => q.y);
     const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
     this.f = Math.min((width - padding * 2) / (maxX - minX), (height - padding * 2) / (maxY - minY));
+    // In a window of another size, what was in the middle stays there.
+    if (width > 0 && height > 0) {
+      if (this.dragged) {
+        this.wantX *= this.f / this.dragged;
+        this.wantY *= this.f / this.dragged;
+      }
+      this.dragged = this.f;
+    }
     this.cx = width / 2 - (this.f * (minX + maxX)) / 2;
     this.cy = height / 2 - (this.f * (minY + maxY)) / 2;
     this.width = width;
@@ -77,13 +93,18 @@ export class Camera {
     this.wantX = panX;
     this.wantY = panY;
     this.settle();
+    return this.drag;
+  }
+
+  get drag(): { x: number; y: number } {
     return { x: this.panX, y: this.panY };
   }
 
   private settle() {
     const within = (want: number, board: number, window: number) => {
       const room = Math.max(0, (board * this.zoom - window) / 2);
-      return Math.min(room, Math.max(-room, want));
+      const got = Math.min(room, Math.max(-room, want));
+      return this.grid ? Math.trunc(got * this.grid) / this.grid : got;
     };
     this.panX = within(this.wantX, this.boardWidth, this.width);
     this.panY = within(this.wantY, this.boardHeight, this.height);

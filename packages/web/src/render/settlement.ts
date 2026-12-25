@@ -3,8 +3,8 @@
  * towards the viewer, standing on the ground. This is H of the settlement mockups.
  *
  * Shape only, so it can be tested alone; renderer.ts draws it. Its points are places in the world. A
- * built one goes through the board camera, so it looks different at the back of the board and at the
- * front; one still hovering over its spot is drawn the same everywhere (PARALLEL).
+ * built or chosen one goes through the board camera, so it looks different at the back of the board and at
+ * the front; the small ones that hover over the open spots are drawn the same everywhere (PARALLEL).
  * "House units" below are those of the mockup; SIZE turns them into board units.
  */
 import type { Shape } from './boat.ts';
@@ -19,7 +19,7 @@ const EDGE = 'rgba(0,0,0,.4)';
 /** How much darker the edges of a roof are than its slopes. */
 const LIP = 0.62;
 
-/** Towards the viewer of a hovering settlement: about 27 degrees above (see README, "Mockup viewing angle"). */
+/** Towards the viewer of the floating houses: about 27 degrees above (see README, "Mockup viewing angle"). */
 export const PARALLEL: Vec = [0, 2 / Math.sqrt(5), 1 / Math.sqrt(5)];
 const LIGHT: Vec = [-0.6, 0.55, 0.58];
 const dot = (a: Vec, b: Vec) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -102,6 +102,12 @@ function faces(colour: string, view: Vec): Face[] {
   gabled(0.2, 0.72, 0.26, 0.3, 0.19, 7, true);
   pane(0, 0.72, 0.09, 0.26, 0.08, DOOR, 10);
   return all.sort((a, b) => a.near - b.near);
+}
+
+/** Whether this place, in board units from the spot, is under the house or its wing, roofs included. */
+export function underSettlement(x: number, y: number): boolean {
+  const u = (x * Math.cos(TURN) + y * Math.sin(TURN)) / SIZE, v = (-x * Math.sin(TURN) + y * Math.cos(TURN)) / SIZE, m = 0.05;
+  return (u > -0.77 - m && u < 0.67 + m && Math.abs(v) < 0.42 + m) || (Math.abs(u) < 0.36 + m && v > 0 && v < 0.83 + m);
 }
 
 /** The shadows of the house and its wing. They stay on the ground while a new settlement comes down. */
