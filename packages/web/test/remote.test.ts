@@ -4,7 +4,7 @@ import { RemoteSession, watch, type Snapshot } from '../src/session/remote.ts';
 import en from '../src/i18n/en.json' with { type: 'json' };
 
 const ticket = { code: 'ABCDEF', token: 'secret' };
-const lobby: Snapshot = { code: 'ABCDEF', seat: 0, names: ['Ann'], view: null, events: [] };
+const lobby: Snapshot = { code: 'ABCDEF', seat: 0, names: ['Ann'], colors: [0], view: null, events: [] };
 const busy = () => new Response('{"error":"tooManyRequests"}', { status: 429, headers: { 'retry-after': '1' } });
 
 test('a seat survives "too many requests": the stream is asked for again after the wait', async (t) => {
