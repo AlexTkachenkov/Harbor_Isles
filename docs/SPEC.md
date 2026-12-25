@@ -162,7 +162,7 @@ machine stays supported; README, "Host it", has the steps and the limits.
 - README has the state of each model and the list of models to revise. Approved drafts are in `docs/drafts/`.
 - What a player receives shows as a "+2" beside that resource in their hand for five seconds, with or without animations
   (`receipts.ts`). When a device is passed on, it waits until that player sees their hand.
-- When your own turn starts, "Your turn!" crosses the board, and is said again if you were in another tab. A frame round the board,
+- When your own turn starts, a "Your turn!" tab drops in from the top of the board, again if you were in another tab. A thin frame round the board,
   a tinted prompt and the tab's title stay for the whole turn, also with animations off. A screen that several players
   share keeps the short banner with the name.
 - Every rule event has an animation and a log line, in `packages/web/src/effects.ts`. The build fails if one is missing.
