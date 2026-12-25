@@ -78,7 +78,7 @@ function lobbyOf(code: string, uid: string, seated: Member[], known: Colors): Lo
   const colors = seatColors(seated, known);
   return {
     code, seat: seated.findIndex((m) => m.uid === uid),
-    names: seated.map((m) => m.name), colors: seated.map((m) => colors[m.uid]!),
+    names: seated.map((m) => m.name), colors: seated.map((m) => colors[m.uid]!), hostRefers: true,
   };
 }
 

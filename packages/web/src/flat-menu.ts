@@ -145,6 +145,7 @@ export function createFlatMenu(root: HTMLElement, choices: Choices, actions: Men
       <p>${t('online.share')}</p>
       <h3>${t('online.players')}</h3>
       <div class="lobby">${room.names.map((n, i) => `<div style="--c:${COLOR_CHOICES[room.colors[i]!]}">${esc(n)}</div>`).join('')}</div>
+      ${room.hostRefers ? `<p>${t('online.hostSees')}</p>` : ''}
       <h3>${t('online.you')}</h3>
       <input id="lobbyName" maxlength="14" autocomplete="off" spellcheck="false" aria-label="${t('online.name')}" style="--c:${COLOR_CHOICES[color]}" value="${esc(nameBox.value(room.names[room.seat]!))}">
       <div class="colors" id="lobbyColors" role="group" aria-label="${t('setup.color')}">${COLOR_CHOICES.map((c, i) => {

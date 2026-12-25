@@ -169,6 +169,7 @@ export function createMenu(root: HTMLElement, choices: Choices, actions: MenuAct
         <div class="line">${button('copy', copied ? (copied.ok ? `✓ ${t('online.copied')}` : t('online.copyFailed')) : `🔗 ${t('online.copy')}`)}</div>
         ${copied && !copied.ok ? `<div class="line"><span class="z caption link">${esc(copied.link)}</span></div>` : note(t('online.share'))}
         <div class="opts who">${lobby.names.map((n, i) => `<div class="z" style="--c:${COLOR_CHOICES[lobby!.colors[i]!]}">${esc(n)}</div>`).join('')}</div>
+        ${lobby.hostRefers ? note(t('online.hostSees')) : ''}
         ${caption(t('online.you'))}
         <input class="z" data-id="lobbyName"${tab} maxlength="14" autocomplete="off" spellcheck="false" style="--c:${COLOR_CHOICES[lobby.colors[lobby.seat]!]}" aria-label="${t('online.name')}" value="${esc(nameBox.value(lobby.names[lobby.seat]!))}">
         <div class="line swatches">${COLOR_CHOICES.map((c, i) => {

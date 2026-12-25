@@ -231,4 +231,7 @@ everyone's colors to each player's own view (`src/online/lobby.ts`). This works 
 nothing has to be pasted into the console for it. `test/online.test.ts` plays it through on an in-memory stand-in for
 the database that follows `database.rules.json`.
 
+The lobby of a Firebase room also says, in one line, that the host's device runs the game and could see all cards
+(`online.hostSees`; the lobby's `hostRefers` flag, which the self-hosted server sets to false, so its rooms do not show it).
+
 `npm run test:firebase` checks the rules against local emulators (needs Java 17 or newer).
