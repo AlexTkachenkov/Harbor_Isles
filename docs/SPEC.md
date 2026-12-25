@@ -168,6 +168,9 @@ machine stays supported; README, "Host it", has the steps and the limits.
   a tinted prompt and the tab's title stay for the whole turn, also with animations off. A screen that several players
   share keeps the short banner with the name.
 - Every rule event has an animation and a log line, in `packages/web/src/effects.ts`. The build fails if one is missing.
+- The line above the hand keeps what you got and lost since your last turn: rolls, robberies, trades, discards and cards. It is
+  the newest first, names the raider's owner and what was taken, empties when your turn ends, stays when the display changes, and
+  like the log starts empty after a reload. What you paid to build isn't in it.
 
 ## 8. Next
 
@@ -198,3 +201,4 @@ machine stays supported; README, "Host it", has the steps and the limits.
 | 24 Dec 2026 | The regular and the stereo edition share one saved game, and there is never a second one |
 | 24 Dec 2026 | The regular edition zooms like the stereo one |
 | 24 Dec 2026 | The regular and the stereo page become one page, with the display as a setting |
+| 25 Dec 2026 | Stereo on a phone held sideways: the game's buttons go to the right of the pair, the display's buttons behind a burger |
