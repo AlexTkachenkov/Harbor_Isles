@@ -44,7 +44,8 @@ In `packages/web/src`:
 - `fullscreen.ts` is the "Full screen" button in both displays. Its markup comes from `fullButton()`; one listener does the rest.
 - `render/` draws the board on a canvas: see "Drawing".
 - `stereo/` is the side-by-side 3D display: the same game drawn once per eye, its menu, pointer, and `duo*` for one
-  seat split over two phones. `short.css` is its layout for a phone held sideways: the bar beside the pair, lower rows.
+  seat split over two phones. `short.css` is its layout for a phone held sideways: the bar beside the pair, lower rows,
+  and in a game one set of buttons beside the pair with the bar behind a burger (`dock.ts` repeats what `ui.ts` wrote).
 - `turn-call.ts` is the short call when your own turn starts, alone in its file so that it can be replaced;
   `turn-sign.ts` holds the signs that stay until the turn ends.
 - `display.ts`, `visuals.ts`, `appearance.ts`, `motion.ts`, `cursor.ts` are the settings, kept per device in localStorage.
@@ -67,6 +68,9 @@ In `packages/web/src`:
   number tokens, built roads, windmills, raider; that picture is kept, and over it, about 30 times a second: windmill
   sails, boats, floating roads, buildings, spots to choose.
   After the floating roads the windmills come back out of the kept picture, so that every road runs behind them.
+  In those steps, what keeps its shape (the ships above the waterline, piers, buildings and labels) is not painted face
+  by face but put down as a picture made once after each full drawing (`stamps.ts`, `same()` and `stepping` in
+  `renderer.ts`). Something new that lies over the moving parts belongs there too.
   A boat is painted from the water up: its shadow and waves, then the piers again out of the kept picture, then the ship.
 - **Land tiles** (`render/tiles/`): one file per terrain (`forest`, `pasture`, `field`, `claypit`, `mountain`, `wasteland`),
   each returning a model of lit faces built with `scene.ts`. `flowers.ts` and `props.ts` are shared pieces. Models are in the
