@@ -32,14 +32,14 @@
 #game.stereo .roll { font-size: 5em; }
 #game.stereo .flyer { font-size: 1.7em; }
 /* Depth: a bigger --z stands out further. */
-#game.stereo .chip, #game.stereo #prompt > *, #game.stereo .res, #game.stereo #actions button, #game.stereo .info,
+#game.stereo .chip, #game.stereo #prompt > *, #game.stereo .res, #game.stereo #actions button, #game.stereo .drawer, #game.stereo .info,
 #game.stereo .sheet, #game.stereo .sheet button, #game.stereo #fx { transform: translateX(calc(var(--z, 0) * var(--way) * var(--k) * 1px)); }
 #game.stereo .info { --z: 3; }
 #game.stereo #prompt > * { --z: 4; }
 #game.stereo .chip { --z: 5; }
 #game.stereo .res { --z: 6; }
 #game.stereo .chip.active { --z: 9; }
-#game.stereo #actions button { --z: 7; }
+#game.stereo #actions button, #game.stereo .drawer { --z: 7; }
 #game.stereo #actions button:disabled { --z: 3; }
 #game.stereo #actions button.primary { --z: 11; }
 #game.stereo #actions button.on { --z: 13; }
@@ -53,14 +53,14 @@
 /* Illustrated buttons: a picture of the button over the button itself, which only takes presses.
    It stands on the screen's own plane (--z), so only the picture's middle rises out of it. */
 #game.stereo #actions.dotted { padding: .3em; margin: 0 -.3em; border-radius: 12px; }
-#game.stereo #actions button.dressed { --z: 0; position: relative; opacity: 1; background: transparent; border-color: transparent; color: transparent; box-shadow: 0 .1em .25em rgba(0, 0, 0, .2); outline: 0; }
-#game.stereo #actions button.dressed:disabled { box-shadow: none; }
-#game.stereo #actions button.dressed:focus-visible { outline: 2px solid var(--accent); }
+#game.stereo #panel button.dressed { --z: 0; position: relative; opacity: 1; background: transparent; border-color: transparent; color: transparent; box-shadow: 0 .1em .25em rgba(0, 0, 0, .2); outline: 0; }
+#game.stereo #panel button.dressed:disabled { box-shadow: none; }
+#game.stereo #panel button.dressed:focus-visible { outline: 2px solid var(--accent); }
 #game.stereo .face { position: absolute; max-width: none; pointer-events: none; }
 #game.stereo .stereo-bar { row-gap: 4px; }
 /* Zoom: the buttons in the board's corner are sized from the copy. A pinch is for the board, not the page. */
 #game.stereo { touch-action: pan-x pan-y; }
 #game.stereo .zoom { right: .4em; bottom: .3em; z-index: 2; gap: .3em; transform: translateX(calc(10px * var(--way) * var(--k))); }
 #game.stereo .zoom button { width: 2.1em; min-height: 2.1em; padding: 0; font-size: 1.15em; }
-/* The buttons beside the pair and the burger above them (dock.ts) are for a phone held sideways: see short.css. */
-.dock, .dock-away { display: none; }
+/* The drawer for the buttons and the burger (drawer.ts) are for a phone held sideways: see short.css. */
+.drawer, .burger, .bar-away { display: none; }
