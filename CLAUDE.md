@@ -67,17 +67,18 @@ In `packages/web/src`:
 - `renderer.ts` paints in this order: sea and beach, tiles, piers and the shadows of hovering houses, land, highlights,
   number tokens, built roads, windmills, raider; that picture is kept, and over it, about 30 times a second: windmill
   sails, boats, floating roads, buildings, spots to choose.
-  After the floating roads the windmills come back out of the kept picture, so that every road runs behind them.
-  In those steps, what keeps its shape (the ships above the waterline, piers, buildings and labels) is not painted face
-  by face but put down as a picture made once after each full drawing (`stamps.ts`, `same()` and `stepping` in
-  `renderer.ts`). Something new that lies over the moving parts belongs there too.
-  A boat is painted from the water up: its shadow and waves, then the piers again out of the kept picture, then the ship.
+  After the floating roads the windmills are put down again, so that every road runs behind them.
+  Everything that keeps its shape (tiles, piers, number tokens, roads, windmills, raider, buildings, labels, and the ships
+  above the waterline) is painted once as a picture of its own and put down from then on (`pictures.ts`, `same()` in
+  `renderer.ts`). That is why dragging and zooming are light: a drag only moves the pictures, by whole pixels (`grid` in
+  `camera.ts`); a zoom stretches them until the board rests. A picture's key names all that its look depends on. Paint
+  something new that way too, unless it changes all the time.
+  A boat is painted from the water up: its shadow and waves, then the ends of the piers, then the ship.
 - **Land tiles** (`render/tiles/`): one file per terrain (`forest`, `pasture`, `field`, `claypit`, `mountain`, `wasteland`),
   each returning a model of lit faces built with `scene.ts`. `flowers.ts` and `props.ts` are shared pieces. Models are in the
   drafts' units and `finish()` scales them to 0.95. Keep the middle clear for the number token (radius 0.31),
   except on the desert, which has no number.
-- `land.ts` paints each tile once onto its own canvas and reuses it, because a tile has up to 3,200 faces. While
-  zooming or dragging, the old pictures are stretched; they are repainted once the board rests. Anything that moves on a
+- `land.ts` paints the tiles, which have up to 3,200 faces each, as pictures (above). Anything that moves on a
   tile has to be drawn separately, like the sails (`sails()` in `field.ts`). So does what a built road can run behind, as the
   land is painted before the roads: the windmill itself (`mill` in `field.ts`).
 - Shapes hold no canvas code, so they are tested in plain Node.
