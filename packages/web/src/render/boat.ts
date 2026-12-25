@@ -40,6 +40,9 @@ const shade = (hex: string, by: number) =>
 
 /** The deck's outline, along the hull (u) and across it (v). */
 const OUTLINE: Spot[] = [[0.92, 0], [0.66, 0.3], [0.2, 0.43], [-0.45, 0.4], [-0.82, 0.22], [-0.82, -0.22], [-0.45, -0.4], [0.2, -0.43], [0.66, -0.3]];
+/** The same outline on the water, in board units from the boat's spot. */
+export const HULL_LINE: [x: number, y: number][] = OUTLINE.map(([u, v]) =>
+  [SIZE * (u * Math.cos(TURN) - v * Math.sin(TURN)), SIZE * (u * Math.sin(TURN) + v * Math.cos(TURN))]);
 /** Heights: the deck, the hull's widest point, and how much lower than first drawn the rigging rides. */
 const HIGH = 0.325, MID = 0.231, DROP = 0.095;
 
@@ -63,6 +66,16 @@ function around(line: Spot[], by: number): Spot[] {
   return points;
 }
 
+/** How many of the first boatShapes() are waves on the water: three rings going out and the foam at the hull. */
+export const FOAM = 4;
+/** How many of them change shape as the boat bobs: the waves, and the sides of the hull that go into the water. The rest only rises and sinks. */
+export const WET = FOAM + OUTLINE.length;
+
+/** How far the boat has risen above its middle height, in board units. */
+export const boatRise = (time: number, phase = 0) => SIZE * TRAVEL * Math.sin(time * PACE + phase);
+/** The part of the boat that keeps its shape, at its middle height. */
+export const boatBody = (colour: string, view: Vec) => boatShapes(0, colour, view).slice(WET);
+
 /** The boat's shadow on the water. It stays put while the boat bobs. */
 export function boatShadow(): Shape {
   return {
@@ -76,12 +89,12 @@ export function boatShadow(): Shape {
 
 /**
  * The boat at `time` seconds, in the harbor's colour. `phase` sets boats apart, so that they do not
- * all rise together. `view` points from the boat to the camera. Foam comes first: it can never show
- * through the boat.
+ * all rise together. `view` points from the boat to the camera. Foam comes first, FOAM shapes of it: it
+ * can never show through the boat, and renderer.ts lays the piers over it. `wet` leaves out all but the first WET.
  */
-export function boatShapes(time: number, colour: string, view: Vec, phase = 0): Shape[] {
+export function boatShapes(time: number, colour: string, view: Vec, phase = 0, wet = false): Shape[] {
   const shapes: Shape[] = [];
-  const off = SIZE * (TRAVEL * Math.sin(time * PACE + phase) - SINK);
+  const off = boatRise(time, phase) - SIZE * SINK;
   /** Boat coordinates to the world: x, y on the water and height, nothing below the water. */
   const at = (u: number, v: number, up: number): Vec => [
     SIZE * (u * Math.cos(TURN) - v * Math.sin(TURN)),
@@ -139,6 +152,7 @@ export function boatShapes(time: number, colour: string, view: Vec, phase = 0): 
   const belly = OUTLINE.map(([u, v]) => at(u * 0.98, v * 1.02, MID));
   const top = OUTLINE.map(([u, v]) => at(u, v, HIGH));
   solid([...line.map((p) => at(...p.spot, p.up)), ...belly], walls, HULL, at(0, 0, MID), true);
+  if (wet) return shapes;
   solid([...belly, ...top], walls, TRIM, at(0, 0, MID), true);
   solid(top, [OUTLINE.map((_, i) => i)], DECK, at(0, 0, HIGH - 1));
 

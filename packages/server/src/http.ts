@@ -74,11 +74,13 @@ export interface ServerOptions {
   trustProxy?: boolean;
   /** Milliseconds a request may take to arrive. */
   patience?: number;
+  /** Requests per visitor: how many at once, and how many a second come back. For tests that hurry. */
+  budget?: [burst: number, perSecond: number];
 }
 
-export function makeServer(rooms: Rooms, page: () => string, { trustProxy = false, patience = PATIENCE }: ServerOptions = {}) {
+export function makeServer(rooms: Rooms, page: () => string, { trustProxy = false, patience = PATIENCE, budget = [40, 10] }: ServerOptions = {}) {
   // Per visitor. A family behind one address shares these, so they are far above what a game needs.
-  const requests = new Limiter(40, 10);
+  const requests = new Limiter(...budget);
   const newGames = new Limiter(5, 1 / 20);
   /** Tries at a game's code: every join, and anything else that names a game without having a seat in it. */
   const codes = new Limiter(12, 1 / 5);
@@ -133,6 +135,7 @@ export function makeServer(rooms: Rooms, page: () => string, { trustProxy = fals
       const data = await body(req);
       if (!code) { charge(newGames, visitor); return json(res, 200, rooms.create(data.name, visitor)); }
       if (verb === 'join') { charge(codes, visitor); return json(res, 200, rooms.join(code, data.name)); }
+      if (verb === 'profile') { seated(() => rooms.profile(code, data.token, data.name, data.color)); return json(res, 200, { ok: true }); }
       if (verb === 'start') { seated(() => rooms.start(code, data.token)); return json(res, 200, { ok: true }); }
       if (verb === 'action') return json(res, 200, { error: seated(() => rooms.act(code, data.token, data.action)) });
       return json(res, 404, { error: 'notFound' });

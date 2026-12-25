@@ -3,7 +3,7 @@ import { legalActions, type Action, type GameEvent, type GameState } from '../..
 import type { Session } from './session.ts';
 
 export interface Ticket { code: string; token: string }
-export interface Snapshot { code: string; seat: number; names: string[]; view: GameState | null; events: GameEvent[] }
+export interface Snapshot { code: string; seat: number; names: string[]; colors: number[]; view: GameState | null; events: GameEvent[] }
 
 export async function call<T = { error?: string | null }>(path: string, data: object): Promise<T> {
   const res = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) });
@@ -78,6 +78,7 @@ export class RemoteSession implements Session {
   }
 
   get names() { return this.latest.names; }
+  get colors() { return this.latest.colors; }
   get code() { return this.ticket.code; }
   seat() { return this.latest.seat; }
   controls(player: number) { return player === this.latest.seat; }

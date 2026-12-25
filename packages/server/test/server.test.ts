@@ -6,7 +6,7 @@ import { Rooms, type Snapshot } from '../src/rooms.ts';
 import { legalActions, total } from '../../engine/src/index.ts';
 
 test('a game over HTTP: join by code, private hands, turns enforced', async () => {
-  const server = makeServer(new Rooms(), () => '<p>page</p>').listen(0);
+  const server = makeServer(new Rooms(), () => '<p>page</p>', { budget: [1000, 1000] }).listen(0);
   const base = `http://localhost:${(server.address() as AddressInfo).port}`;
   const post = async (path: string, data: object) =>
     (await fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) })).json() as Promise<any>;
@@ -120,4 +120,28 @@ test('online dice are not decided by the state before the roll', () => {
     rolls.add(String(room.state.turn.dice));
   }
   assert.ok(rolls.size > 1);
+});
+
+test('name and colour can change until the game starts', () => {
+  const rooms = new Rooms();
+  const ann = rooms.create('Ann');
+  const { code } = ann;
+  const seen = () => { const { names, colors } = rooms.snapshot(code, ann.token); return { names, colors }; };
+  rooms.profile(code, ann.token, undefined, 1);
+  const ben = rooms.join(code, 'Ben');
+  assert.deepEqual(seen(), { names: ['Ann', 'Ben'], colors: [1, 0] }, 'the usual colour was taken');
+  const updates: string[][] = [];
+  const stop = rooms.watch(code, ann.token, (s) => updates.push(s.names));
+  rooms.profile(code, ben.token, '  Benjamin the Great ', 3);
+  assert.deepEqual(seen(), { names: ['Ann', 'Benjamin the G'], colors: [1, 3] });
+  assert.equal(updates.length, 2, 'the others see it at once');
+  stop();
+  assert.throws(() => rooms.profile(code, ben.token, 'Bo', 1), /colorTaken/);
+  assert.throws(() => rooms.profile(code, ben.token, ' ', 2), /needName/);
+  for (const bad of [4, -1, 1.5, '2', null]) assert.throws(() => rooms.profile(code, ben.token, undefined, bad), /badRequest/);
+  assert.throws(() => rooms.profile(code, 'nope', 'Eve', 2), /notSeated/);
+  assert.deepEqual(seen(), { names: ['Ann', 'Benjamin the G'], colors: [1, 3] }, 'a refusal changes nothing');
+  rooms.start(code, ann.token);
+  assert.throws(() => rooms.profile(code, ben.token, 'Bo', 2), /alreadyStarted/);
+  assert.deepEqual(rooms.snapshot(code, ben.token).colors, [1, 3]);
 });
