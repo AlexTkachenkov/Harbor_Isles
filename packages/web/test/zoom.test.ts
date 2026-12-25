@@ -13,12 +13,14 @@ const button = (way: string) => ({ dataset: { zoom: way }, disabled: false, oncl
 let camera: Camera, canvas: HTMLCanvasElement, out: ReturnType<typeof button>, into: ReturnType<typeof button>;
 let zoom: ReturnType<typeof createZoom>, taps: number[][], active: boolean;
 
+const window400 = (left: number) => Object.assign(new EventTarget(), {
+  clientWidth: 400, clientHeight: 300, setPointerCapture() {}, getBoundingClientRect: () => ({ left, top: 50 }),
+}) as unknown as HTMLCanvasElement;
+
 beforeEach(() => {
   camera = new Camera();
   camera.fit(400, 300, [[-5, -5], [5, 5]]);
-  canvas = Object.assign(new EventTarget(), {
-    clientWidth: 400, clientHeight: 300, setPointerCapture() {}, getBoundingClientRect: () => ({ left: 100, top: 50 }),
-  }) as unknown as HTMLCanvasElement;
+  canvas = window400(100);
   [out, into] = [button('-1'), button('1')];
   taps = [];
   active = true;
@@ -83,6 +85,68 @@ test('two fingers zoom, and lifting them picks nothing', () => {
   near(zoom.seen().zoom, 2);
   pointer('up', 350, 150, 2); pointer('up', 150, 150, 1);
   assert.equal(taps.length, 0);
+});
+
+/* The stereo page: a second copy of the board, 20 to the right of the first. Here x and y are places on the screen. */
+function twoCopies() {
+  const right = window400(520), rightTaps: number[][] = [];
+  zoom.listen(right, (x, y) => rightTaps.push([x, y]));
+  const touch = (on: HTMLCanvasElement, type: string, x: number, y: number, pointerId: number, isPrimary = pointerId === 1) =>
+    on.dispatchEvent(event(`pointer${type}`, { button: 0, pointerId, isPrimary, clientX: x, clientY: y }));
+  return { right, rightTaps, touch };
+}
+
+test('a finger on each copy zooms by how far they move apart on the screen, whichever comes first', () => {
+  const { right, rightTaps, touch } = twoCopies();
+  for (const [first, second, a, b] of [[canvas, right, 400, 600], [right, canvas, 600, 400]] as const) {
+    zoom.look(1, 0, 0);
+    touch(first, 'down', a, 200, 1); touch(second, 'down', b, 200, 2);
+    touch(first, 'move', a + (a - b) / 2, 200, 1);
+    near(zoom.seen().zoom, 1.5);
+    touch(second, 'move', b + (b - a) / 2, 200, 2);
+    near(zoom.seen().zoom, 2);
+    // Back together, over the gap and onto the other copy, zooms out again.
+    touch(first, 'move', b + (b - a) / 2 + (a - b), 200, 1);
+    near(zoom.seen().zoom, 1);
+    touch(second, 'up', 0, 200, 2); touch(first, 'up', 0, 200, 1);
+  }
+  assert.deepEqual([taps, rightTaps], [[], []]);
+});
+
+test('fingers on the same spot of both copies zoom around that spot', () => {
+  const { right, touch } = twoCopies();
+  zoom.look(2, 0, 0);
+  const spot = camera.project(1, 1);
+  touch(canvas, 'down', spot.x + 100, spot.y + 50, 1); touch(right, 'down', spot.x + 520, spot.y + 50, 2);
+  // One frame of a pinch: each finger moves as much as the other.
+  touch(canvas, 'move', spot.x + 99, spot.y + 50, 1); touch(right, 'move', spot.x + 521, spot.y + 50, 2);
+  assert.ok(zoom.seen().zoom > 2);
+  const after = camera.project(1, 1);
+  assert.ok(Math.hypot(after.x - spot.x, after.y - spot.y) < 0.01);
+});
+
+test('after a pinch across the copies the finger that stays drags the board, and picks nothing', () => {
+  const { right, rightTaps, touch } = twoCopies();
+  touch(canvas, 'down', 400, 200, 1); touch(right, 'down', 600, 200, 2);
+  touch(right, 'move', 1000, 200, 2);
+  touch(canvas, 'up', 400, 200, 1);
+  const { zoom: kept, x, y } = zoom.seen();
+  touch(right, 'move', 1000, 200, 2);
+  assert.deepEqual(zoom.seen(), { zoom: kept, x, y });
+  touch(right, 'move', 1010, 205, 2);
+  assert.deepEqual(zoom.seen(), { zoom: kept, x: x + 10, y: y + 5 });
+  touch(right, 'up', 1010, 205, 2);
+  assert.deepEqual([taps, rightTaps], [[], []]);
+});
+
+test('a tap counts for the copy it is on, also after a finger was lost', () => {
+  const { right, rightTaps, touch } = twoCopies();
+  touch(right, 'down', 580, 120, 1); touch(right, 'up', 580, 120, 1);
+  assert.deepEqual([taps, rightTaps], [[], [[60, 70]]]);
+  touch(canvas, 'down', 160, 120, 1); // never lifted, as far as the page hears
+  touch(right, 'down', 580, 120, 3, true); touch(right, 'up', 580, 120, 3, true);
+  assert.equal(rightTaps.length, 2);
+  assert.deepEqual([taps, zoom.seen().zoom], [[], 1]);
 });
 
 test('the buttons stop at the whole board and at eight times', () => {

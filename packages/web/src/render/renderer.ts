@@ -4,7 +4,7 @@ import { getSprite, shade, type SpriteName } from './art.ts';
 import { FOAM, boatShadow, boatShapes, type Shape } from './boat.ts';
 import { Camera, EYE, type Point } from './camera.ts';
 import { cityShadow, cityShapes } from './city.ts';
-import { COIN, COIN_TOP } from './coin.ts';
+import { COIN, COIN_TOP, coinDepth } from './coin.ts';
 import { HOVER, houseDepth, lift, seen, tint } from './house.ts';
 import { hasPixels } from './canvas-size.ts';
 import { junction, junctionShadow, meetings } from './junction.ts';
@@ -13,6 +13,7 @@ import { pierShapes } from './pier.ts';
 import { STAND, raiderShadow, raiderShapes } from './raider.ts';
 import { settlementShadow, settlementShapes } from './settlement.ts';
 import { tile } from './tiles/index.ts';
+import { mill } from './tiles/field.ts';
 import { RATE_TALL, RATE_WIDE, rateSpot } from './rate.ts';
 import { illustrated } from '../visuals.ts';
 import { RESOURCE_EMOJI, resourceImage } from './icons.ts';
@@ -73,6 +74,8 @@ export class Renderer {
   private over: (() => void)[] = [];
   /* Set by each full drawing: the outline of each harbor's piers on the screen, which the waves stay out of. */
   private docks: Path2D[] = [];
+  /* Set by each full drawing: the outlines of the windmills on the screen, which floating roads pass behind. */
+  private millAreas: Path2D[] = [];
   /* Set by each full drawing: the harbors' labels, which in the illustrated look follow the boats. */
   private labels: (() => void)[] = [];
   /** `eye`: 0 draws the flat board, +0.5 or -0.5 one copy of a stereo pair (see camera.ts). */
@@ -239,8 +242,8 @@ export class Renderer {
     const c = this.ctx;
     // The ground under it can be higher than the tile's edge.
     const { height, out } = this.land.rest(h);
-    /* In stereo its foot lies with the tile and its top stands out as far as a token does. */
-    const depth = (up: number) => DEPTH.tile + out + (DEPTH.token - DEPTH.tile) * (up / COIN_TOP);
+    // In stereo its foot lies on the ground, and its top stands out no more than its own small height.
+    const depth = (up: number) => DEPTH.tile + out + coinDepth(up);
     this.disc(h.x + 0.05, h.y + 0.06, 0.32, 'rgba(0,0,0,.3)', height, depth(0));
     for (const { radius, height: up, fill, edge } of COIN) {
       this.path(circle(h.x, h.y, radius), height + up, depth(up));
@@ -456,6 +459,7 @@ export class Renderer {
     }
     // The windmills stand in front of the roads behind them; their sails follow with what moves.
     if (relief) this.land.mills(c, board.hexes);
+    this.millAreas = relief ? board.hexes.filter((h) => h.terrain === 'field').map((h) => this.outline(h.x, h.y, mill, DEPTH.tile)) : [];
 
     // Everything that stands up, far to near.
     const standing: { y: number; draw: () => void }[] = [];
@@ -559,7 +563,7 @@ export class Renderer {
   }
 
   /** The area that standing shapes cover on the screen. */
-  private outline(x: number, y: number, shapes: Shape[], rests: number) {
+  private outline(x: number, y: number, shapes: Pick<Shape, 'points'>[], rests: number) {
     const path = new Path2D();
     for (const { points } of shapes) {
       const spots = points.map(([dx, dy, height]) => this.camera.project(x + dx, y + dy, height, rests + houseDepth(height, LOW) - height * 0.5));
@@ -614,14 +618,20 @@ export class Renderer {
   /** What is drawn over the still board: the turning windmills, the 3D boats, legal spots and the tentative piece. */
   private spots() {
     const { board, buildings } = this.state!;
+    const sails = () => this.land.sails(this.ctx, board.hexes, still() ? 0 : (this.step * BOB_STEP) / 1000);
     if (illustrated()) {
-      this.land.sails(this.ctx, board.hexes, still() ? 0 : (this.step * BOB_STEP) / 1000);
+      sails();
       this.boats();
     }
     const floating = this.floating();
     const chosen = this.chosen();
     const paved = this.paved();
-    if (paved) this.roads();
+    if (paved && (this.highlights.edges.length || this.ghost?.kind === 'edge')) {
+      this.roads();
+      // The windmills stand in front of the floating roads too.
+      for (const area of this.millAreas) this.uncover(area);
+      sails();
+    }
     for (const draw of this.over) draw();
     for (const id of this.highlights.vertices) {
       if (!floating.includes(id) && board.vertices[id] !== chosen) this.marker(board.vertices[id]!.x, board.vertices[id]!.y);

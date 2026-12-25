@@ -8,8 +8,10 @@ import { t } from '../i18n/index.ts';
 import { logoSvg } from '../render/logo.ts';
 import { appearance, setAppearance, type Appearance } from '../appearance.ts';
 import { cursor, setCursor } from '../cursor.ts';
+import { fullButton } from '../fullscreen.ts';
 import { animations, setAnimations } from '../motion.ts';
 import type { Lobby, Profile } from '../online/backend.ts';
+import { inviteLink } from '../online/invite.ts';
 import { createNameBox } from '../online/name-box.ts';
 import { patch } from '../patch.ts';
 import { COLOR_CHOICES } from '../theme.ts';
@@ -32,7 +34,7 @@ export interface MenuActions {
   startOnline(): Promise<string | null>;
   /** Change this player's name or colour in the online room. */
   change(profile: Profile): Promise<string | null>;
-  /** Copy the link that opens this page with the game's code filled in. */
+  /** Copy the link that opens the regular page with the game's code filled in. */
   copyLink(code: string): Promise<boolean>;
   leaveOnline(): void;
   returnToGame(): void;
@@ -48,8 +50,6 @@ const SIZE = { usual: 250, min: 160, max: 430, step: 20 };
 const GAP = 12;
 const SIZE_KEY = 'harbor-isles.stereo.size';
 
-/** The address that opens the stereo page with a game's code already in the code box. */
-const joinLink = (code: string) => `${location.origin}${location.pathname}?join=${code}`;
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 export function createMenu(root: HTMLElement, choices: Choices, actions: MenuActions) {
@@ -61,6 +61,7 @@ export function createMenu(root: HTMLElement, choices: Choices, actions: MenuAct
       <button id="smaller">− ${t('stereo.smaller')}</button>
       <button id="bigger">+ ${t('stereo.bigger')}</button>
       <button id="cross" aria-pressed="false">${t('stereo.cross')}</button>
+      ${fullButton()}
     </div>`;
   const view = root.querySelector<HTMLElement>('.stereo-view')!;
   const eyes = [...root.querySelectorAll<HTMLElement>('.eye')];
@@ -246,7 +247,7 @@ export function createMenu(root: HTMLElement, choices: Choices, actions: MenuAct
   async function copy() {
     if (!lobby) return;
     copied = null;
-    const link = joinLink(lobby.code);
+    const link = inviteLink(lobby.code, location.href);
     copied = { ok: await actions.copyLink(lobby.code), link };
     render();
   }
