@@ -7,6 +7,7 @@ import { cityShadow, cityShapes } from './city.ts';
 import { COIN, COIN_TOP, coinDepth } from './coin.ts';
 import { HOVER, houseDepth, lift, seen, tint } from './house.ts';
 import { hasPixels } from './canvas-size.ts';
+import { junction, junctionShadow, meetings } from './junction.ts';
 import { Land } from './land.ts';
 import { pierShapes } from './pier.ts';
 import { STAND, raiderShadow, raiderShapes } from './raider.ts';
@@ -451,8 +452,9 @@ export class Renderer {
     }
     if (laid.length) {
       c.save();
-      this.roadShadows(c, laid.map((road) => road.id));
-      this.pave(c, laid, DEPTH.tile + 0.02);
+      const corners = this.corners(laid);
+      this.roadShadows(c, laid, corners);
+      this.pave(c, laid, corners, DEPTH.tile + 0.02);
       c.restore();
     }
     // The windmills stand in front of the roads behind them; their sails follow with what moves.
@@ -673,9 +675,11 @@ export class Renderer {
     const chosen = this.ghost?.kind === 'edge' && trails[this.ghost.id] === null ? this.ghost.id : -1;
     const picked = chosen < 0 ? [] : [float(chosen)];
     const open = this.highlights.edges.filter((id) => id !== chosen).map(float);
-    this.roadShadows(this.ctx, [...picked, ...open].map((road) => road.id));
-    this.veil(0.85, (l) => this.pave(l, picked, DEPTH.trail));
-    this.veil(0.55, (l) => this.pave(l, open, DEPTH.trail));
+    const all = [...picked, ...open], corners = this.corners(all);
+    this.roadShadows(this.ctx, all, corners);
+    this.veil(0.85, (l) => this.pave(l, picked, [], DEPTH.trail));
+    // A junction always has a road in it that isn't picked, so it is as faint as those.
+    this.veil(0.55, (l) => this.pave(l, open, corners, DEPTH.trail));
   }
 
   /** What stands on the ends of an edge, which its road stops short of. */
@@ -685,30 +689,57 @@ export class Renderer {
     return [buildings[e.a]?.type ?? false, buildings[e.b]?.type ?? false];
   }
 
-  private roadShadows(c: CanvasRenderingContext2D, ids: number[]) {
-    const { board } = this.state!;
-    c.fillStyle = 'rgba(0,0,0,.2)';
-    for (const id of ids) {
-      const e = board.edges[id]!;
-      c.beginPath();
-      roadShadow(board.vertices[e.a]!, board.vertices[e.b]!, this.ends(id)).forEach(([x, y], i) => {
+  /** Where some roads meet with no building between them. */
+  private corners(roads: Road[]): Corner[] {
+    const { board, buildings } = this.state!;
+    return meetings(board.edges, roads, (vertex) => Boolean(buildings[vertex])).flatMap((corner) => {
+      // A new road brings its own side of the junction down with it. Until it lands, two that were there keep theirs.
+      const lying = corner.roads.filter((road) => road.floor(0, 0) === 0);
+      return lying.length > 1 && lying.length < corner.roads.length ? [{ ...corner, roads: lying }, { ...corner, landing: true }] : [corner];
+    });
+  }
+
+  /** The other end of a road that ends at this corner of the map. */
+  private beyond(vertex: number, id: number) {
+    const { edges, vertices } = this.state!.board;
+    return vertices[edges[id]!.a === vertex ? edges[id]!.b : edges[id]!.a]!;
+  }
+
+  private roadShadows(c: CanvasRenderingContext2D, roads: Road[], corners: Corner[]) {
+    const { edges, vertices } = this.state!.board;
+    // All in one go, so that no line shows where a road's shadow goes on in that of a junction.
+    c.beginPath();
+    for (const outline of [
+      ...roads.map(({ id }) => roadShadow(vertices[edges[id]!.a]!, vertices[edges[id]!.b]!, this.ends(id))),
+      ...corners.map(({ vertex, roads }) => junctionShadow(vertices[vertex]!, roads.map(({ id }) => this.beyond(vertex, id)))),
+    ]) {
+      outline.forEach(([x, y], i) => {
         const p = this.camera.project(x, y, 0, DEPTH.tile);
         if (i) c.lineTo(p.x, p.y);
         else c.moveTo(p.x, p.y);
       });
       c.closePath();
-      c.fill();
     }
+    c.fillStyle = 'rgba(0,0,0,.2)';
+    c.fill();
   }
 
-  /** Draw the stones of some roads, at the stereo depth of what they rest on or float over. */
-  private pave(l: CanvasRenderingContext2D, roads: Road[], z: number) {
+  /** Draw the stones of some roads and junctions, at the stereo depth of what they rest on or float over. */
+  private pave(l: CanvasRenderingContext2D, roads: Road[], corners: Corner[], z: number) {
     const { board } = this.state!;
     const pieces = roads.flatMap(({ id, color, floor, shine }) => {
       const e = board.edges[id]!;
       return causeway(board.vertices[e.a]!, board.vertices[e.b]!, color, this.ends(id))
         .map((piece) => ({ piece, shine, floor: floor(...piece.centre) }));
     });
+    for (const { vertex, roads, landing } of corners) {
+      const arms = roads.map(({ id, color }) => ({ to: this.beyond(vertex, id), colour: color }));
+      for (const { piece, arm } of junction(board.vertices[vertex]!, arms)) {
+        const own = arm === null ? roads : [roads[arm]!];
+        const floor = Math.max(...own.map((road) => road.floor(...piece.centre)));
+        if (!landing || floor > 0) pieces.push({ piece, shine: Math.max(...own.map((road) => road.shine)), floor });
+      }
+    }
     pieces.sort((a, b) => a.piece.centre[1] - b.piece.centre[1]);
     l.lineJoin = 'round';
     l.strokeStyle = 'rgba(30,15,0,.5)';
@@ -858,6 +889,13 @@ interface Road {
   /** The height of the underside of its stones at a place on the map. */
   floor: (x: number, y: number) => number;
   shine: number;
+}
+/** A place where roads meet with no building between them. */
+interface Corner {
+  vertex: number;
+  roads: Road[];
+  /** Only draw the stones that are still coming down. */
+  landing?: boolean;
 }
 
 const still = () => !animations();
