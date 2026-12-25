@@ -34,7 +34,8 @@ In `packages/web/src`:
   Switching keeps the session and makes a new `GameUI`, which adopts what the old one had open.
 - `flat-menu.ts` is the regular menu, `stereo/menu.ts` the stereo one; both are a `MenuView`. `ui.ts` has the game's panels
   and buttons, for both. `links.ts` has every address the page understands. `effects.ts` maps every engine event to a log
-  line and an animation (the build fails if one is missing); `stage.ts` carries them out.
+  line and an animation (the build fails if one is missing); `stage.ts` carries them out. `news.ts` keeps what each player
+  won and lost since their last turn, for the line above the hand.
 - `session/session.ts` is the interface the screen talks to. `local.ts`: one device or against bots.
   `saves.ts`: the one saved game, shared by both displays and played by one tab at a time.
   `remote.ts`: self-hosted server. `online/`: picks between the server and Firebase, where the host's browser is referee
@@ -44,7 +45,8 @@ In `packages/web/src`:
 - `fullscreen.ts` is the "Full screen" button in both displays. Its markup comes from `fullButton()`; one listener does the rest.
 - `render/` draws the board on a canvas: see "Drawing".
 - `stereo/` is the side-by-side 3D display: the same game drawn once per eye, its menu, pointer, and `duo*` for one
-  seat split over two phones. `short.css` is its layout for a phone held sideways: the bar beside the pair, lower rows.
+  seat split over two phones. `short.css` is its layout for a phone held sideways: the bar beside the pair, lower rows,
+  and in a game one set of buttons beside the pair with the bar behind a burger (`dock.ts` repeats what `ui.ts` wrote).
 - `turn-call.ts` is the short call when your own turn starts, alone in its file so that it can be replaced;
   `turn-sign.ts` holds the signs that stay until the turn ends.
 - `display.ts`, `visuals.ts`, `appearance.ts`, `motion.ts`, `cursor.ts` are the settings, kept per device in localStorage.
@@ -66,14 +68,18 @@ In `packages/web/src`:
 - `renderer.ts` paints in this order: sea and beach, tiles, piers and the shadows of hovering houses, land, highlights,
   number tokens, built roads, windmills, raider; that picture is kept, and over it, about 30 times a second: windmill
   sails, boats, floating roads, buildings, spots to choose.
-  After the floating roads the windmills come back out of the kept picture, so that every road runs behind them.
-  A boat is painted from the water up: its shadow and waves, then the piers again out of the kept picture, then the ship.
+  After the floating roads the windmills are put down again, so that every road runs behind them.
+  Everything that keeps its shape (tiles, piers, number tokens, roads, windmills, raider, buildings, labels, and the ships
+  above the waterline) is painted once as a picture of its own and put down from then on (`pictures.ts`, `same()` in
+  `renderer.ts`). That is why dragging and zooming are light: a drag only moves the pictures, by whole pixels (`grid` in
+  `camera.ts`); a zoom stretches them until the board rests. A picture's key names all that its look depends on. Paint
+  something new that way too, unless it changes all the time.
+  A boat is painted from the water up: its shadow and waves, then the ends of the piers, then the ship.
 - **Land tiles** (`render/tiles/`): one file per terrain (`forest`, `pasture`, `field`, `claypit`, `mountain`, `wasteland`),
   each returning a model of lit faces built with `scene.ts`. `flowers.ts` and `props.ts` are shared pieces. Models are in the
   drafts' units and `finish()` scales them to 0.95. Keep the middle clear for the number token (radius 0.31),
   except on the desert, which has no number.
-- `land.ts` paints each tile once onto its own canvas and reuses it, because a tile has up to 3,200 faces. While
-  zooming or dragging, the old pictures are stretched; they are repainted once the board rests. Anything that moves on a
+- `land.ts` paints the tiles, which have up to 3,200 faces each, as pictures (above). Anything that moves on a
   tile has to be drawn separately, like the sails (`sails()` in `field.ts`). So does what a built road can run behind, as the
   land is painted before the roads: the windmill itself (`mill` in `field.ts`).
 - Shapes hold no canvas code, so they are tested in plain Node.

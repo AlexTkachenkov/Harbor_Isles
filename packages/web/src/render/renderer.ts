@@ -1,7 +1,7 @@
 import { RESOURCES, type GameState, type HarborType, type Hex } from '../../../engine/src/index.ts';
 import { PLAYER_COLORS, RESOURCE_COLORS, TERRAIN_COLORS } from '../theme.ts';
 import { getSprite, shade, type SpriteName } from './art.ts';
-import { FOAM, boatShadow, boatShapes, type Shape } from './boat.ts';
+import { FOAM, boatBody, boatRise, boatShadow, boatShapes, type Shape } from './boat.ts';
 import { Camera, EYE, type Point } from './camera.ts';
 import { cityShadow, cityShapes } from './city.ts';
 import { COIN, COIN_TOP, coinDepth } from './coin.ts';
@@ -9,16 +9,16 @@ import { HOVER, houseDepth, lift, seen, tint } from './house.ts';
 import { hasPixels } from './canvas-size.ts';
 import { junction, junctionShadow, meetings } from './junction.ts';
 import { Land } from './land.ts';
+import { Pictures, outside, type Box } from './pictures.ts';
 import { pierShapes } from './pier.ts';
 import { STAND, raiderShadow, raiderShapes } from './raider.ts';
 import { settlementShadow, settlementShapes } from './settlement.ts';
 import { tile } from './tiles/index.ts';
-import { mill } from './tiles/field.ts';
 import { RATE_TALL, RATE_WIDE, rateSpot } from './rate.ts';
 import { illustrated } from '../visuals.ts';
 import { RESOURCE_EMOJI, resourceImage } from './icons.ts';
 import { isDark } from '../appearance.ts';
-import { animations } from '../motion.ts';
+import { animations, played } from '../motion.ts';
 import { FLOAT, TOP_LIGHT, type Built, causeway, roadShadow, waveHeight } from './paving.ts';
 
 export interface Highlights { vertices: number[]; edges: number[]; hexes: number[] }
@@ -30,6 +30,8 @@ const PROPS: Record<string, SpriteName> = {
 /** Where props stand inside a hex, leaving the middle free for the number token. */
 const PROP_SPOTS: [number, number][] = [[-0.32, -0.45], [0.3, -0.48], [-0.55, 0.02], [0.55, -0.02], [-0.28, 0.5], [0.3, 0.47]];
 const SEA_RADIUS = 5.35;
+/** How far from a boat its waves reach, in board units. */
+const WASH = 0.5;
 /** Height, in board units, above which a 3D boat, settlement or tile stands out in stereo much less. */
 const LOW = 0.1;
 /**
@@ -72,17 +74,15 @@ export class Renderer {
   private step = 0;
   /* Set by each full drawing where roads float: the pieces that stand over them. */
   private over: (() => void)[] = [];
-  /* Set by each full drawing: the outline of each harbor's piers on the screen, which the waves stay out of. */
-  private docks: Path2D[] = [];
-  /* Set by each full drawing: the outlines of the windmills on the screen, which floating roads pass behind. */
-  private millAreas: Path2D[] = [];
   /* Set by each full drawing: the harbors' labels, which in the illustrated look follow the boats. */
   private labels: (() => void)[] = [];
+  /** The illustrated look's parts that keep their shape, each painted once. */
+  private pictures = new Pictures(() => this.redraw());
   /** `eye`: 0 draws the flat board, +0.5 or -0.5 one copy of a stereo pair (see camera.ts). */
   constructor(readonly canvas: HTMLCanvasElement, private eye = 0) {
     this.camera = new Camera(eye);
     this.ctx = canvas.getContext('2d')!;
-    this.land = new Land(this.camera, DEPTH.tile, LOW, () => this.redraw());
+    this.land = new Land(this.camera, DEPTH.tile, LOW);
     new ResizeObserver(() => this.resize()).observe(canvas);
     for (const r of RESOURCES) resourceImage(r).addEventListener('load', () => this.redraw());
   }
@@ -94,6 +94,7 @@ export class Renderer {
     this.canvas.width = Math.round(this.width * ratio);
     this.canvas.height = Math.round(this.height * ratio);
     this.ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    this.camera.grid = ratio;
     this.fit();
     this.redraw();
   }
@@ -195,6 +196,7 @@ export class Renderer {
   }
 
   redraw() {
+    this.pictures.hold();
     if (!this.frame) this.frame = requestAnimationFrame((now) => this.draw(now));
   }
 
@@ -239,6 +241,11 @@ export class Renderer {
 
   /** The number token of the illustrated look: a wooden chit, its number and pips lying flat on its top. */
   private coin(h: Hex, number: number) {
+    const middle = this.camera.project(h.x, h.y, 0, DEPTH.tile);
+    this.same(`coin ${h.x} ${h.y} ${h.terrain} ${number}`, middle, () => this.around(h.x, h.y, 0.42, 0.25), () => this.paintCoin(h, number));
+  }
+
+  private paintCoin(h: Hex, number: number) {
     const c = this.ctx;
     // The ground under it can be higher than the tile's edge.
     const { height, out } = this.land.rest(h);
@@ -338,11 +345,14 @@ export class Renderer {
     let busy = false;
     const progress = (start: number, duration: number) => {
       // With animations off, everything is already where it ends up.
-      const k = still() ? 1 : Math.min(1, (now - start) / duration);
+      const k = still() ? 1 : played(now, start, duration);
       if (k < 1) busy = true;
       return k;
     };
     const { board } = s;
+
+    const origin = this.camera.project(0, 0);
+    this.pictures.begin([origin.x, origin.y, origin.scale, c.getTransform().a, this.width, this.height].join(' '), this.width, this.height);
 
     // Sea, shallows, beach.
     this.path(this.seaOutline());
@@ -369,22 +379,15 @@ export class Renderer {
       c.fill();
       if (!relief) this.highlight(h);
     }
-    this.docks = [];
     if (relief) {
       // The piers come before the land, which hides them where it stands in front.
-      for (const { edge } of board.harbors) {
-        const a = board.vertices[board.edges[edge]!.a]!, b = board.vertices[board.edges[edge]!.b]!;
-        const [x, y] = this.harborSpot(edge);
-        const shapes = pierShapes([a.x, a.y], [b.x, b.y], [x, y], [EYE[0] - x, EYE[1] - y, EYE[2]]);
-        this.standing(x, y, shapes, DEPTH.beach);
-        this.docks.push(this.outline(x, y, shapes.filter((shape) => shape.stroke), DEPTH.beach));
-      }
+      for (const { edge } of board.harbors) this.piers(edge, false);
       // So do the shadows of what hovers. They keep still while the houses bob, so they need no repainting.
       for (const id of this.floating()) this.mark(board.vertices[id]!.x, board.vertices[id]!.y, HOVER.size);
       const chosen = this.chosen();
       // The chosen one is as big as a built one, and so is what lies under it.
       if (chosen) this.mark(chosen.x, chosen.y, 1 / HOUSE);
-      this.land.draw(c, board.hexes, this.width, this.height);
+      this.land.draw(c, board.hexes, this.pictures);
       for (const h of board.hexes) this.highlight(h);
     }
 
@@ -402,8 +405,9 @@ export class Renderer {
       }
       if (!boats) this.sprite('boat', x, y, harborColor(harbor.type), 0, 1, DEPTH.shallows);
       const [rateX, rateY] = boats ? this.rateSpot(harbor.edge) : [x, y + 0.3];
-      this.labels.push(() => {
-        const p = this.camera.project(rateX, rateY, 0, DEPTH.label);
+      const place = () => this.camera.project(rateX, rateY, 0, DEPTH.label);
+      const label = () => {
+        const c = this.ctx, p = place();
         const icon = harbor.type !== 'any' && illustrated() ? resourceImage(harbor.type) : null;
         const text = harbor.type === 'any' ? '3:1' : icon ? '2:1' : `2:1 ${RESOURCE_EMOJI[harbor.type]}`;
         const size = Math.max(9, p.scale * 0.24);
@@ -415,7 +419,12 @@ export class Renderer {
         c.fillStyle = '#26333d'; c.textAlign = 'center'; c.textBaseline = 'middle';
         c.fillText(text, p.x - (gap + side) / 2, p.y + 1);
         if (icon?.complete) c.drawImage(icon, p.x + w / 2 - size * 0.4 - side, p.y - side / 2, side, side);
-      });
+      };
+      if (!boats) this.labels.push(label);
+      else this.labels.push(() => this.same(`label ${harbor.edge} ${harbor.type} ${harbor.type === 'any' || resourceImage(harbor.type).complete}`, place(), () => {
+        const p = place(), reach = Math.max(9, p.scale * 0.24) * 3;
+        return { left: p.x - reach, right: p.x + reach, top: p.y - reach, bottom: p.y + reach };
+      }, label));
     }
 
     // Number tokens lie flat.
@@ -454,12 +463,11 @@ export class Renderer {
       c.save();
       const corners = this.corners(laid);
       this.roadShadows(c, laid, corners);
-      this.pave(c, laid, corners, DEPTH.tile + 0.02);
+      this.lay(laid, corners);
       c.restore();
     }
     // The windmills stand in front of the roads behind them; their sails follow with what moves.
-    if (relief) this.land.mills(c, board.hexes);
-    this.millAreas = relief ? board.hexes.filter((h) => h.terrain === 'field').map((h) => this.outline(h.x, h.y, mill, DEPTH.tile)) : [];
+    if (relief) this.land.mills(c, board.hexes, this.pictures);
 
     // Everything that stands up, far to near.
     const standing: { y: number; draw: () => void }[] = [];
@@ -487,7 +495,11 @@ export class Renderer {
         else this.sprite(b.type, v.x, v.y + 0.12, PLAYER_COLORS[b.player], up, 1, DEPTH.piece);
       } };
       // Floating roads pass under the houses, so these wait until the roads are drawn.
-      if (paved) this.over.push(piece.draw);
+      if (paved) {
+        // One that is still coming down looks different each time.
+        this.over.push(k < 1 ? piece.draw : () => this.same(`${b.type} ${id} ${PLAYER_COLORS[b.player]}`,
+          this.camera.project(v.x, v.y, 0, DEPTH.tile), () => this.around(v.x, v.y, 0.5, 0.65), piece.draw));
+      }
       else standing.push(piece);
     });
     {
@@ -504,7 +516,11 @@ export class Renderer {
         if (relief) ground += (this.land.rest(from).height - ground) * (1 - ease(k));
         if (k === 1) this.raiderMove = null;
       }
-      if (relief) standing.push({ y, draw: () => this.raider(x + STAND[0], y - 0.3 + STAND[1], ground, lift) });
+      const still = !this.raiderMove, [rx, ry] = [x + STAND[0], y - 0.3 + STAND[1]];
+      if (relief) standing.push({ y, draw: () => {
+        if (!still) this.raider(rx, ry, ground, lift);
+        else this.same(`raider ${s.raider} ${to.terrain}`, this.camera.project(rx, ry, 0, DEPTH.tile), () => this.around(rx, ry, 0.5, ground + 0.9), () => this.raider(rx, ry, ground, 0));
+      } });
       else standing.push({ y, draw: () => this.sprite('raider', x + 0.22, y, undefined, lift, 1, DEPTH.piece) });
     }
     standing.sort((a, b) => a.y - b.y).forEach((item) => item.draw());
@@ -515,23 +531,59 @@ export class Renderer {
     if (relief || (this.moving() && !still())) this.below = copy(this.below, this.canvas);
     if (this.moving() && !still()) this.bob();
     this.spots();
+    this.pictures.end();
     if (busy) this.redraw();
+  }
+
+  /**
+   * A harbor's two piers, in two parts. `near` is what waves can wash under: the planks and poles close to the boat,
+   * which are put down over them.
+   */
+  private piers(edge: number, near: boolean) {
+    const { edges, vertices } = this.state!.board;
+    const a = vertices[edges[edge]!.a]!, b = vertices[edges[edge]!.b]!, [x, y] = this.harborSpot(edge);
+    this.same(`pier ${edge} ${near}`, this.camera.project(x, y, 0, DEPTH.beach), () => this.around(x, y, near ? WASH + 0.1 : 0.9, 0.15), () => {
+      const shapes = pierShapes([a.x, a.y], [b.x, b.y], [x, y], [EYE[0] - x, EYE[1] - y, EYE[2]]);
+      this.standing(x, y, shapes.filter(({ stroke, points }) => near === Boolean(stroke && points.some(([dx, dy]) => Math.hypot(dx, dy) < WASH))), DEPTH.beach);
+    });
   }
 
   /** The harbors' boats on their water, far to near, and then the rates. */
   private boats() {
     const time = still() ? 0 : (this.step * BOB_STEP) / 1000;
     this.state!.board.harbors
-      .map((harbor, i) => ({ at: this.harborSpot(harbor.edge), dock: this.docks[i], colour: boatColor(harbor.type), phase: i * 1.7 }))
+      .map((harbor, i) => ({ at: this.harborSpot(harbor.edge), edge: harbor.edge, colour: boatColor(harbor.type), phase: i * 1.7 }))
       .sort((a, b) => a.at[1] - b.at[1])
-      .forEach(({ at: [x, y], dock, colour, phase }) => {
-        const shapes = boatShapes(time, colour, this.camera.towards(x, y), phase);
-        // From the water up: the boat's shadow and waves, the piers, the boat.
-        this.standing(x, y, [boatShadow(), ...shapes.slice(0, FOAM)], DEPTH.shallows);
-        if (dock) this.uncover(dock);
+      .forEach(({ at: [x, y], edge, colour, phase }) => {
+        const at = this.camera.project(x, y, 0, DEPTH.shallows), view = this.camera.towards(x, y);
+        const seen = outside({ left: at.x - at.scale, right: at.x + at.scale, top: at.y - at.scale, bottom: at.y + at.scale }, this.width, this.height) === 0;
+        const shapes = seen ? boatShapes(time, colour, view, phase, true) : [];
+        // From the water up: the boat's shadow and waves, the piers, the sides of the hull, and the rest, which only rises and sinks.
+        if (seen) this.standing(x, y, [boatShadow(), ...shapes.slice(0, FOAM)], DEPTH.shallows);
+        this.piers(edge, true);
         this.standing(x, y, shapes.slice(FOAM), DEPTH.shallows);
+        const down = this.camera.project(x, y, 0.2 + boatRise(time, phase)).y - this.camera.project(x, y, 0.2).y;
+        this.same(`boat ${edge} ${colour}`, at, () => this.around(x, y, 0.45, 0.6), () => this.standing(x, y, boatBody(colour, view), DEPTH.shallows), down, true);
       });
     this.labels.forEach((draw) => draw());
+  }
+
+  /** The part of the screen that something takes that stands here, this far to each side and this tall. */
+  private around(x: number, y: number, reach: number, tall: number): Box {
+    const corners = [-reach, reach].flatMap((dx) => [-reach, reach].flatMap((dy) => [0, tall].map((up) => this.camera.project(x + dx, y + dy, up))));
+    const xs = corners.map((p) => p.x), ys = corners.map((p) => p.y);
+    // A little more, for outlines and for the stereo depth.
+    const more = 6 + corners[0]!.scale * 0.05;
+    return { left: Math.min(...xs) - more, right: Math.max(...xs) + more, top: Math.min(...ys) - more, bottom: Math.max(...ys) + more };
+  }
+
+  /** Paint something that keeps its shape, by a picture of it. `at` is its own spot on the screen; `key` names all that its look depends on. */
+  private same(key: string, at: Point, box: () => Box, paint: () => void, down = 0, moves = false) {
+    this.pictures.put(this.ctx, { key, at, box, paint: (on) => {
+      const board = this.ctx;
+      this.ctx = on;
+      try { paint(); } finally { this.ctx = board; }
+    } }, down, moves);
   }
 
   /** The illustrated look's built settlement, `up` board units above the ground its shadow stays on. */
@@ -560,30 +612,6 @@ export class Renderer {
     this.shapes(c, shapes, ([dx, dy, height]) =>
       // The camera adds half the height to the stereo depth: take that off, so tall parts pop out only a little.
       this.camera.project(x + dx, y + dy, height + up, rests + houseDepth(height, LOW) - (height + up) * 0.5));
-  }
-
-  /** The area that standing shapes cover on the screen. */
-  private outline(x: number, y: number, shapes: Pick<Shape, 'points'>[], rests: number) {
-    const path = new Path2D();
-    for (const { points } of shapes) {
-      const spots = points.map(([dx, dy, height]) => this.camera.project(x + dx, y + dy, height, rests + houseDepth(height, LOW) - height * 0.5));
-      // All the same way round, so that where two overlap counts as inside.
-      const area = spots.reduce((sum, p, i) => { const q = spots[(i + 1) % spots.length]!; return sum + p.x * q.y - q.x * p.y; }, 0);
-      if (area < 0) spots.reverse();
-      spots.forEach((p, i) => (i ? path.lineTo(p.x, p.y) : path.moveTo(p.x, p.y)));
-      path.closePath();
-    }
-    return path;
-  }
-
-  /** Bring back the still board in this area, over what was just painted there. */
-  private uncover(area: Path2D) {
-    if (!this.below) return;
-    const c = this.ctx;
-    c.save();
-    c.clip(area);
-    c.drawImage(this.below, 0, 0, this.width, this.height);
-    c.restore();
   }
 
   /** Paint flat shapes, each point where `place` puts it on the screen. */
@@ -629,7 +657,7 @@ export class Renderer {
     if (paved && (this.highlights.edges.length || this.ghost?.kind === 'edge')) {
       this.roads();
       // The windmills stand in front of the floating roads too.
-      for (const area of this.millAreas) this.uncover(area);
+      this.land.mills(this.ctx, board.hexes, this.pictures);
       sails();
     }
     for (const draw of this.over) draw();
@@ -722,6 +750,23 @@ export class Renderer {
     }
     c.fillStyle = 'rgba(0,0,0,.2)';
     c.fill();
+  }
+
+  /** Built roads and the junctions between them, far to near: a picture of each that lies still. */
+  private lay(roads: Road[], corners: Corner[]) {
+    const { edges, vertices } = this.state!.board, z = DEPTH.tile + 0.02;
+    const lies = ({ floor, shine }: Road) => floor(0, 0) === 0 && !shine;
+    const items = roads.map((road) => {
+      const a = vertices[edges[road.id]!.a]!, b = vertices[edges[road.id]!.b]!;
+      return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, reach: 0.65, still: lies(road), key: `road ${road.id} ${road.color} ${this.ends(road.id)}`, paint: () => this.pave(this.ctx, [road], [], z) };
+    }).concat(corners.map((corner) => ({
+      ...vertices[corner.vertex]!, reach: 0.2, still: !corner.landing && corner.roads.every(lies),
+      key: `corner ${corner.vertex} ${corner.roads.map(({ id, color }) => `${id} ${color}`)}`, paint: () => this.pave(this.ctx, [], [corner], z),
+    })));
+    for (const { x, y, reach, still, key, paint } of items.sort((a, b) => a.y - b.y)) {
+      if (still) this.same(key, this.camera.project(x, y, 0, z), () => this.around(x, y, reach, 0.15), paint);
+      else paint();
+    }
   }
 
   /** Draw the stones of some roads and junctions, at the stereo depth of what they rest on or float over. */
@@ -870,6 +915,7 @@ export class Renderer {
       c.clearRect(0, 0, this.canvas.width, this.canvas.height);
       c.drawImage(this.below, 0, 0);
       c.restore();
+      this.pictures.step();
       this.spots();
     };
     this.ticking = requestAnimationFrame(tick);
