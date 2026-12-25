@@ -18,7 +18,7 @@ import { RATE_TALL, RATE_WIDE, rateSpot } from './rate.ts';
 import { illustrated } from '../visuals.ts';
 import { RESOURCE_EMOJI, resourceImage } from './icons.ts';
 import { isDark } from '../appearance.ts';
-import { animations } from '../motion.ts';
+import { animations, played } from '../motion.ts';
 import { FLOAT, TOP_LIGHT, type Built, causeway, roadShadow, waveHeight } from './paving.ts';
 
 export interface Highlights { vertices: number[]; edges: number[]; hexes: number[] }
@@ -345,7 +345,7 @@ export class Renderer {
     let busy = false;
     const progress = (start: number, duration: number) => {
       // With animations off, everything is already where it ends up.
-      const k = still() ? 1 : Math.min(1, (now - start) / duration);
+      const k = still() ? 1 : played(now, start, duration);
       if (k < 1) busy = true;
       return k;
     };
