@@ -38,7 +38,10 @@ const node = (from: Tree, path: string[]): any => ({
   exists: () => at(from, path) !== null,
   child: (sub: string) => node(from, [...path, ...parts(sub)]),
   parent: () => node(from, path.slice(0, -1)),
-  hasChildren: (keys: string[]) => keys.every((key) => at(from, [...path, key]) !== null),
+  hasChildren: (keys?: string[]) => {
+    const v = at(from, path);
+    return v !== null && typeof v === 'object' && (keys ?? []).every((key) => at(from, [...path, key]) !== null);
+  },
   isString: () => typeof at(from, path) === 'string',
   isNumber: () => typeof at(from, path) === 'number',
   isBoolean: () => typeof at(from, path) === 'boolean',

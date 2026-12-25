@@ -79,6 +79,10 @@ test('each player reads only their own hand; only the host referees', async () =
     [{ id: 1, more: 1 }, 'something extra'], ['settings', 'text outside two linked phones'], [7, 'a number'],
   ] as const) await denied(set(at(host, reply), bad), `a reply with ${what}`);
   await denied(set(at(ben, reply), { id: 3 }), 'writing a reply');
+  // Only what is inside these is checked for size, so they can't be a text themselves.
+  for (const part of ['', '/seats', '/views', '/actions', '/replies']) {
+    for (const plain of ['x', 7, true]) await denied(set(at(host, room + part), plain), `a plain value as room${part}`);
+  }
 
   await update(ref(host.db), { [room]: null, [`secrets/${code}`]: null });
   assert.equal((await get(at(ben, `${room}/meta`))).val(), null);

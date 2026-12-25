@@ -28,11 +28,11 @@ test('a lobby and a game, with the host away for a while', async () => {
   const player = async () => {
     const number = tabs;
     const { backend } = (await load('online/firebase.ts')) as { backend: OnlineBackend };
-    const seen = { lobby: null as Lobby | null, session: null as Session | null };
-    const events: RoomEvents = { lobby: (l) => { seen.lobby = l; }, session: (s) => { seen.session = s; }, gone: () => {} };
+    const seen = { lobby: null as Lobby | null, session: null as Session | null, gone: false };
+    const events: RoomEvents = { lobby: (l) => { seen.lobby = l; }, session: (s) => { seen.session = s; }, gone: () => { seen.gone = true; } };
     return { backend, events, seen, db: getDatabase(getApp(`tab${number}`)) };
   };
-  const ann = await player(), ben = await player();
+  const ann = await player(), ben = await player(), cal = await player();
   const host = await ann.backend.create('Ann', ann.events);
   await until(() => ann.seen.lobby, 'the lobby');
   const guest = await ben.backend.join(ann.seen.lobby!.code, 'Ben', ben.events);
@@ -40,6 +40,11 @@ test('a lobby and a game, with the host away for a while', async () => {
   for (const color of [3, 2, 3]) await guest.change({ color });
   await guest.change({ name: 'Benny' });
   await until(() => ann.seen.lobby!.names[1] === 'Benny' && ann.seen.lobby!.colors[1] === 3, 'the changes');
+  const third = await cal.backend.join(ann.seen.lobby!.code, 'Cal', cal.events);
+  await until(() => ann.seen.lobby!.names.length === 3, 'Cal is in');
+  await third.change({ name: 'Callie' });
+  third.leave();
+  await until(() => ann.seen.lobby!.names.length === 2 && ben.seen.lobby!.names.length === 2, 'Cal left');
   await host.start();
   await until(() => ben.seen.session, 'the game');
 
@@ -65,6 +70,7 @@ test('a lobby and a game, with the host away for a while', async () => {
   assert.equal(await waiting, null, 'the move that waited');
   for (let i = 0; i < 5; i++) await step();
   host.leave();
+  await until(() => ben.seen.gone, 'the room is closed');
 });
 
 test('two linked phones: presses arrive once and in order', async () => {
@@ -79,11 +85,14 @@ test('two linked phones: presses arrive once and in order', async () => {
   const got: string[] = [], heard: string[] = [];
   const first = await (await phone()).host({ joined: () => {}, left: () => {}, tap: (text) => got.push(text) });
   first.settings('{"side":1}');
-  const second = await (await phone()).mirror(first.code, { screen: () => {}, settings: (text) => heard.push(text), ended: () => {} });
-  await until(() => heard.length, 'the settings');
+  let ended = false;
+  const second = await (await phone()).mirror(first.code, { screen: (text) => heard.push(text), settings: (text) => heard.push(text), ended: () => { ended = true; } });
+  first.screen('screen');
+  await until(() => heard.length === 2, 'the settings and the screen');
   const presses = Array.from({ length: 12 }, (_, i) => JSON.stringify({ do: 'press', act: 'x', arg: String(i), on: '' }));
   presses.forEach(second.tap);
   await until(() => got.length >= presses.length, 'the presses');
   assert.deepEqual(got, presses);
   first.close();
+  await until(() => ended, 'the link is closed');
 });
