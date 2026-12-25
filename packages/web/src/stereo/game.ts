@@ -15,6 +15,7 @@ import { createZoom, zoomButtons } from '../zoom.ts';
 import { isDark, onAppearance } from '../appearance.ts';
 import { depthAt, dress, ground, undress } from './faces.ts';
 import { seeded, twin } from './pair.ts';
+import { fingerOf, touchOf, type Touch } from './duo-protocol.ts';
 import { attachPointer } from './pointer.ts';
 
 const SIZE = { usual: 250, min: 160, max: 430, step: 20 };
@@ -39,6 +40,16 @@ export interface StereoGame extends PairedBoard {
   setLook(look: { zoom: number; x: number; y: number }): void;
   /** Called when the person zooms or drags. */
   onLook: (() => void) | null;
+  /** Which side this phone is on: 0 left, 1 right. */
+  side: 0 | 1;
+  /** Called when the one finger on this phone's board comes, moves or goes (null). */
+  onTouch: ((touch: Touch | null) => void) | null;
+  /** The one finger on the other phone's board, so that it can pinch with one here. */
+  setFar(touch: Touch | null): void;
+  /** Whether a finger on each phone is pinching. */
+  paired(): boolean;
+  /** The other phone moves the board now, not one finger here. */
+  led: boolean;
 }
 
 /** Rebuilds #game as two copies. `onTap` gets a tap on either board, in that canvas's own pixels. */
@@ -111,6 +122,8 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
     // The browser's own zoom would enlarge the two views and pull them apart.
     wholePage: true,
     moved: () => api.onLook?.(),
+    touched: (finger) => api.onTouch?.(finger && touchOf(finger, api.side, boardWidth(), window.innerWidth)),
+    led: () => api.led,
   });
 
   /** The menu owns the parallel or cross-eyed choice; the renderers need to know it. */
@@ -204,6 +217,11 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
 
   const api: StereoGame = {
     onLook: null,
+    side: 0,
+    onTouch: null,
+    setFar: (touch) => zoom.far(touch && fingerOf(touch, api.side, boardWidth(), window.innerWidth)),
+    paired: () => zoom.paired(),
+    led: false,
     reseed,
     setWidth(next) {
       sizing = next;
