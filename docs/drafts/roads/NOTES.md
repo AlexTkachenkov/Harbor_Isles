@@ -12,7 +12,7 @@ The simple look keeps its plain trails.
 
 - `corner-joins.html`: four ways to close the gap where roads meet at an empty corner (J0 is the game without a
   join), built and floating. Opens straight from disk. **"J3", the road carries on round the corner, was picked**
-  2026-12-24. The owner tries it on a test page before it goes live.
+  2026-12-24, and is in the game since 2026-12-25.
 - `corner-joins-j3.png`: close-ups of J3 with two roads, three roads, two players and a floating road.
 
 J3 is built in `packages/web/src/render/junction.ts`, for the illustrated look on the flat board and in stereo. It takes its
