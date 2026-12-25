@@ -29,6 +29,7 @@
   "stereo.hideOff": "Hide hands: no",
   "stereo.resume": "Resume",
   "stereo.regular": "Regular view",
+  "stereo.more": "View buttons",
   "pass.title": "Pass the device to {name}",
   "pass.ready": "I'm {name}",
   "res.timber": "Timber", "res.clay": "Clay", "res.wool": "Wool", "res.grain": "Grain", "res.ore": "Ore",
