@@ -74,7 +74,8 @@ test('codes cannot be guessed on any route, while a seated player plays on', asy
     const guess = [
       () => post('/api/rooms/AAAAAA/join', { name: 'Eve' }), () => post('/api/rooms/AAAAAA/start', {}),
       () => post('/api/rooms/AAAAAA/action', { action: {} }), () => events('AAAAAA', 'nope'),
-    ][i % 4]!;
+      () => post('/api/rooms/AAAAAA/profile', { name: 'Eve' }),
+    ][i % 5]!;
     const r = await guess();
     errors.push(r.status === 429 ? 'tooManyRequests' : 'refused');
   }
@@ -83,11 +84,33 @@ test('codes cannot be guessed on any route, while a seated player plays on', asy
   for (const code of [host.code, 'AAAAAA']) {
     assert.equal((await post(`/api/rooms/${code}/join`, { name: 'Eve' })).status, 429);
     assert.equal((await post(`/api/rooms/${code}/start`, {})).status, 429);
+    assert.equal((await post(`/api/rooms/${code}/profile`, { name: 'Eve' })).status, 429);
     assert.equal((await post(`/api/rooms/${code}/action`, { action: {} })).status, 429);
     assert.equal((await events(code, 'nope')).status, 429);
   }
   assert.equal((await post(`/api/rooms/${host.code}/start`, { token: host.token })).status, 200);
   assert.equal((await events(host.code, host.token)).status, 200);
+});
+
+test('every route is behind the per-visitor budget, the stream and the profile included', async (t) => {
+  const { base, post } = serve(t, { budget: [1, 0.001] });
+  const host = await (await post('/api/rooms', { name: 'Ann' })).json() as { code: string; token: string };
+  await new Promise((r) => setTimeout(r, 10));
+  const routes = [
+    () => post('/api/rooms', { name: 'Ann' }),
+    () => post(`/api/rooms/${host.code}/join`, { name: 'Ben' }),
+    () => post(`/api/rooms/${host.code}/profile`, { token: host.token, name: 'Ann' }),
+    () => post(`/api/rooms/${host.code}/start`, { token: host.token }),
+    () => post(`/api/rooms/${host.code}/action`, { token: host.token, action: {} }),
+    () => fetch(`${base}/api/rooms/${host.code}/events`, { headers: { authorization: `Bearer ${host.token}` } }),
+    () => fetch(`${base}/api/nothing`),
+  ];
+  for (const route of routes) {
+    const res = await route();
+    assert.equal(res.status, 429, String(route));
+    assert.ok(Number(res.headers.get('retry-after')) > 0);
+  }
+  assert.equal((await fetch(`${base}/api/health`)).status, 200, 'the health check is free');
 });
 
 test('new games are limited', async (t) => {
