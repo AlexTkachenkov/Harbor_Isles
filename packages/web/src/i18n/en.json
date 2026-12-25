@@ -72,6 +72,7 @@
   "online.code": "Leave blank for new game, or enter code",
   "online.name": "Choose nickname",
   "online.share": "Send the link, or share the code to type in on this site.",
+  "online.hostSees": "The host's device runs the game and could see all cards. Play with people you trust.",
   "online.copy": "Copy link",
   "online.copied": "Copied",
   "online.copyFailed": "Select the link below",

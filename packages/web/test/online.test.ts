@@ -5,6 +5,7 @@ import { registerHooks } from 'node:module';
 import type { Lobby, OnlineBackend, RoomEvents } from '../src/online/backend.ts';
 import type { Session } from '../src/session/session.ts';
 import { closeTab, people, refused } from './fake/firebase.ts';
+import { serverBackend } from '../src/online/server.ts';
 
 registerHooks({
   resolve: (name, context, next) =>
@@ -33,6 +34,7 @@ test('names and colours change in the lobby, for everyone, under the rules as th
   await settle();
   const { code } = ann.seen.lobby!;
   assert.deepEqual(shown(ann), [['Ann'], [0]]);
+  assert.equal(ann.seen.lobby!.hostRefers, true, 'the host\u2019s browser referees: the menus say so');
 
   await host.change({ color: 1 });
   people.next = 'ben';
@@ -92,4 +94,23 @@ test('names and colours change in the lobby, for everyone, under the rules as th
     assert.deepEqual(later.seen.session!.names, before[0]);
   }
   assert.deepEqual(refused, [], 'the rules allowed every write');
+});
+
+test('a room on the self-hosted server says the server referees', async () => {
+  const realFetch = globalThis.fetch;
+  const encoder = new TextEncoder();
+  const lobby = { code: 'ABCDEF', seat: 0, names: ['Ann'], colors: [0], view: null, events: [] };
+  globalThis.fetch = (async (path: string) => {
+    if (path === '/api/rooms') return new Response(JSON.stringify({ code: 'ABCDEF', token: 't' }));
+    return new Response(new ReadableStream({ start: (c) => c.enqueue(encoder.encode(`data: ${JSON.stringify(lobby)}\n\n`)) }));
+  }) as typeof fetch;
+  try {
+    const seen: Lobby[] = [];
+    const room = await serverBackend.create('Ann', { lobby: (l) => seen.push(l), session() {}, gone() {} });
+    await settle();
+    assert.equal(seen[0]?.hostRefers, false);
+    room.leave();
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });

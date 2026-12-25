@@ -7,7 +7,7 @@ function enter(ticket: Ticket, events: RoomEvents): OnlineRoom {
   let session: RemoteSession | null = null;
   const stop = watch(ticket, (snapshot) => {
     if (session) return session.receive(snapshot);
-    if (!snapshot.view) return events.lobby(snapshot);
+    if (!snapshot.view) return events.lobby({ ...snapshot, hostRefers: false });
     session = new RemoteSession(ticket, snapshot);
     events.session(session);
   }, () => { keepTicket(null); events.gone(); });

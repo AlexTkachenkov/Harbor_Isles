@@ -5,7 +5,11 @@
 import type { Session } from '../session/session.ts';
 
 /** `colors` says which of COLOR_CHOICES each player has. */
-export interface Lobby { code: string; seat: number; names: string[]; colors: number[] }
+export interface Lobby {
+  code: string; seat: number; names: string[]; colors: number[];
+  /** True when the host's browser runs the game (Firebase); false when the self-hosted server does. */
+  hostRefers: boolean;
+}
 /** What a player may change about themselves until the game starts. */
 export interface Profile { name?: string; color?: number }
 
