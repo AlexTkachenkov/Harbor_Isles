@@ -2,12 +2,17 @@
  * Game rooms for self-hosting. The server is the referee: it holds the full state and each
  * seat only ever receives its own redacted view.
  */
-import { createHash, randomBytes, randomInt } from 'node:crypto';
+import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { apply, createGame, eventsFor, viewFor, type Action, type GameEvent, type GameState, type RngState } from '../../engine/src/index.ts';
 
-interface Member { name: string; token: string; color: number }
+/**
+ * tokenHash: SHA-256 of the seat's token, hex. Tokens are 192 bits of randomness, so a plain fast hash is enough
+ * (nothing to brute-force). The token itself is never kept. token: always {}, which no request can equal; it only makes
+ * an older server version, which compares `token`, refuse everyone after a rollback instead of seating anybody.
+ */
+interface Member { name: string; tokenHash: string; token: object; color: number }
 export interface Room { code: string; members: Member[]; state: GameState | null; touched: number; owner: string }
 /** What one seat is sent. */
 export interface Snapshot { code: string; seat: number; names: string[]; colors: number[]; view: GameState | null; events: GameEvent[] }
@@ -28,6 +33,8 @@ const freshRng = (): RngState => [randomInt(2 ** 32), randomInt(2 ** 32), random
 
 export class RoomError extends Error {}
 
+const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
+
 export class Rooms {
   private rooms = new Map<string, Room>();
   private listeners = new Map<string, Set<{ seat: number; send: (s: Snapshot) => void; close: () => void }>>();
@@ -38,10 +45,18 @@ export class Rooms {
     this.file = file;
     if (!file) return;
     try {
+      let legacy = false;
       for (const room of JSON.parse(readFileSync(file, 'utf8')) as Room[]) {
-        room.members.forEach((m, seat) => { m.color ??= seat; }); // kept before colours could be picked
+        room.members.forEach((m, seat) => {
+          m.color ??= seat; // kept before colours could be picked
+          // Saved before tokens were hashed: a plain string `token`. Never trusted once tokenHash exists.
+          const plain = (m as { token?: unknown }).token;
+          if (typeof m.tokenHash !== 'string' && typeof plain === 'string') { m.tokenHash = hashToken(plain); legacy = true; }
+          m.token = {};
+        });
         this.rooms.set(room.code, room);
       }
+      if (legacy) this.persist(); // do not leave plain tokens on disk until the next move
     } catch { /* first run */ }
   }
 
@@ -62,7 +77,15 @@ export class Rooms {
   private member(name: unknown, others: Member[] = []): Member {
     const free = COLORS.filter((c) => !others.some((m) => m.color === c));
     const color = free.includes(others.length) ? others.length : free[0]!;
-    return { name: this.cleanName(name), token: randomBytes(24).toString('base64url'), color };
+    return { name: this.cleanName(name), tokenHash: '', token: {}, color };
+  }
+
+  /** A new seat and its plain token, which is handed out once and not kept. */
+  private issue(name: unknown, others: Member[] = []) {
+    const member = this.member(name, others);
+    const token = randomBytes(24).toString('base64url');
+    member.tokenHash = hashToken(token);
+    return { member, token };
   }
 
   private get(code: string): Room {
@@ -72,7 +95,12 @@ export class Rooms {
   }
 
   private seatOf(room: Room, token: unknown): number {
-    const seat = room.members.findIndex((m) => m.token === token);
+    // Real tokens are 32 characters; anything long or not a string cannot be one.
+    const given = typeof token === 'string' && token.length > 0 && token.length <= 256 ? Buffer.from(hashToken(token), 'hex') : null;
+    const seat = given ? room.members.findIndex((m) => {
+      const known = Buffer.from(String(m.tokenHash), 'hex');
+      return known.length === given.length && timingSafeEqual(known, given);
+    }) : -1;
     if (seat < 0) throw new RoomError('notSeated');
     return seat;
   }
@@ -99,7 +127,7 @@ export class Rooms {
   /** visitor: whatever identifies the person asking, normally their network address. */
   create(name: unknown, visitor = 'local') {
     this.expire();
-    const host = this.member(name);
+    const { member: host, token } = this.issue(name);
     const owner = createHash('sha256').update(visitor).digest('hex').slice(0, 16);
     this.makeSpaceFor(owner);
     if (this.rooms.size >= MAX_ROOMS) throw new RoomError('serverFull');
@@ -108,17 +136,17 @@ export class Rooms {
     while (this.rooms.has(code));
     this.rooms.set(code, { code, members: [host], state: null, touched: Date.now(), owner });
     this.persist();
-    return { code, token: host.token };
+    return { code, token };
   }
 
   join(code: string, name: unknown) {
     const room = this.get(code);
     if (room.state) throw new RoomError('alreadyStarted');
     if (room.members.length >= 4) throw new RoomError('roomFull');
-    const member = this.member(name, room.members);
+    const { member, token } = this.issue(name, room.members);
     room.members.push(member);
     this.changed(room, []);
-    return { code: room.code, token: member.token };
+    return { code: room.code, token };
   }
 
   /** Change a player's own name, colour or both, until the game starts. */

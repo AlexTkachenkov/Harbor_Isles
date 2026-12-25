@@ -124,6 +124,12 @@ If Caddy itself runs in Docker, put both on one network and use `reverse_proxy h
 
 A seat's token travels in a request header, never in the address, so it stays out of access logs.
 
+The saved games (`data/rooms.json`) hold only a SHA-256 hash of each seat's token, so reading the file does not let
+anyone take a seat. A file saved by an older version is converted on the first start and rewritten at once. The change
+only goes one way: an older server (for example after rolling back to the previous image) cannot recognise the hashed
+seats and refuses every player of the saved games until the newer version runs again; the games are not lost, and
+rolling forward restores them. Games created while an older version runs are converted again on the next start.
+
 The `TRUST_PROXY` setting mentioned in `compose.yaml` belongs to server work that is not released yet; it has no effect for now.
 
 One visitor (by network address) can keep 5 games at most; a sixth replaces their oldest unused one, or is
