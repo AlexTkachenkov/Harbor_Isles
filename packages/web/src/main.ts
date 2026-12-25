@@ -9,6 +9,7 @@ import { copyText } from './clipboard.ts';
 import { startCursor } from './cursor.ts';
 import { display, displayLocked, setDisplay, showDisplay, type Display } from './display.ts';
 import { createFlatMenu } from './flat-menu.ts';
+import { fullButton, showFullScreen, startFullScreen } from './fullscreen.ts';
 import { t } from './i18n/index.ts';
 import { joinLink, readAddress } from './links.ts';
 import type { Lobby, OnlineBackend, OnlineRoom, RoomEvents } from './online/backend.ts';
@@ -117,7 +118,7 @@ function flatScreen(): Screen {
   const find = <T extends HTMLElement>(id: string) => part.querySelector<T>(`#${id}`)!;
   const renderer = new Renderer(find<HTMLCanvasElement>('canvas'));
   // Before the effects layer, so that banners and messages pass over the buttons.
-  find('fx').insertAdjacentHTML('beforebegin', zoomButtons());
+  find('fx').insertAdjacentHTML('beforebegin', zoomButtons() + fullButton('icon'));
   const zoom = createZoom({
     look: (to, x, y) => renderer.look(to, x, y),
     drag: () => renderer.drag,
@@ -180,6 +181,8 @@ function attach() {
   if (!part.isConnected) $('display').replaceWith(part);
   startCursor(display());
   screen().menu.setOnline(backend !== null);
+  // Full screen may have come or gone while this display was away.
+  showFullScreen();
 }
 
 /** Go on in the other display with whatever is on screen: the game, the online room or the menu. */
@@ -329,6 +332,8 @@ window.addEventListener('hashchange', () => {
     stereo?.duo.open(phone);
   } else if (join && !ui && !room) screen().menu.prefill(join);
 });
+
+startFullScreen();
 
 function start(data: unknown) {
   attach();

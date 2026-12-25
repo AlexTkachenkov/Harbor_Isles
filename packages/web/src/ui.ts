@@ -277,7 +277,7 @@ export class GameUI {
     const covered = this.covered(s);
     if (s.turn.phase !== 'main') this.mode = null;
     this.ownTurn = ownTurn(this.session, s);
-    showTurnSign(this.ownTurn ? seat : null, s.turn.phase === 'preRoll' || s.turn.phase.startsWith('setup'));
+    showTurnSign(this.ownTurn ? seat : null);
     const stays = this.dialog === 'log' || this.dialog === 'menu' || this.dialog === 'settings' || this.dialog === 'leave';
     if (s.turn.player !== seat && s.turn.phase !== 'discard' && !stays) this.dialog = null;
     this.renderPlayers(s);

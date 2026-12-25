@@ -30,6 +30,10 @@ button.on { outline: 3px solid var(--accent); outline-offset: -1px; }
 /* The zoom buttons in the board's corner (zoom.ts): + above −. */
 .zoom { position: absolute; right: 8px; bottom: 8px; display: flex; flex-direction: column-reverse; gap: 6px; }
 .zoom button { width: 40px; padding: 0; font-size: 20px; line-height: 1; }
+/* "Full screen" as an icon (fullscreen.ts), in the top corner of the board and of the menu. */
+#board > .full, #menu .sheet > .full { position: absolute; right: 8px; top: 8px; width: 40px; padding: 0; }
+#menu .sheet { position: relative; }
+.full-icon .icon { display: block; margin: auto; }
 #fx { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 #panel { grid-area: panel; display: flex; flex-direction: column; gap: 6px; padding: 0 8px 8px; }
 #prompt { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-weight: 700; min-height: 28px; }
@@ -106,16 +110,13 @@ button .icon { margin-left: .15em; }
 .confetti { position: absolute; left: 0; top: 0; width: 8px; height: 13px; }
 /* The call when your own turn starts (turn-call.ts). */
 #fx { container-type: inline-size; }
-.turn-call { position: absolute; left: 0; right: 0; top: 32%; padding: .22em 0 .28em; text-align: center; color: #fff; font-weight: 800; font-size: min(15cqw, 84px); line-height: 1.1; text-shadow: 0 2px 0 rgba(0,0,0,.35), 0 0 14px rgba(0,0,0,.35); box-shadow: 0 0 0 4px #fff, 0 10px 34px rgba(0,0,0,.45); animation: turn-call 2.6s both; }
+.turn-call { position: absolute; left: 50%; top: 0; transform: translateX(-50%); width: max-content; padding: .3em 1.1em .4em; border-radius: 0 0 14px 14px; color: #fff; font-weight: 800; font-size: min(6.5cqw, 30px); line-height: 1.1; text-shadow: 0 2px 0 rgba(0,0,0,.35), 0 0 14px rgba(0,0,0,.35); box-shadow: 0 0 0 2px #fff, 0 5px 14px rgba(0,0,0,.3); animation: turn-call 2.2s both; }
 .still .turn-call { animation: none; }
-@keyframes turn-call { 0% { opacity: 0; transform: scale(.3, .6); } 9% { opacity: 1; transform: scale(1.04, 1.14); } 15%, 86% { opacity: 1; transform: none; } 100% { opacity: 0; transform: none; } }
+@keyframes turn-call { 0% { transform: translate(-50%, -130%); } 14%, 84% { transform: translate(-50%, 0); } 100% { transform: translate(-50%, -130%); } }
 /* The signs that stay until your own turn ends (turn-sign.ts). They take no clicks. */
-#players.mine ~ #board::after { content: ""; position: absolute; inset: 0; pointer-events: none; border: 5px solid var(--turn); box-shadow: inset 0 0 0 2px #fff, inset 0 0 30px 6px var(--turn); }
-#players.mine.waiting ~ #board::after { animation: turn-frame 1.5s ease-in-out infinite alternate; }
+#players.mine ~ #board::after { content: ""; position: absolute; inset: 0; pointer-events: none; border: 4px solid var(--turn); border-radius: 12px; }
 #players.mine ~ #panel #prompt { padding: 0 6px 0 12px; border-radius: 8px; background: color-mix(in srgb, var(--turn) 24%, var(--panel)); box-shadow: inset 6px 0 0 var(--turn); }
 #players.mine .chip.active { background: color-mix(in srgb, var(--c) 24%, var(--panel)); }
-.still #players.mine.waiting ~ #board::after { animation: none; }
-@keyframes turn-frame { from { opacity: 1; } to { opacity: .4; } }
 @keyframes pop { 0% { opacity: 0; scale: .7; } 12% { opacity: 1; scale: 1.08; } 20% { scale: 1; } 85% { opacity: 1; } 100% { opacity: 0; } }
 #menu .sheet { max-height: calc(100dvh - 16px); }
 .online { display: flex; flex-direction: column; gap: 8px; }

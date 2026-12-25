@@ -155,7 +155,15 @@ Both displays zoom the board up to eight times, the same way (`packages/web/src/
 
 A press that stays put still picks a spot. In the regular display every game opens with the whole board in view, and the
 browser's own zoom (Ctrl with + or −) keeps working. Stereo remembers its zoom, and takes the browser's zoom
-keys and gestures for the board, because zooming the page would pull the two pictures apart.
+keys and gestures for the board, because zooming the page would pull the two pictures apart. In
+stereo, two fingers can be on the same copy of the board, or one on each.
+
+## Full screen
+
+"Full screen" hides the browser's own bars, which take over half the height of a phone held sideways. It is an icon in the
+top corner of the menu and of the board in the regular display, and a button in the bar in stereo. It follows the
+real state, so leaving with the phone's back gesture changes it too (`packages/web/src/fullscreen.ts`). Browsers that
+can't show a page in full screen, like the ones on iPhones, don't get the button. Changing the display keeps full screen on.
 
 ## Stereo display
 
@@ -171,6 +179,9 @@ Stereo draws the menu and the game side by side, once per eye: look through the 
   server's page doesn't offer it.
 - `?view=stereo` opens the page in stereo from then on. The old address `/stereo/` leads there, and old links of both
   kinds still work (`packages/web/src/links.ts`).
+
+On a phone held sideways (up to 500 pixels high) the bar moves beside the two pictures and the menu's rows are lower
+(`packages/web/src/stereo/short.css`).
 
 ## The saved game
 

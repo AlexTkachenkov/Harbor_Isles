@@ -5,6 +5,7 @@
  */
 import type { GameState } from '../../../engine/src/index.ts';
 import type { Stage } from '../effects.ts';
+import { fullButton } from '../fullscreen.ts';
 import { t } from '../i18n/index.ts';
 import { Renderer, type Highlights, type Spot } from '../render/renderer.ts';
 import { createStage } from '../stage.ts';
@@ -65,6 +66,7 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
       <button data-size="1">+ ${t('stereo.bigger')}</button>
       <button data-cross>${t('stereo.cross')}</button>
       <button data-regular>${t('stereo.regular')}</button>
+      ${fullButton()}
     </div>`;
   const pair = game.querySelector<HTMLElement>('.eyes')!;
   pair.append(left, right);

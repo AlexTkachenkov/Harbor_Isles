@@ -34,6 +34,7 @@ Not in this version: expansions, accounts, public matchmaking, native apps.
 | Stereo display | The same game on the same page in side-by-side 3D. Settings switch between the two at any time, also in the middle of a game |
 | Two phones as one 3D screen | Works, stereo display: each phone shows one eye, linked by a QR code or a typed code |
 | Zooming the board | Both displays, up to eight times: buttons, wheel, two fingers or keys, and dragging to move around |
+| Full screen | A button in the menu and during a game, in both displays, that hides the browser's bars. Missing where the browser can't do it, as on iPhones |
 | Settings | Display, graphics, animations, appearance and mouse pointer, kept on each device |
 
 The AI plays all of its own turn, trades with the bank, and accepts or declines offers. It does not make offers or
@@ -161,7 +162,7 @@ machine stays supported; README, "Host it", has the steps and the limits.
 - README has the state of each model and the list of models to revise. Approved drafts are in `docs/drafts/`.
 - What a player receives shows as a "+2" beside that resource in their hand for five seconds, with or without animations
   (`receipts.ts`). When a device is passed on, it waits until that player sees their hand.
-- When your own turn starts, "Your turn!" crosses the board, and is said again if you were in another tab. A frame round the board,
+- When your own turn starts, a "Your turn!" tab drops in from the top of the board, again if you were in another tab. A thin frame round the board,
   a tinted prompt and the tab's title stay for the whole turn, also with animations off. A screen that several players
   share keeps the short banner with the name.
 - Every rule event has an animation and a log line, in `packages/web/src/effects.ts`. The build fails if one is missing.

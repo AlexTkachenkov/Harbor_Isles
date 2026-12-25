@@ -9,6 +9,8 @@ const ZOOM = { max: 8, step: 1.4 };
 const DRAG = 8;
 
 interface Place { x: number; y: number }
+/** A finger on a board: its place on that canvas, and on the screen. */
+interface Finger extends Place { screen: Place }
 
 export interface ZoomOptions {
   /** Show the board like this: 1 is the whole board, and the drag is in pixels. */
@@ -29,7 +31,10 @@ export interface Zoom {
   look(zoom: number, x: number, y: number): void;
   /** Where the board is now. */
   seen(): { zoom: number } & Place;
-  /** Follow the mouse and fingers on this canvas. `onTap` gets a press that was no drag, in the canvas's own pixels. */
+  /**
+   * Follow the mouse and fingers on this canvas. `onTap` gets a press that was no drag, in the canvas's own pixels.
+   * Canvases listened to by one zoom show the same board, so two fingers pinch it wherever each of them is.
+   */
   listen(canvas: HTMLCanvasElement, onTap: (x: number, y: number) => void): void;
 }
 
@@ -43,6 +48,10 @@ const wheelZoom = (e: WheelEvent) =>
 
 export function createZoom({ look: show, drag, root, active, wholePage = false, moved }: ZoomOptions): Zoom {
   let zoom = 1;
+  /** The fingers on all the canvases, and the press or drag that they make. */
+  const fingers = new Map<number, Finger>();
+  let start: (Place & { from: Place }) | null = null;
+  let dragged = false;
   const buttons = () => root.querySelectorAll<HTMLButtonElement>('[data-zoom]');
 
   function look(to: number, x: number, y: number) {
@@ -82,17 +91,16 @@ export function createZoom({ look: show, drag, root, active, wholePage = false, 
     seen: () => ({ zoom, ...drag() }),
     /** A tap picks a spot, a drag moves the zoomed board, two fingers or the wheel zoom it. */
     listen(canvas, onTap) {
-      const fingers = new Map<number, Place>();
-      let start: (Place & { from: Place }) | null = null;
-      let dragged = false;
-      const at = (e: MouseEvent) => {
+      const at = (e: MouseEvent): Finger => {
         const box = canvas.getBoundingClientRect();
-        return { x: e.clientX - box.left, y: e.clientY - box.top };
+        return { x: e.clientX - box.left, y: e.clientY - box.top, screen: { x: e.clientX, y: e.clientY } };
       };
       const fromMiddle = (p: Place) => [p.x - canvas.clientWidth / 2, p.y - canvas.clientHeight / 2] as const;
       canvas.addEventListener('pointerdown', (e) => {
         if (e.button !== 0) return;
         try { canvas.setPointerCapture(e.pointerId); } catch { /* the pointer has already gone */ }
+        // The first finger down: any other here was lost, as when its canvas was replaced under it.
+        if (e.isPrimary) fingers.clear();
         fingers.set(e.pointerId, at(e));
         dragged = fingers.size > 1;
         if (!dragged) start = { ...at(e), from: drag() };
@@ -104,8 +112,10 @@ export function createZoom({ look: show, drag, root, active, wholePage = false, 
         const other = [...fingers].find(([id]) => id !== e.pointerId)?.[1];
         fingers.set(e.pointerId, now);
         if (other) {
-          const was = Math.hypot(before.x - other.x, before.y - other.y);
-          const is = Math.hypot(now.x - other.x, now.y - other.y);
+          // How far apart they are is counted on the screen, as each may be on its own copy of the board. The zoom
+          // is around the middle of the two spots they point at, which is the same spot in both copies.
+          const was = Math.hypot(before.screen.x - other.screen.x, before.screen.y - other.screen.y);
+          const is = Math.hypot(now.screen.x - other.screen.x, now.screen.y - other.screen.y);
           if (was > 0) zoomBy(is / was, ...fromMiddle({ x: (now.x + other.x) / 2, y: (now.y + other.y) / 2 }));
           return;
         }
