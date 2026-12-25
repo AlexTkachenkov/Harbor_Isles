@@ -33,8 +33,11 @@ export interface ZoomOptions {
 
 export interface Zoom {
   look(zoom: number, x: number, y: number): void;
-  /** A finger on another screen that shows this board, as if it lay beside this one. Null once it is lifted. */
-  far(finger: Finger | null): void;
+  /**
+   * A finger on another screen that shows this board, as if it lay beside this one. Null once it is lifted. `late`
+   * tells that it moved before that screen knew that the finger here had gone, so it still belongs to their pinch.
+   */
+  far(finger: Finger | null, late?: boolean): void;
   /** Whether that finger and the only one here are pinching. */
   paired(): boolean;
   /** Where the board is now. */
@@ -60,6 +63,8 @@ export function createZoom({ look: show, drag, root, active, wholePage = false, 
   const fingers = new Map<number, Finger>();
   /** The finger on another screen. */
   let away: Finger | null = null;
+  /** Where the finger here was that pinched with it, for its late moves. */
+  let gone: Finger | null = null;
   let start: (Place & { from: Place }) | null = null;
   let dragged = false;
   const buttons = () => root.querySelectorAll<HTMLButtonElement>('[data-zoom]');
@@ -117,9 +122,11 @@ export function createZoom({ look: show, drag, root, active, wholePage = false, 
       look(to, x, y);
       if (dragged) restart();
     },
-    far(finger) {
+    far(finger, late = false) {
       const before = away, here = single();
       away = finger;
+      if (!finger || !late) gone = null;
+      if (finger && before && gone) return pinch(before, finger, gone);
       if (!here) return;
       if (!finger) return restart();
       dragged = true;
@@ -141,6 +148,7 @@ export function createZoom({ look: show, drag, root, active, wholePage = false, 
         try { canvas.setPointerCapture(e.pointerId); } catch { /* the pointer has already gone */ }
         // The first finger down: any other here was lost, as when its canvas was replaced under it.
         if (e.isPrimary) fingers.clear();
+        gone = null;
         fingers.set(e.pointerId, at(e));
         dragged = fingers.size > 1 || !!away;
         if (fingers.size === 1) start = { ...at(e), from: drag() };
@@ -166,7 +174,9 @@ export function createZoom({ look: show, drag, root, active, wholePage = false, 
         }
       });
       const lift = (e: PointerEvent, tap: boolean) => {
+        const last = single();
         if (!fingers.delete(e.pointerId)) return;
+        if (away) gone = last;
         touched?.(single());
         if (fingers.size) return restart();
         if (tap && !dragged && !led?.() && start) onTap(start.x + canvas.clientWidth / 2, start.y + canvas.clientHeight / 2);

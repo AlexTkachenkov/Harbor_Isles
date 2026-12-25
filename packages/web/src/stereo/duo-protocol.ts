@@ -64,10 +64,10 @@ export const pinching = (count: number) => count % 2 === 1;
 export type Tap =
   | { do: 'press'; act: string; arg: string; on: string }
   | { do: 'spot'; spot: Spot | null; on: string }
-  /** `pinch` is the count this phone had seen, so that a late drag can't undo a pinch. */
+  /** In both of these `pinch` is the count this phone had seen, so that a late drag can't undo a pinch. */
   | { do: 'look'; look: Look; pinch: number }
   /** The one finger on the second phone's board, told a few times a second. Null: none, or more than one. */
-  | { do: 'finger'; at: Touch | null }
+  | { do: 'finger'; at: Touch | null; pinch: number }
   | { do: 'cross'; cross: boolean }
   | { do: 'swap' };
 
@@ -121,7 +121,7 @@ export function readTap(text: string): Tap | null {
     case 'press': return typeof tap.act === 'string' && typeof tap.arg === 'string' && typeof tap.on === 'string' ? (tap as Tap) : null;
     case 'spot': return (tap.spot === null || spot(tap.spot)) && typeof tap.on === 'string' ? (tap as Tap) : null;
     case 'look': return look(tap.look) && Number.isInteger(tap.pinch) ? (tap as Tap) : null;
-    case 'finger': return tap.at === null || touch(tap.at) ? (tap as Tap) : null;
+    case 'finger': return (tap.at === null || touch(tap.at)) && Number.isInteger(tap.pinch) ? (tap as Tap) : null;
     case 'cross': return typeof tap.cross === 'boolean' ? (tap as Tap) : null;
     case 'swap': return { do: 'swap' };
     default: return null;

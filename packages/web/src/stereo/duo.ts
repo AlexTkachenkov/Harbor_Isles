@@ -373,13 +373,13 @@ export function createDuo(host: DuoHost) {
   }
 
   /** The second phone's finger is here now. With one on this phone it pinches, and this phone does the zooming for both. */
-  function reach(at: Touch | null) {
+  function reach(at: Touch | null, seen = pinch) {
     clearTimeout(farLost);
     // Its lift may never arrive, and then every drag here would be taken for a pinch.
     if (at) farLost = setTimeout(() => reach(null), FINGER.lost);
     if (at && !far) pinched = false;
     far = at;
-    if (made) host.board().setFar(at);
+    if (made) host.board().setFar(at, seen !== pinch);
     paired();
   }
   /** Tell the second phone when a pinch across the two starts and ends. */
@@ -413,7 +413,7 @@ export function createDuo(host: DuoHost) {
       if (now && tap.pinch === pinch && !pinching(pinch)) host.board().setLook(tap.look);
       return sendSettings();
     }
-    if (tap.do === 'finger') return reach(now ? tap.at : null);
+    if (tap.do === 'finger') return reach(now ? tap.at : null, tap.pinch);
     got++;
     if (tap.do === 'swap') swap();
     else if (tap.do === 'cross') { if (tap.cross !== crossed()) crossButton()?.click(); }
@@ -491,7 +491,8 @@ export function createDuo(host: DuoHost) {
     }
     host.board().led = !!mirroring && pinching(next.pinch);
     // While fingers here are moving the board, the first phone's answers lag behind them.
-    if (mirrored && (led || Date.now() - movedAt > 600)) host.board().setLook(next.look);
+    if (led) movedAt = 0;
+    if (mirrored && Date.now() - movedAt > 600) host.board().setLook(next.look);
   }
 
   function send(tap: object) {
@@ -516,6 +517,7 @@ export function createDuo(host: DuoHost) {
   function touched(next: Touch | null) {
     if (!mirroring) return paired();
     const changed = !near !== !next;
+    if (!next && near !== told.near) tell(); // where it was lifted
     near = next;
     if (!changed) return; // its moves are told in steps
     clearInterval(telling);
@@ -526,7 +528,7 @@ export function createDuo(host: DuoHost) {
   }
   function tell() {
     told = { near, at: Date.now() };
-    mirroring?.tap(JSON.stringify({ do: 'finger', at: near }));
+    mirroring?.tap(JSON.stringify({ do: 'finger', at: near, pinch: settings?.pinch ?? 0 }));
   }
 
   // Crossed or not is one choice for both phones, whichever phone it is made on.

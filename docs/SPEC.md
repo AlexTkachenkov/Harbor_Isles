@@ -145,6 +145,8 @@ Players send actions; only the referee changes the game, and each player receive
 - `database.rules.json` decides who may read and write what in Firebase. The rules have to be published by hand in the
   Firebase console when that file changes.
 - Two linked phones use a Firebase room as well, through the same rules.
+- A pinch with a finger on each of two linked phones: the second phone tells the first where its finger is, and the first
+  zooms for both, so the two pictures end alike. It takes the phones to lie side by side, about a centimetre apart.
 - There is no turn timer, and nobody takes over for a player who is gone: the game waits.
 
 Planned: Google sign-in, with playing as a guest still possible. Seats belong to the Firebase user id, and sign-in has its
