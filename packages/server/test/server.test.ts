@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import { makeServer, visitorOf } from '../src/http.ts';
 import { Rooms, type Snapshot } from '../src/rooms.ts';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { legalActions, total } from '../../engine/src/index.ts';
 
 test('a game over HTTP: join by code, private hands, turns enforced', async () => {
@@ -130,4 +133,47 @@ test('name and colour can change until the game starts', () => {
   rooms.start(code, ann.token);
   assert.throws(() => rooms.profile(code, ben.token, 'Bo', 2), /alreadyStarted/);
   assert.deepEqual(rooms.snapshot(code, ben.token).colors, [1, 3]);
+});
+
+test('saved rooms hold no token; hashes and bad tokens are refused', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'rooms-'));
+  const file = join(dir, 'rooms.json');
+  try {
+    const rooms = new Rooms(file);
+    const host = rooms.create('Ann');
+    const guest = rooms.join(host.code, 'Ben');
+    const saved = readFileSync(file, 'utf8');
+    assert.ok(!saved.includes(host.token) && !saved.includes(guest.token));
+    const hash = (JSON.parse(saved)[0].members[0] as { tokenHash: string }).tokenHash;
+    assert.match(hash, /^[0-9a-f]{64}$/);
+    assert.equal(rooms.snapshot(host.code, host.token).seat, 0);
+    for (const bad of [hash, '', 'x', null, undefined, 5, {}, [host.token], 'a'.repeat(1_000_000)])
+      assert.throws(() => rooms.snapshot(host.code, bad), /notSeated/);
+    // A restart still seats both, and the file never shows a token or an error a token.
+    const again = new Rooms(file);
+    assert.equal(again.snapshot(host.code, guest.token).seat, 1);
+    assert.ok(!JSON.stringify(again.snapshot(host.code, host.token)).includes(hash));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a file with plain tokens still seats its players and is rewritten without them', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'rooms-'));
+  const file = join(dir, 'rooms.json');
+  try {
+    const old = [{ code: 'ABCDEF', owner: 'o', touched: Date.now(), state: null,
+      members: [{ name: 'Ann', token: 'plain-token-one', color: 0 }, { name: 'Ben', token: 'plain-token-two', color: 1 }] }];
+    writeFileSync(file, JSON.stringify(old));
+    const rooms = new Rooms(file); // no move yet: the file is already clean
+    const saved = readFileSync(file, 'utf8');
+    assert.ok(!saved.includes('plain-token'));
+    assert.equal(rooms.snapshot('ABCDEF', 'plain-token-two').seat, 1);
+    assert.throws(() => rooms.snapshot('ABCDEF', 'nope'), /notSeated/);
+    // The new file is not taken for an old one: a stored hash is not hashed again.
+    const reread = new Rooms(file);
+    assert.equal(reread.snapshot('ABCDEF', 'plain-token-one').seat, 0);
+    assert.equal(readFileSync(file, 'utf8'), saved);
+    // An older version comparing `token` finds nothing any request can send.
+    const member = JSON.parse(saved)[0].members[0];
+    for (const sent of [undefined, null, '', {}]) assert.notEqual(member.token, sent);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
