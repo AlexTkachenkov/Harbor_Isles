@@ -1,0 +1,28 @@
+# Possible features
+
+Ideas and wishes for later. Being here doesn't mean that something is decided or started. When one is built, remove it here and
+describe it in `SPEC.md` (and `RULES.md` if the rules change) in the same commit. Bugs are in `KNOWN-BUGS.md`, and art to
+remodel is in the main `README.md`, "Models to revise".
+
+## Asked for by the owner (2026-12-24)
+
+**Lobby and devices**
+
+- Move to another device in the middle of a game, for example from the computer to the phone. To think about: online, the
+  host's browser is the referee, so moving the host is harder than moving a guest.
+
+**Trading**
+
+- Offer several trades at the same time.
+- Make several counter-offers to one offer. Today a new answer replaces the one before.
+
+Both change the rules engine, which holds one open offer and one answer from each player.
+
+**Seeing what happened**
+
+- When the raider robs you, show what it took.
+
+**Talking**
+
+- A chat in the log, for messages to everyone and whispers to one player. To think about: it needs new Firebase rules, and a
+  whisper must reach only its reader. Names and messages are free text from strangers, so they must be escaped and limited.

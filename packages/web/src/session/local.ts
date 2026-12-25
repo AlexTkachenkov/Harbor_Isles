@@ -1,5 +1,6 @@
 import { apply, createGame, eventsFor, legalActions, viewFor, type Action, type GameEvent, type GameState } from '../../../engine/src/index.ts';
 import { BOTS, type Difficulty } from '../../../ai/src/index.ts';
+import type { Save } from './saves.ts';
 import type { Session } from './session.ts';
 
 /** difficulty set = solo game: seat 0 is the person, the rest are AI. */
@@ -9,16 +10,16 @@ export interface Saved { names: string[]; hide: boolean; state: GameState; diffi
 export class LocalSession implements Session {
   private listeners: ((events: GameEvent[]) => void)[] = [];
   private saved: Saved;
-  private save: (saved: Saved) => void;
+  private save: Save;
   private timer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(saved: Saved, save: (saved: Saved) => void) {
+  constructor(saved: Saved, save: Save) {
     this.saved = saved;
     this.save = save;
     save(saved);
   }
 
-  static create(names: string[], options: { hide: boolean; difficulty?: Difficulty; color?: number }, save: (saved: Saved) => void): LocalSession {
+  static create(names: string[], options: { hide: boolean; difficulty?: Difficulty; color?: number }, save: Save): LocalSession {
     const seed = crypto.getRandomValues(new Uint32Array(4)).join('-');
     return new LocalSession({ names, ...options, state: createGame({ players: names.length, seed }) }, save);
   }
@@ -43,8 +44,10 @@ export class LocalSession implements Session {
   private run(action: Action): string | null {
     const result = apply(this.saved.state, action);
     if (!result.ok) return result.error;
-    this.saved = { ...this.saved, state: result.state };
-    this.save(this.saved);
+    const next = { ...this.saved, state: result.state };
+    // Another tab plays this game now, so this move doesn't count. The page goes back to its menu.
+    if (!this.save(next)) return null;
+    this.saved = next;
     // The log is on a shared screen (or the person's own): hide what they shouldn't see.
     const events = eventsFor(result.events, this.solo ? 0 : null);
     for (const listener of this.listeners) listener(events);
