@@ -7,14 +7,14 @@
  *   rooms/CODE/meta           { host, started, at }
  *   rooms/CODE/seats/0..3     { uid, name }
  *   rooms/CODE/views/UID      that player's view, as JSON text; before the start, everyone's colours (lobby.ts)
- *   rooms/CODE/actions/ID     moves waiting for the referee; before the start, changes of name or colour
+ *   rooms/CODE/actions/UID    a player's move waiting for the referee, one at a time; before the start, a change of name or colour
  *   rooms/CODE/replies/UID    the referee's answer to a player's last move
  *   secrets/CODE              the full game, readable by the host only
  */
 import { initializeApp } from 'firebase/app';
 import { connectAuthEmulator, getAuth } from 'firebase/auth';
 import {
-  connectDatabaseEmulator, get, getDatabase, onChildAdded, onValue, push, ref, remove, serverTimestamp, set, update,
+  connectDatabaseEmulator, get, getDatabase, onChildAdded, onValue, ref, remove, serverTimestamp, set, update,
   type DataSnapshot, type Unsubscribe,
 } from 'firebase/database';
 import {
@@ -354,8 +354,9 @@ class Guest implements OnlineRoom {
         const reply = snapshot.val() as { id: number; error?: string } | null;
         if (reply?.id === id) finish(reply.error ?? null);
       });
-      set(push(room(this.code, 'actions')), { uid: this.uid, id, action: JSON.stringify(action) })
-        .catch(() => finish('offline'));
+      // The rules refuse a second one while the referee has not taken the first, so nothing piles up while the host is away.
+      set(room(this.code, `actions/${this.uid}`), { uid: this.uid, id, action: JSON.stringify(action) })
+        .catch((e) => finish(denied(e) ? 'hostAway' : 'offline'));
     });
   }
 

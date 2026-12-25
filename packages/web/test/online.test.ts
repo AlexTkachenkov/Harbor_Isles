@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import type { Lobby, OnlineBackend, RoomEvents } from '../src/online/backend.ts';
 import type { Session } from '../src/session/session.ts';
+import type { Link } from '../src/stereo/duo-protocol.ts';
 import { closeTab, people, refused } from './fake/firebase.ts';
 
 registerHooks({
@@ -15,8 +16,8 @@ Object.assign(globalThis, { sessionStorage: { getItem: () => ticket, setItem: (_
 
 let tabs = 0;
 /** A browser tab: its own copy of the page's code. The same name again is that player after a reload. */
-async function tab(uid: string) {
-  closeTab(uid);
+async function tab(uid: string, reload = true) {
+  if (reload) closeTab(uid);
   people.next = uid;
   const { backend } = (await import(`../src/online/firebase.ts?tab=${tabs++}`)) as { backend: OnlineBackend };
   const seen = { lobby: null as Lobby | null, session: null as Session | null };
@@ -92,4 +93,81 @@ test('names and colours change in the lobby, for everyone, under the rules as th
     assert.deepEqual(later.seen.session!.names, before[0]);
   }
   assert.deepEqual(refused, [], 'the rules allowed every write');
+});
+
+test('while the host is away one move waits, and nobody is stuck once they are back', async () => {
+  const [ann, ben] = [await tab('ann2'), await tab('ben2')];
+  people.next = 'ann2';
+  const host = await ann.backend.create('Ann', ann.events);
+  await settle();
+  const annTicket = ticket;
+  people.next = 'ben2';
+  await ben.backend.join(ann.seen.lobby!.code, 'Ben', ben.events);
+  await settle();
+  const benTicket = ticket;
+  await host.start();
+  await settle();
+  // Until it is Ben's turn. In the setup everybody places a settlement and then a road.
+  for (let i = 0; ben.seen.session!.view().turn.player !== 1; i++) {
+    assert.ok(i < 9);
+    assert.equal(await ann.seen.session!.send(ann.seen.session!.legal()[0]!), null);
+    await settle();
+  }
+
+  closeTab('ann2');
+  const before = refused.length;
+  const game = ben.seen.session!;
+  const [first, other] = game.legal();
+  const buildings = (s: Session) => JSON.stringify(s.view().buildings);
+  const empty = buildings(game);
+  const waiting = game.send(first!);
+  assert.equal(await game.send(other!), 'hostAway', 'a second move is refused at once');
+  assert.equal(refused.length, before + 1);
+
+  // A fresh page of Ben's knows nothing of the move that waits, and is told the same.
+  ticket = benTicket;
+  const benAgain = await tab('ben2', false);
+  await benAgain.backend.resume(benAgain.events);
+  await settle();
+  const later = benAgain.seen.session!;
+  assert.equal(await later.send(other!), 'hostAway');
+
+  ticket = annTicket;
+  const annAgain = await tab('ann2');
+  await annAgain.backend.resume(annAgain.events);
+  await settle();
+  assert.equal(await waiting, null, 'the move that waited was played');
+  assert.notEqual(buildings(later), empty);
+  assert.equal(buildings(later), buildings(annAgain.seen.session!));
+  assert.equal(await later.send(later.legal()[0]!), null, 'and the next one goes through');
+});
+
+test('two linked phones: every press arrives once and in order, though the rules hold one at a time', async () => {
+  const phone = async (uid: string) => {
+    people.next = uid;
+    return ((await import(`../src/stereo/duo-link.ts?tab=${tabs++}`)) as { link: Link }).link;
+  };
+  const got: string[] = [];
+  const heard: string[] = [];
+  const first = await (await phone('one')).host({ joined: () => {}, left: () => {}, tap: (text) => got.push(text) });
+  first.settings('{"side":1}');
+  const second = await (await phone('two')).mirror(first.code, { screen: () => {}, settings: (text) => heard.push(text), ended: () => {} });
+  await settle();
+  assert.deepEqual(heard, ['{"side":1}'], 'the settings pass the check on replies');
+  const presses = Array.from({ length: 6 }, (_, i) => JSON.stringify({ do: 'press', act: 'x', arg: String(i), on: '' }));
+  presses.forEach(second.tap);
+  await settle();
+  assert.deepEqual(got, presses);
+
+  // The first phone is asleep: presses wait here, and arrive when it is back.
+  closeTab('one');
+  got.length = 0;
+  presses.forEach(second.tap);
+  await settle();
+  assert.equal(got.length, 0);
+  people.next = 'one';
+  await (await phone('one')).host({ joined: () => {}, left: () => {}, tap: (text) => got.push(text) }, first.code);
+  await new Promise((done) => setTimeout(done, 300));
+  assert.deepEqual(got, presses);
+  second.close();
 });
