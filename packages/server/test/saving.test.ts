@@ -131,3 +131,18 @@ test('rooms saved before colours get their seat colour, and it is saved again', 
   tick(2000);
   assert.deepEqual(new Rooms(file).snapshot('ABCDEF', 'a').colors, [0, 3]);
 });
+
+test('a room dropped as idle is saved as gone, even if the request that noticed fails', (t) => {
+  const { dir, tick } = setup(t);
+  t.mock.timers.reset(); t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const file = join(dir, 'rooms.json');
+  const rooms = new Rooms(file);
+  const stale = rooms.create('Old', 'someone else');
+  const seats = Array.from({ length: 5 }, () => { const r = rooms.create('Ann', 'visitor'); rooms.watch(r.code, r.token, () => {}); return r; });
+  tick(2000);
+  assert.equal(saved(file).length, seats.length + 1);
+  tick(25 * 60 * 60 * 1000);
+  assert.throws(() => rooms.create('Ann', 'visitor'), { message: 'tooManyGames' });
+  tick(2000);
+  assert.ok(!saved(file).some((r) => r.code === stale.code));
+});

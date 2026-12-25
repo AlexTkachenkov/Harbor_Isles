@@ -132,7 +132,7 @@ export class Rooms {
 
   private expire() {
     for (const [code, room] of this.rooms)
-      if (!this.watched(code) && Date.now() - room.touched > (room.state ? IDLE_LIMIT : LOBBY_LIMIT)) this.rooms.delete(code);
+      if (!this.watched(code) && Date.now() - room.touched > (room.state ? IDLE_LIMIT : LOBBY_LIMIT)) { this.rooms.delete(code); this.persist(); }
   }
 
   /**
@@ -145,6 +145,7 @@ export class Rooms {
     const unused = own.filter((r) => !this.watched(r.code)).sort((a, b) => a.touched - b.touched)[0];
     if (!unused) throw new RoomError('tooManyGames');
     this.rooms.delete(unused.code);
+    this.persist();
   }
 
   /** visitor: whatever identifies the person asking, normally their network address. */
