@@ -16,6 +16,11 @@ function enter(ticket: Ticket, events: RoomEvents): OnlineRoom {
       const reply = await call(`/api/rooms/${ticket.code}/start`, { token: ticket.token });
       if (reply.error) throw new Error(reply.error);
     },
+    async change(profile) {
+      const reply = await call(`/api/rooms/${ticket.code}/profile`, { token: ticket.token, ...profile })
+        .catch(() => ({ error: 'offline' }));
+      if (reply.error) throw new Error(reply.error);
+    },
     leave() { stop(); keepTicket(null); },
   };
 }

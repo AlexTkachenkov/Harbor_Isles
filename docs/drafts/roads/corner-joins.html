@@ -1,0 +1,1761 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stereo A/B</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; padding: 14px; font: 15px/1.4 system-ui, sans-serif; background: #fff; color: #23313c; }
+  @media (prefers-color-scheme: dark) { body { background: #10171c; color: #e9eef0; } }
+  main { max-width: 900px; margin: 0 auto; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  h2 { font-size: 15px; margin: 18px 0 8px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-top: 8px; }
+  .pair { display: flex; justify-content: center; gap: 10px; direction: ltr; }
+  .pair canvas { display: block; border-radius: 10px; touch-action: manipulation; }
+</style>
+<main>
+  <h1 id="title" dir="auto"></h1>
+  <div id="note" dir="auto"></div>
+  <div class="bar">
+    <button id="play" type="button"></button>
+    <label><input type="checkbox" id="cross"> Cross-eyed view</label>
+    <label>Zoom <input type="range" id="zoom" min="1" max="4" step="0.05" value="1"></label>
+    <button id="reset" type="button">Reset view</button>
+    <label>Size <input type="range" id="size" min="140" max="420" value="210"></label>
+  </div>
+  <div id="variants"></div>
+</main>
+
+<!-- ============ KIT: the stereo pair, the camera and the shapes. Usually left as it is. ============ -->
+<script>
+'use strict';
+const TILT = 0.5;                     // how much the ground is foreshortened: the game's angle (about 27 degrees)
+const ZS = Math.sqrt(1 - TILT * TILT); // heights are squashed by the same tilt as the ground
+const VIEW = [0, ZS, TILT];           // towards the viewer, for hiding far faces and sorting
+// GAME CAMERA (optional): give a variant `at: [x, y]`, its tile's spot on the board, and it is drawn through the
+// game's own perspective camera (packages/web/src/render/camera.ts) instead of the fixed angle above: heights at
+// true size, far faces hidden from each face's own spot, far spots smaller. About 46 deg above the ground at the
+// far edge (y -4.1), 56 in the middle (y 0), 70 at the near edge (y 4.38). Without `at`, nothing changes.
+const CAM_TILT = 34 * Math.PI / 180, DISTANCE = 17, COS = Math.cos(CAM_TILT), SIN = Math.sin(CAM_TILT);
+const EYE = [0, DISTANCE * SIN, DISTANCE * COS];
+const raw = (x, y, h = 0) => { const depth = DISTANCE - y * SIN - h * COS; return { x: x / depth, y: (y * COS - h * SIN) / depth }; };
+const elevation = (x, y) => Math.atan2(EYE[2], Math.hypot(EYE[0] - x, EYE[1] - y)) * 180 / Math.PI;
+const towards = (p) => { const d = sub(EYE, p), l = Math.hypot(...d); return [d[0] / l, d[1] / l, d[2] / l]; };
+const LIGHT = [-0.6, 0.55, 0.58];     // towards the light
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const centroid = (pts) => [0, 1, 2].map((i) => pts.reduce((sum, p) => sum + p[i], 0) / pts.length);
+/** A '#rrggbb' colour made darker (by < 1) or lighter (by > 1). */
+const shade = (hex, by) => 'rgb(' + [1, 3, 5].map((i) => Math.min(255, Math.round(parseInt(hex.slice(i, i + 2), 16) * by))).join(',') + ')';
+/** Corner i (0 to 5) of a pointy-topped tile of radius 1 centred on (x, y). */
+const hexCorner = (x, y, i) => [x + Math.cos(Math.PI / 6 + i * Math.PI / 3), y + Math.sin(Math.PI / 6 + i * Math.PI / 3)];
+
+/**
+ * Build the page. Options:
+ *   variants: [{ id: 'A', name, draw(scene), tap?(x, y) }]  one stereo pair each, stacked
+ *   units:      how many ground units fit across one copy
+ *   aspect:     height of a copy as a share of its width
+ *   middle:     where ground point (0, 0) sits, as shares of width and height
+ *   background: what fills each copy first ('#fff' to hide whatever is behind)
+ *   depth:      { perUnit, floor, above }: sideways shift per unit of height as a share of the width;
+ *               height above `floor` counts only `above` as much, so tall tops do not fly off
+ */
+function stereoAB(options) {
+  const { title = 'Stereo A/B', note = '', variants, units = 5.5, aspect = 0.9, middle = [0.5, 0.54], background = '#8fc3d6' } = options;
+  const { perUnit = 0.024, floor = Infinity, above = 1 } = options.depth || {};
+  const deep = (z) => (z <= floor ? z : floor + (z - floor) * above);
+  const el = (id) => document.getElementById(id);
+  const play = el('play'), cross = el('cross'), size = el('size'), zoomEl = el('zoom');
+  // Zoom and drag are shared by every copy of every variant, so both eyes always match. pan is in shares of a copy's width.
+  const startZoom = Math.max(1, Math.min(4, options.zoom || 1));   // `zoom: 2` in the options starts zoomed in
+  let zoom = startZoom, panX = 0, panY = 0;
+  el('title').textContent = title;
+  el('note').textContent = note;
+  document.title = title;
+
+  const layer = document.createElement('canvas');   // see-through groups are painted here first
+  const sheet = document.createElement('canvas');   // flat UI faces are painted here first
+
+  function paint(canvas, variant, way, w, time) {
+    const h = Math.round(w * aspect), ratio = window.devicePixelRatio || 1;
+    if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) {
+      canvas.width = Math.round(w * ratio);
+      canvas.height = Math.round(h * ratio);
+      canvas.style.width = w + 'px';
+      canvas.style.height = h + 'px';
+    }
+    let main = canvas.getContext('2d');
+    main.setTransform(ratio, 0, 0, ratio, 0, 0);
+    main.fillStyle = background;
+    main.fillRect(0, 0, w, h);
+
+    const S = w / units * zoom, cx = w * (middle[0] + panX), cy = h * middle[1] + w * panY, K = w * perUnit * way;
+    /** Ground (x to the right, y towards the viewer) and height z, to canvas pixels for this eye. */
+    const at = variant.at, [wx, wy] = at || [0, 0], c0 = raw(wx, wy, 0);
+    const P = at
+      ? ([x, y, z = 0]) => { const q = raw(wx + x, wy + y, z); return [cx + (q.x - c0.x) * S * DISTANCE + deep(z) * K, cy + (q.y - c0.y) * S * DISTANCE]; }
+      : ([x, y, z = 0]) => [cx + x * S + deep(z) * K, cy + y * S * TILT - z * S * ZS];
+    const world = ([x, y, z = 0]) => [wx + x, wy + y, z];
+    const path = (c, pts) => {
+      c.beginPath();
+      pts.forEach((p, i) => (i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])));
+      c.closePath();
+    };
+
+    const groups = [], faces = [];
+    let group = null;
+    const start = (alpha) => { const g = { alpha, faces: [] }; groups.push(g); return g; };
+
+    const scene = {
+      t: time, width: w, height: h,
+      /** Flat shape at any height, painted at once: use it for the ground and things lying on it. */
+      polygon(points, fill, stroke, lineWidth = 1.5) {
+        path(main, points.map(P));
+        if (fill) { main.fillStyle = fill; main.fill(); }
+        if (stroke) { main.strokeStyle = stroke; main.lineWidth = lineWidth; main.stroke(); }
+      },
+      /** A small text label on the ground, centred under (x, y): for numbering the pieces of a lineup. */
+      label(x, y, text) {
+        const [px, py] = P([x, y, 0]);
+        main.fillStyle = '#1d2b35'; main.font = `700 ${Math.max(11, Math.round(w / 30))}px system-ui`; main.textAlign = 'center'; main.textBaseline = 'top';
+        main.fillText(text, px, py);
+      },
+      tile(x, y, fill, edge = '#efe3bd') {
+        this.polygon([0, 1, 2, 3, 4, 5].map((i) => hexCorner(x, y, i)), fill, edge);
+      },
+      /** Soft round shadow on the ground. */
+      shadow(x, y, radius, alpha = 0.22) {
+        const [px, py] = P([x, y, 0]);
+        main.fillStyle = `rgba(0,0,0,${alpha})`;
+        main.beginPath();
+        main.ellipse(px, py, radius * S, radius * S * (at ? COS : TILT), 0, 0, Math.PI * 2);
+        main.fill();
+      },
+      /** Soft long shadow on the ground, for trails and walls. */
+      streak(a, b, wide, alpha = 0.14) {
+        const p = P([a[0], a[1], 0]), q = P([b[0], b[1], 0]);
+        main.lineCap = 'round';
+        main.strokeStyle = `rgba(0,0,0,${alpha})`;
+        main.lineWidth = wide * S;
+        main.beginPath(); main.moveTo(p[0], p[1]); main.lineTo(q[0], q[1]); main.stroke();
+      },
+      /**
+       * A solid. `points` are [x, y, z]; each face is a list of point numbers going round it, or
+       * { ids, colour }. Faces turned away are dropped and the rest are lit and sorted by depth.
+       */
+      solid(points, sides, colour, { edge = 'rgba(0,0,0,.4)', inside = centroid(points) } = {}) {
+        group = group || start(1);
+        for (const side of sides) {
+          const pts = (side.ids || side).map((i) => points[i]);
+          const u = sub(pts[1], pts[0]), v = sub(pts[pts.length - 1], pts[0]);
+          let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+          const mid = centroid(pts);
+          if (dot(n, sub(mid, inside)) < 0) n = n.map((q) => -q);
+          const wm = world(mid);
+          if (dot(n, at ? towards(wm) : VIEW) <= 0) continue;
+          const lit = 0.66 + 0.48 * Math.max(0, dot(n, LIGHT) / (Math.hypot(...n) || 1));
+          group.faces.push({ pts, fill: shade(side.colour || colour, lit), edge, near: at ? -Math.hypot(...sub(EYE, wm)) : dot(mid, VIEW) });
+        }
+      },
+      /** An upright slab: a footprint of [x, y] corners, from height z0 to z1. */
+      prism(footprint, z0, z1, colour, opts) {
+        const n = footprint.length;
+        const points = [...footprint.map(([x, y]) => [x, y, z0]), ...footprint.map(([x, y]) => [x, y, z1])];
+        const sides = footprint.map((_, i) => [i, (i + 1) % n, ((i + 1) % n) + n, i + n]);
+        sides.push(footprint.map((_, i) => i + n));
+        this.solid(points, sides, colour, opts);
+      },
+      /** A gabled house standing at height z, turned a little. */
+      house(x, y, { z = 0, colour = '#d2452f', roof = '#9a3423', turn = 0.6, long = 0.133, wide = 0.098, wall = 0.133, ridge = 0.189 } = {}) {
+        const at = (u, v, up) => [x + u * Math.cos(turn) - v * Math.sin(turn), y + u * Math.sin(turn) + v * Math.cos(turn), z + up];
+        const points = [
+          at(-long, -wide, 0), at(long, -wide, 0), at(long, wide, 0), at(-long, wide, 0),
+          at(-long, -wide, wall), at(long, -wide, wall), at(long, wide, wall), at(-long, wide, wall),
+          at(-long, 0, ridge), at(long, 0, ridge),
+        ];
+        const sides = [[0, 1, 5, 4], [3, 2, 6, 7], [1, 2, 6, 9, 5], [0, 3, 7, 8, 4],
+          { ids: [4, 5, 9, 8], colour: roof }, { ids: [7, 6, 9, 8], colour: roof }];
+        this.solid(points, sides, colour, { inside: [x, y, z + wall * 0.8] });
+      },
+      /** Everything solid drawn inside `draw` is see-through as one object, with no seams. */
+      see(alpha, draw) {
+        group = start(alpha);
+        draw();
+        group = null;
+      },
+      /**
+       * A button or panel that pops out of the screen. x, y, wide, tall are shares of the copy's
+       * width. `paint(ctx, w, h)` draws it flat; `rise(u, v)` is its shape, 0 on the screen to 1
+       * fully out; `z` is how far a fully raised point stands, in the same units as heights.
+       */
+      ui(x, y, wide, tall, { paint: flat, rise, z = 0.2 }) {
+        faces.push({ x: x * w, y: y * w, w: Math.round(wide * w), h: Math.round(tall * w), flat, rise, shift: deep(z) * K });
+      },
+    };
+    const later = [];
+    Object.assign(scene, {
+      scale: S,
+      /** Painted over the solids. */
+      top(fn) { later.push(fn); },
+      /** A fill running from ground point a to b. */
+      gradient(a, b, stops) {
+        const p = P(a), q = P(b), g = main.createLinearGradient(p[0], p[1], q[0], q[1]);
+        if (!g) return stops[0][1];
+        for (const [at, colour] of stops) g.addColorStop(at, colour);
+        return g;
+      },
+      /** Draw in hundredths of a ground unit on the level plane at (x, y, z). */
+      onPlane(x, y, z, fn) {
+        const o = P([x, y, z]), u = P([x + 0.1, y, z]), v = P([x, y + 0.1, z]);
+        main.save();
+        main.transform((u[0] - o[0]) / 10, (u[1] - o[1]) / 10, (v[0] - o[0]) / 10, (v[1] - o[1]) / 10, o[0], o[1]);
+        fn(main);
+        main.restore();
+      },
+      /** What never moves: painted once for each copy, size and view, then reused. Call it first. */
+      backdrop(draw) {
+        const key = [canvas.width, canvas.height, zoom, panX, panY, way].join();
+        if (canvas.still?.key !== key) {
+          const picture = document.createElement('canvas');
+          picture.width = canvas.width;
+          picture.height = canvas.height;
+          const on = main;
+          main = picture.getContext('2d');
+          main.setTransform(ratio, 0, 0, ratio, 0, 0);
+          draw();
+          main = on;
+          canvas.still = { key, picture };
+        }
+        main.drawImage(canvas.still.picture, 0, 0, w, h);
+      },
+    });
+    variant.draw(scene);
+
+    for (const g of groups) {
+      let c = main;
+      if (g.alpha < 1) {
+        layer.width = canvas.width;
+        layer.height = canvas.height;
+        c = layer.getContext('2d');
+        c.setTransform(ratio, 0, 0, ratio, 0, 0);
+      }
+      for (const f of g.faces.sort((a, b) => a.near - b.near)) {
+        path(c, f.pts.map(P));
+        c.fillStyle = f.fill; c.fill();
+        c.strokeStyle = f.edge; c.lineWidth = 0.7; c.stroke();
+      }
+      if (c !== main) {
+        main.globalAlpha = g.alpha;
+        main.drawImage(layer, 0, 0, w, h);
+        main.globalAlpha = 1;
+      }
+    }
+    for (const fn of later) fn();
+    for (const face of faces) warp(main, face, ratio);
+
+    // The dot to fuse: look through the screen until the two dots become three.
+    main.fillStyle = '#23313c';
+    main.beginPath(); main.arc(w / 2, 9, 3.5, 0, Math.PI * 2); main.fill();
+  }
+
+  /** Paint a flat face, then move each point sideways by its height. Rows stay rows. */
+  function warp(main, { x, y, w, h, flat, rise, shift }, ratio) {
+    const fine = Math.max(2, ratio), pad = Math.ceil(Math.abs(shift)) + 1;
+    sheet.width = Math.round((w + pad * 2) * fine);
+    sheet.height = Math.round(h * fine);
+    const c = sheet.getContext('2d', { willReadFrequently: true });
+    c.setTransform(fine, 0, 0, fine, pad * fine, 0);
+    flat(c, w, h);
+    const W = sheet.width, H = sheet.height;
+    const from = c.getImageData(0, 0, W, H).data, out = c.createImageData(W, H), to = out.data;
+    const height = (at, v) => (at < 0 || at > w ? 0 : rise(at / w, v));
+    for (let row = 0; row < H; row++) {
+      const v = (row + 0.5) / H;
+      for (let col = 0; col < W; col++) {
+        const here = (col + 0.5) / fine - pad;
+        let at = here;                       // which flat point lands here
+        for (let i = 0; i < 30; i++) {
+          const next = here - shift * height(at, v), moved = Math.abs(next - at);
+          at = next;
+          if (moved < 0.01) break;
+        }
+        const s = (at + pad) * fine - 0.5, a = Math.floor(s), part = s - a;
+        const left = a >= 0 && a < W ? (row * W + a) * 4 : -1, right = a + 1 >= 0 && a + 1 < W ? (row * W + a + 1) * 4 : -1;
+        const la = left < 0 ? 0 : from[left + 3] * (1 - part), ra = right < 0 ? 0 : from[right + 3] * part;
+        if (!(la + ra)) continue;
+        const o = (row * W + col) * 4;
+        for (let k = 0; k < 3; k++) to[o + k] = ((la ? from[left + k] * la : 0) + (ra ? from[right + k] * ra : 0)) / (la + ra);
+        to[o + 3] = la + ra;
+      }
+    }
+    c.putImageData(out, 0, 0);
+    main.drawImage(sheet, x - pad, y, sheet.width / fine, sheet.height / fine);
+  }
+
+  let drag = null, moved = false;
+  const limit = () => { const m = 0.55 * zoom; panX = Math.max(-m, Math.min(m, panX)); panY = Math.max(-m, Math.min(m, panY)); };
+  function setZoom(z) { const k = Math.max(1, Math.min(4, z)) / zoom; zoom *= k; panX *= k; panY *= k; zoomEl.value = zoom; limit(); draw(); }
+
+  const rows = variants.map((variant) => {
+    const box = document.createElement('section');
+    const head = document.createElement('h2');
+    head.textContent = `${variant.id}. ${variant.name}` + (variant.at ? ` (${Math.round(elevation(variant.at[0], variant.at[1]))}\u00b0 above the ground)` : '');
+    head.setAttribute('dir', 'auto');
+    const pair = document.createElement('div');
+    pair.className = 'pair';
+    const eyes = [0, 1].map((i) => {
+      const canvas = document.createElement('canvas');
+      canvas.setAttribute('role', 'img');
+      canvas.setAttribute('aria-label', `${variant.id}, ${i ? 'right' : 'left'} copy`);
+      canvas.addEventListener('click', (e) => {
+        if (!variant.tap) return;
+        if (moved) return;
+        const r = canvas.getBoundingClientRect(), S = r.width / units * zoom;
+        variant.tap((e.clientX - r.left - r.width * (middle[0] + panX)) / S, (e.clientY - r.top - r.height * middle[1] - r.width * panY) / (S * (variant.at ? COS : TILT)));
+        draw();
+      });
+      // Wheel or the slider zooms; drag moves the picture.
+      canvas.style.cursor = 'grab';
+      canvas.addEventListener('wheel', (e) => { e.preventDefault(); setZoom(zoom * (e.deltaY < 0 ? 1.12 : 1 / 1.12)); }, { passive: false });
+      canvas.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY, px: panX, py: panY, w: canvas.getBoundingClientRect().width }; moved = false; canvas.setPointerCapture(e.pointerId); });
+      canvas.addEventListener('pointermove', (e) => {
+        if (!drag) return;
+        if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 3) moved = true;
+        if (moved) { panX = drag.px + (e.clientX - drag.x) / drag.w; panY = drag.py + (e.clientY - drag.y) / drag.w; limit(); draw(); }
+      });
+      const end = () => { drag = null; setTimeout(() => { moved = false; }); };
+      canvas.addEventListener('pointerup', end); canvas.addEventListener('pointercancel', end);
+      pair.append(canvas);
+      return canvas;
+    });
+    box.append(head, pair);
+    el('variants').append(box);
+    return { variant, pair, eyes };
+  });
+
+  let running = true, time = 0, last = 0;
+  const label = () => { play.textContent = running ? 'Stop motion' : 'Play motion'; };
+  function draw() {
+    for (const { variant, pair, eyes } of rows) {
+      const w = Math.floor(Math.min(Number(size.value), (pair.clientWidth - 10) / 2));
+      if (w <= 0) continue;
+      eyes.forEach((canvas, i) => paint(canvas, variant, (i ? -0.5 : 0.5) * (cross.checked ? -1 : 1), w, time));
+    }
+  }
+  function tick(now) {
+    if (running) {
+      if (last) time += Math.min(now - last, 100) / 1000;
+      draw();
+    }
+    last = now;
+    requestAnimationFrame(tick);
+  }
+  play.addEventListener('click', () => { running = !running; label(); });
+  cross.addEventListener('change', draw);
+  size.addEventListener('input', draw);
+  zoomEl.addEventListener('input', () => setZoom(Number(zoomEl.value)));
+  el('reset').addEventListener('click', () => { zoom = startZoom; panX = panY = 0; zoomEl.value = zoom; draw(); });
+  new ResizeObserver(() => requestAnimationFrame(draw)).observe(el('variants'));
+  label();
+  zoomEl.value = zoom;
+  draw();
+  requestAnimationFrame(tick);
+}
+</script>
+
+<script>
+"use strict";
+var G = (() => {
+  var __defProp = Object.defineProperty;
+  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+  var __getOwnPropNames = Object.getOwnPropertyNames;
+  var __hasOwnProp = Object.prototype.hasOwnProperty;
+  var __export = (target, all) => {
+    for (var name in all)
+      __defProp(target, name, { get: all[name], enumerable: true });
+  };
+  var __copyProps = (to, from, except, desc) => {
+    if (from && typeof from === "object" || typeof from === "function") {
+      for (let key of __getOwnPropNames(from))
+        if (!__hasOwnProp.call(to, key) && key !== except)
+          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+    }
+    return to;
+  };
+  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+
+  // mockups/.work/roads-joins-src/entry.ts
+  var entry_exports = {};
+  __export(entry_exports, {
+    COIN: () => COIN,
+    COIN_TOP: () => COIN_TOP,
+    PLAYER_COLORS: () => PLAYER_COLORS,
+    causeway: () => causeway,
+    roadShadow: () => roadShadow,
+    sails: () => sails,
+    settlementShadow: () => settlementShadow,
+    settlementShapes: () => settlementShapes,
+    showing: () => showing,
+    tile: () => tile,
+    waveHeight: () => waveHeight
+  });
+
+  // mockups/.work/roads-joins-src/packages/web/src/theme.ts
+  var COLOR_CHOICES = ["#d1495b", "#2e78c2", "#ee8f2f", "#8456b0"];
+  var PLAYER_COLORS = [...COLOR_CHOICES];
+  var TERRAIN_COLORS = {
+    forest: ["#4f8a4c", "#3c7040"],
+    pasture: ["#a8d46f", "#8cc05a"],
+    field: ["#f2cf5b", "#dcb23f"],
+    claypit: ["#d98a5b", "#bd6f45"],
+    mountain: ["#a7adb8", "#878d9a"],
+    wasteland: ["#e4d3a6", "#d0bb88"]
+  };
+
+  // mockups/.work/roads-joins-src/packages/web/src/render/tiles/props.ts
+  function stump(s, x, y, r, h) {
+    s.box(x, y, r, r, 0, h, "#7a5230");
+    s.box(x, y, r * 0.84, r * 0.84, h, h + 7e-3, "#dcc08e");
+    s.box(x, y, r * 0.42, r * 0.42, h + 7e-3, h + 9e-3, "#c4a36e");
+  }
+  function fence(s, x, y, turn, long = 1) {
+    for (const u of [-0.16 * long, 0, 0.16 * long]) s.post(x + u * Math.cos(turn), y + u * Math.sin(turn), 0.015, 0, 0.12, "#9a6e44");
+    s.beam(x, y, 0.18 * long, 8e-3, turn, 0.05, 0.065, "#b88458");
+    s.beam(x, y, 0.18 * long, 8e-3, turn, 0.09, 0.105, "#b88458");
+  }
+  function wheelbarrow(s, x, y) {
+    s.box(x, y, 0.07, 0.045, 0.04, 0.09, "#9a6e44");
+    s.box(x - 0.04, y, 0.03, 0.04, 0.09, 0.115, "#d56e46");
+    s.box(x + 0.09, y, 0.012, 0.012, 0, 0.06, "#333333");
+    s.beam(x - 0.1, y, 0.06, 8e-3, 0.2, 0.06, 0.07, "#7a5230");
+  }
+  var boulder = (s, x, y, size) => s.lump(x, y, 0.07 * size, 0.06 * size, "#7d8390");
+
+  // mockups/.work/roads-joins-src/packages/web/src/render/tiles/scene.ts
+  var TILE = 0.95;
+  var EDGE = "rgba(0,0,0,.4)";
+  var LIGHT = [-0.6, 0.55, 0.58];
+  var dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  var sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  var cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  var unit = (a) => {
+    const long = Math.hypot(...a) || 1;
+    return [a[0] / long, a[1] / long, a[2] / long];
+  };
+  var centre = (points) => [0, 1, 2].map((i) => points.reduce((sum, p) => sum + p[i], 0) / points.length);
+  function showing(faces2, eye) {
+    return faces2.filter((f) => dot(f.normal, sub(eye, f.middle)) > 0).map((f) => ({ f, near: f.bias - Math.hypot(...sub(eye, f.middle)) })).sort((a, b) => a.near - b.near).map(({ f }) => f);
+  }
+  var parts = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  var hexed = (rgb) => "#" + rgb.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0")).join("");
+  var tone = (hex, by) => hexed(parts(hex).map((v) => v * by));
+  var mix = (a, b, k) => {
+    const to = parts(b);
+    return hexed(parts(a).map((v, i) => v * (1 - k) + to[i] * k));
+  };
+  function vivid(hex, k) {
+    const c = parts(hex), grey = 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
+    return hexed(c.map((v) => grey + (v - grey) * k));
+  }
+  var HEXAGON = [0, 1, 2, 3, 4, 5].map((i) => [Math.cos(Math.PI / 6 + i * Math.PI / 3), Math.sin(Math.PI / 6 + i * Math.PI / 3)]);
+  var ring = (x, y, r, n, turn = 0) => Array.from({ length: n }, (_, i) => [x + r * Math.cos(turn + i * 2 * Math.PI / n), y + r * Math.sin(turn + i * 2 * Math.PI / n)]);
+  var inTile = (x, y, margin) => Math.abs(x) <= 0.866 - margin && Math.abs(x) * 0.5 + Math.abs(y) * 0.866 <= 0.866 - margin;
+  var outward = (x, y) => Math.max(Math.abs(x) / 0.866, (Math.abs(x) * 0.5 + Math.abs(y) * 0.866) / 0.866);
+  var smooth = (k) => {
+    const t = Math.max(0, Math.min(1, k));
+    return t * t * (3 - 2 * t);
+  };
+  function inside(shape, x, y) {
+    return shape.reduce((within, [ax, ay], i) => {
+      const [bx, by] = shape[(i + 1) % shape.length];
+      return ay > y !== by > y && x < ax + (y - ay) / (by - ay) * (bx - ax) ? !within : within;
+    }, false);
+  }
+  function random(seed) {
+    let s = seed;
+    return () => {
+      s = s + 1831565813 | 0;
+      let t = Math.imul(s ^ s >>> 15, 1 | s);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+  }
+  var Scene = class {
+    layers = [];
+    open = null;
+    lift = 0;
+    clear;
+    ground;
+    /**
+     * `clear` is the radius around the middle where scatter() puts nothing, for the number token, and
+     * `ground` the height of the land at a place, which on() stands things on.
+     */
+    constructor(clear, ground = () => 0) {
+      this.clear = clear;
+      this.ground = ground;
+    }
+    /** `size` is what the model is scaled by: a tile's own size, unless it is not a tile. */
+    finish(floor, rest = 0, size = TILE) {
+      const scaled = (v) => [v[0] * size, v[1] * size, v[2] * size];
+      const layers = this.layers.filter((l) => l.length).map((layer) => layer.map((f) => ({ ...f, points: f.points.map(scaled), middle: scaled(f.middle), bias: f.bias * size })));
+      let top = 0;
+      for (const layer of layers) for (const f of layer) for (const p of f.points) top = Math.max(top, p[2]);
+      return { floor, layers, top, rest: rest * size };
+    }
+    /** What `draw` adds stands on the land at this place. */
+    on(x, y, draw) {
+      this.lift = this.ground(x, y);
+      draw();
+      this.lift = 0;
+    }
+    /** What `draw` adds is painted after everything so far, and before everything that follows. */
+    layer(draw) {
+      this.layers.push(this.open = []);
+      draw();
+      this.open = null;
+    }
+    /** Add a ready-made face, standing on the land. */
+    face(points, normal, middle, fill, edge = EDGE, bias = 0) {
+      if (!this.open) this.layers.push(this.open = []);
+      const up = (v) => [v[0], v[1], v[2] + this.lift];
+      this.open.push({ points: points.map(up), middle: up(middle), normal, fill, edge, bias });
+    }
+    /** A solid: its corners, and its sides as lists of corner numbers. `inside` is a point within it. */
+    solid(corners, sides, colour, { edge, inside: within = centre(corners), bias } = {}) {
+      for (const side of sides) {
+        const [ids, paint] = Array.isArray(side) ? [side, colour] : [side.ids, side.colour];
+        const points = ids.map((i) => corners[i]);
+        const middle = centre(points);
+        let normal = unit(cross(sub(points[1], points[0]), sub(points.at(-1), points[0])));
+        if (dot(normal, sub(middle, within)) < 0) normal = [-normal[0], -normal[1], -normal[2]];
+        this.face(points, normal, middle, tone(paint, 0.66 + 0.48 * Math.max(0, dot(normal, LIGHT))), edge, bias);
+      }
+    }
+    /** An upright slab on this footprint, from height z0 to z1. `top` colours its upper side. */
+    prism(foot, z0, z1, colour, look = {}) {
+      const n = foot.length;
+      this.solid(
+        [...foot.map(([x, y]) => [x, y, z0]), ...foot.map(([x, y]) => [x, y, z1])],
+        [...foot.map((_, i) => [i, (i + 1) % n, (i + 1) % n + n, i + n]), { ids: foot.map((_, i) => i + n), colour: look.top ?? colour }],
+        colour,
+        look
+      );
+    }
+    /** One flat face looking up, in a layer of its own: a mark on the ground. */
+    mark(shape, z, colour, edge = "rgba(0,0,0,.15)") {
+      const points = shape.map(([x2, y2]) => [x2, y2, z]);
+      const [x, y] = centre(points);
+      this.layer(() => this.solid(points, [points.map((_, i) => i)], colour, { inside: [x, y, z - 1], edge }));
+    }
+    /** The same, in exactly this colour: not lit, and with no outline. */
+    paint(shape, colour) {
+      const points = shape.map(([x, y]) => [x, y, 0]);
+      this.layer(() => this.face(points, [0, 0, 1], centre(points), colour, colour));
+    }
+    /** A pointed pyramid or cone with n sides. */
+    cone(x, y, r, z0, h, n, colour, turn = 0) {
+      const base = ring(x, y, r, n, turn).map(([a, b]) => [a, b, z0]);
+      this.solid([...base, [x, y, z0 + h]], base.map((_, i) => [i, (i + 1) % n, n]), colour, { inside: [x, y, z0 + h * 0.3] });
+    }
+    /** A cone cut off flat: r0 at the bottom, r1 at the top. */
+    frustum(x, y, r0, r1, z0, h, n, colour, turn = 0) {
+      const low = ring(x, y, r0, n, turn), high = ring(x, y, r1, n, turn);
+      this.solid(
+        [...low.map(([a, b]) => [a, b, z0]), ...high.map(([a, b]) => [a, b, z0 + h])],
+        [...low.map((_, i) => [i, (i + 1) % n, (i + 1) % n + n, i + n]), high.map((_, i) => i + n)],
+        colour,
+        { inside: [x, y, z0 + h / 2] }
+      );
+    }
+    /** A box from z0 to z1; w and d are half its width and depth. */
+    box(x, y, w, d, z0, z1, colour) {
+      this.prism([[x - w, y - d], [x + w, y - d], [x + w, y + d], [x - w, y + d]], z0, z1, colour);
+    }
+    /** A box turned by `turn`; `long` along its direction and `wide` across are half sizes. */
+    beam(x, y, long, wide, turn, z0, z1, colour) {
+      const c = Math.cos(turn), s = Math.sin(turn);
+      const foot = [[-long, -wide], [long, -wide], [long, wide], [-long, wide]];
+      this.prism(foot.map(([u, v]) => [x + u * c - v * s, y + u * s + v * c]), z0, z1, colour);
+    }
+    /** A square post of half width r. */
+    post(x, y, r, z0, h, colour) {
+      this.box(x, y, r, r, z0, z0 + h, colour);
+    }
+    /** A rough five-sided heap. */
+    lump(x, y, r, h, colour) {
+      this.cone(x, y, r, 0, h, 5, colour);
+    }
+    /**
+     * Call `put` for up to `count` fixed random spots: clear of the number token, `gap` from each other,
+     * `margin` from the tile's edge, and off the places to `avoid`. It also gets a random number and a count.
+     */
+    scatter(seed, count, gap, margin, avoid, put) {
+      const next = random(seed);
+      const spots = [];
+      for (let tries = 0; spots.length < count && tries < count * 60; tries++) {
+        const x = (next() * 2 - 1) * 0.9, y = (next() * 2 - 1) * 0.95;
+        if (!inTile(x, y, margin) || Math.hypot(x, y) < this.clear + margin + 0.05) continue;
+        if (spots.some(([a, b]) => Math.hypot(a - x, b - y) < gap)) continue;
+        if (avoid.some(([a, b, r]) => Math.hypot(a - x, b - y) < r + gap * 0.5)) continue;
+        spots.push([x, y, next()]);
+      }
+      spots.forEach(([x, y, r], i) => put(x, y, r, i + 1));
+    }
+  };
+  var hilly = (hills) => (x, y) => hills.reduce((top, k) => {
+    const d = Math.hypot(x - k.x, y - k.y);
+    return d < k.foot ? Math.max(top, k.h * Math.min(1, (k.foot - d) / (k.foot - k.crown))) : top;
+  }, 0);
+
+  // mockups/.work/roads-joins-src/packages/web/src/render/tiles/claypit.ts
+  var STEP = 0.075;
+  var BENCHES = [
+    { colour: "#a14c2d", shape: [[-0.866, -0.5], [0, -1], [0.866, -0.5], [0.866, -0.42], [0.45, -0.46], [0.05, -0.42], [-0.4, -0.47], [-0.866, -0.44]] },
+    { colour: "#b65d37", shape: [[-0.75, -0.567], [0, -1], [0.75, -0.567], [0.5, -0.62], [0.2, -0.66], [-0.2, -0.62], [-0.5, -0.64]] },
+    { colour: "#cb7045", shape: [[-0.55, -0.682], [0, -1], [0.55, -0.682], [0.3, -0.76], [-0.05, -0.8], [-0.3, -0.77]] }
+  ];
+  var PIT = [-0.5, 0.5];
+  function mound(s, x, y, size, turn = 0) {
+    ["#9e4a2b", "#b25a35", "#c76c42"].forEach((colour, k) => s.frustum(x, y, (0.15 - 0.038 * k) * size, (0.115 - 0.038 * k) * size, 0.085 * k * size, 0.085 * size, 6, colour, turn));
+  }
+  function blockPile(s, x, y, size) {
+    [4, 3, 2, 1].forEach((n, row) => {
+      for (let i = 0; i < n; i++) s.box(x + (i - (n - 1) / 2) * 0.095 * size, y, 0.044 * size, 0.07 * size, row * 0.06 * size, (row + 1) * 0.06 * size, (i + row) % 2 ? "#a9472a" : "#c25a36");
+    });
+  }
+  function cutBlocks(s, x, y, z, k) {
+    s.box(x - 0.05, y, 0.045, 0.04, z, z + 0.065, "#cf7448");
+    s.box(x + 0.05, y + 0.01, 0.045, 0.04, z, z + 0.065, k % 2 ? "#a9472a" : "#d8855a");
+    s.box(x, y, 0.045, 0.04, z + 0.065, z + 0.125, "#bd5c38");
+  }
+  function ladder(s, x, y, z) {
+    for (const u of [-0.045, 0.045]) s.box(x + u, y, 0.01, 0.01, z, z + 0.1, "#7a5230");
+    for (let k = 1; k < 5; k++) s.box(x, y, 0.045, 6e-3, z + k * 0.019, z + k * 0.019 + 8e-3, "#b88458");
+  }
+  function windlass(s, x, y) {
+    s.post(x - 0.1, y, 0.015, 0, 0.18, "#7a5230");
+    s.post(x + 0.1, y, 0.015, 0, 0.18, "#7a5230");
+    s.box(x, y, 0.11, 0.012, 0.18, 0.205, "#7a5230");
+    s.post(x, y, 0.012, 0.1, 0.08, "#4b4b4b");
+    s.post(x, y, 0.03, 0.05, 0.05, "#8a5e38");
+  }
+  function barrel(s, x, y) {
+    s.frustum(x, y, 0.06, 0.06, 0, 0.1, 6, "#8a5e38");
+    s.box(x, y, 0.062, 0.062, 0.04, 0.05, "#4b4b4b");
+  }
+  function claypit() {
+    const s = new Scene(0.38);
+    s.mark(ring(...PIT, 0.2, 14), 2e-3, "#a9603c");
+    s.mark(ring(...PIT, 0.15, 12), 4e-3, "#6b3a22");
+    s.mark(ring(PIT[0] + 0.01, PIT[1] + 0.01, 0.09, 12), 6e-3, "#4f8fa6");
+    s.mark(ring(0, 0, 0.46, 24), 2e-3, "#cf8358");
+    BENCHES.forEach(({ shape, colour }, i) => s.layer(() => s.prism(shape, i * STEP, (i + 1) * STEP, colour, { inside: [0, -0.9 + 0.05 * (2 - i), (i + 0.5) * STEP] })));
+    ladder(s, 0.3, -0.44, 0);
+    ladder(s, -0.3, -0.64, STEP);
+    mound(s, -0.62, -0.25, 0.8);
+    mound(s, 0.62, -0.2, 0.8, 1);
+    [[0, -0.88, 3], [-0.5, -0.7, 2], [0.45, -0.7, 2], [0.6, -0.5, 1], [-0.62, -0.5, 1]].forEach(([x, y, level], k) => cutBlocks(s, x, y, level * STEP, k));
+    windlass(s, PIT[0], PIT[1] - 0.2);
+    blockPile(s, 0.5, 0.45, 1.1);
+    blockPile(s, -0.1, 0.74, 0.8);
+    wheelbarrow(s, 0.27, 0.6);
+    mound(s, 0.68, 0.2, 0.6, 2);
+    mound(s, -0.66, 0.1, 0.6, 1);
+    barrel(s, -0.28, 0.66);
+    s.scatter(
+      43,
+      16,
+      0.09,
+      0.06,
+      [[...PIT, 0.24], [0.5, 0.45, 0.2], [-0.1, 0.74, 0.16], [0, -0.7, 0.6]],
+      (x, y, r) => s.lump(x, y, 0.028 + 0.03 * r, 0.03 + 0.035 * r, r > 0.5 ? "#a85030" : "#d8865a")
+    );
+    const floor = tone(mix(...TERRAIN_COLORS.claypit, 0.65), 0.8);
+    return s.finish([floor, floor]);
+  }
+
+  // mockups/.work/roads-joins-src/packages/web/src/render/tiles/field.ts
+  var CROP = 0.12;
+  var MILL = [-0.5, -0.5];
+  var HUB = [MILL[0], MILL[1] + 0.085, CROP + 0.33];
+  var SPIN = 0.5;
+  function strip(from, to) {
+    const cut = (shape, at2, keep) => shape.flatMap((p, i) => {
+      const q = shape[(i + 1) % shape.length];
+      const crossing = [p[0] + (q[0] - p[0]) * (at2 - p[1]) / (q[1] - p[1]), at2];
+      if (keep(p[1])) return keep(q[1]) ? [q] : [crossing];
+      return keep(q[1]) ? [crossing, q] : [];
+    });
+    return cut(cut(HEXAGON, from, (y) => y >= from), to, (y) => y <= to);
+  }
+  var disc = (x, y, r, n) => Array.from({ length: n }, (_, i) => [x + r * Math.cos(i * 2 * Math.PI / n), y + r * 0.9 * Math.sin(i * 2 * Math.PI / n)]);
+  function ears(s, shape, step, skip) {
+    const next = random(21), xs = shape.map((p) => p[0]), ys = shape.map((p) => p[1]);
+    for (let y = Math.min(...ys) + step / 2; y < Math.max(...ys); y += step * 0.85) {
+      for (let x = Math.min(...xs) + step / 2; x < Math.max(...xs); x += step) {
+        const px = x + (next() - 0.5) * step * 0.7, py = y + (next() - 0.5) * step * 0.6, k = next();
+        if (!inside(shape, px, py) || skip(px, py)) continue;
+        s.cone(px + 8e-3 * Math.sin(px * 5 + py * 3), py, 0.017, CROP - 0.01, 0.06 + 0.02 * k, 4, k > 0.5 ? "#f2cf5b" : "#e2b83f", k * 3);
+      }
+    }
+  }
+  function barn(s, x, y) {
+    const [long, wide, wall, ridge] = [0.15, 0.1, 0.1, 0.18];
+    const roof = "#6b4a3a";
+    s.solid(
+      [
+        [x - long, y - wide, 0],
+        [x + long, y - wide, 0],
+        [x + long, y + wide, 0],
+        [x - long, y + wide, 0],
+        [x - long, y - wide, wall],
+        [x + long, y - wide, wall],
+        [x + long, y + wide, wall],
+        [x - long, y + wide, wall],
+        [x - long, y, ridge],
+        [x + long, y, ridge]
+      ],
+      [[0, 1, 5, 4], [3, 2, 6, 7], [1, 2, 6, 9, 5], [0, 3, 7, 8, 4], { ids: [4, 5, 9, 8], colour: roof }, { ids: [7, 6, 9, 8], colour: roof }],
+      "#b5482f",
+      { inside: [x, y, wall * 0.8] }
+    );
+    s.box(x, y + 0.101, 0.04, 4e-3, 0, 0.07, "#4b2a1e");
+  }
+  function silo(s, x, y) {
+    s.frustum(x, y, 0.06, 0.06, 0, 0.26, 8, "#c9ccd2");
+    s.cone(x, y, 0.07, 0.26, 0.06, 8, "#8a5e38");
+  }
+  function haystack(s, x, y, size) {
+    s.box(x, y, 0.2 * size, 0.2 * size, 0, 0.12 * size, "#c9a032");
+    s.cone(x, y, 0.28 * size, 0.12 * size, 0.22 * size, 4, "#d9b43e", Math.PI / 4);
+  }
+  function bale(s, x, y, turn) {
+    s.beam(x, y, 0.1, 0.06, turn, 0, 0.09, "#d9b43e");
+    s.beam(x, y, 0.102, 0.062, turn, 0.04, 0.05, "#8a6a30");
+  }
+  function hayWagon(s, x, y, turn) {
+    const c = Math.cos(turn), n = Math.sin(turn);
+    s.beam(x, y, 0.13, 0.07, turn, 0.05, 0.075, "#8a5e38");
+    s.beam(x, y, 0.13, 8e-3, turn, 0.075, 0.13, "#9a6e44");
+    for (const u of [-0.08, 0.08]) for (const v of [-0.075, 0.075]) s.beam(x + u * c - v * n, y + u * n + v * c, 0.028, 8e-3, turn, 0, 0.06, "#4b3a28");
+    s.beam(x - 0.2 * c, y - 0.2 * n, 0.1, 8e-3, turn, 0.06, 0.07, "#7a5230");
+    s.frustum(x, y, 0.12, 0.06, 0.075, 0.09, 5, "#e0bb48", 0.3);
+  }
+  function scarecrow(s, x, y, size = 0.3) {
+    s.post(x, y, 0.016 * size, 0, 0.36 * size, "#7a5230");
+    s.box(x, y, 0.13 * size, 0.014 * size, 0.24 * size, 0.265 * size, "#7a5230");
+    s.box(x, y, 0.045 * size, 0.03 * size, 0.18 * size, 0.27 * size, "#c0392b");
+    s.post(x, y, 0.04 * size, 0.36 * size, 0.06 * size, "#e9c9a0");
+    s.cone(x, y, 0.08 * size, 0.41 * size, 0.07 * size, 4, "#3d2b1f");
+  }
+  var mill = (() => {
+    const s = new Scene(0);
+    const [x, y] = MILL;
+    s.frustum(x, y, 0.15, 0.09, CROP, 0.1, 8, "#a79c88");
+    s.frustum(x, y, 0.12, 0.07, CROP + 0.1, 0.3, 8, "#e8e0cf");
+    s.cone(x, y, 0.1, CROP + 0.4, 0.1, 8, "#8a5e38");
+    s.box(x, y + 0.1, 0.035, 0.012, CROP, CROP + 0.1, "#6b4a3a");
+    s.post(HUB[0], HUB[1] - 0.01, 0.014, HUB[2] - 0.014, 0.03, "#4b3a28");
+    return s.finish(["", ""]).layers.flat();
+  })();
+  function sails(time) {
+    const s = new Scene(0);
+    for (let k = 0; k < 4; k++) {
+      const a = time * SPIN + k * Math.PI / 2, c = Math.cos(a), n = Math.sin(a);
+      const board = (shape, colour) => {
+        const at2 = ([long, wide], back = 0) => [HUB[0] + c * long - n * wide, HUB[1] + 8e-3 - back, HUB[2] + n * long + c * wide];
+        s.solid(shape.map((p) => at2(p)), [[0, 1, 2, 3]], colour, { inside: at2(shape[0], 0.1) });
+      };
+      board([[0.03, -8e-3], [0.3, -8e-3], [0.3, 8e-3], [0.03, 8e-3]], "#6b4a3a");
+      board([[0.1, 8e-3], [0.3, 8e-3], [0.3, 0.085], [0.1, 0.085]], "#efe6d2");
+    }
+    return s.finish(["", ""]).layers.flat();
+  }
+  function field() {
+    const crop = strip(-1, 0.3);
+    const s = new Scene(0.3, (x, y) => inside(crop, x, y) ? CROP : 0);
+    s.layer(() => s.prism(crop, 0, CROP, "#c49a2c", { top: "#f0cd55", edge: "rgba(0,0,0,.2)" }));
+    const thin = "rgba(0,0,0,.12)";
+    s.mark(strip(0.3, 0.44), 4e-3, "#c9a86a", thin);
+    s.mark(strip(0.44, 1), 3e-3, "#e6c34f", thin);
+    s.mark(disc(...MILL, 0.26, 14), CROP + 3e-3, "#c9a86a", thin);
+    s.mark(disc(0, 0, 0.34, 22), CROP + 3e-3, "#c9a86a", thin);
+    s.mark(disc(0, 0, 0.3, 22), CROP + 5e-3, "#d8bb7c", thin);
+    ears(s, crop, 0.062, (x, y) => Math.hypot(x - MILL[0], (y - MILL[1]) / 0.9) < 0.28 || Math.hypot(x, y / 0.9) < 0.38);
+    barn(s, 0.22, 0.66);
+    silo(s, 0.52, 0.54);
+    haystack(s, -0.25, 0.6, 0.6);
+    for (const [x, y] of [[-0.5, 0.56], [-0.38, 0.66], [-0.62, 0.5]]) bale(s, x, y, 0.15);
+    for (let i = 0; i < 4; i++) fence(s, -0.48 + i * 0.32, 0.47, 0);
+    hayWagon(s, 0.55, 0.37, 0.15);
+    s.on(0.5, -0.3, () => scarecrow(s, 0.5, -0.3));
+    for (const [x, y] of [[-0.1, 0.36], [0.08, 0.4]]) s.lump(x, y, 0.035, 0.03, "#a79c88");
+    return s.finish(["#efce5b", "#efce5b"], CROP + 5e-3);
+  }
+
+  // mockups/.work/roads-joins-src/packages/web/src/render/tiles/forest.ts
+  var HILL = { x: -0.52, y: -0.46, foot: 0.35, crown: 0.12, h: 0.07 };
+  var CLEARING = [
+    [0.1, 0.2],
+    [0.24, 0.06],
+    [0.44, 0.04],
+    [0.56, -0.08],
+    [0.74, -0.06],
+    [0.866, -0.14],
+    [0.866, 0.5],
+    [0.3, 0.827],
+    [0.2, 0.68],
+    [0.22, 0.52],
+    [0.08, 0.4]
+  ];
+  var cleared = (x, y) => inside(CLEARING, x, y);
+  function pine(s, x, y, size) {
+    s.post(x, y, 0.035 * size, 0, 0.1 * size, "#7a5230");
+    ["#2f6a3a", "#3c7a44", "#4a8b50"].forEach((green, k) => s.cone(x, y, (0.2 - 0.035 * k) * size, (0.06 + 0.12 * k) * size, 0.22 * size, 5, green));
+  }
+  function berryBush(s, x, y, size, k) {
+    const greens = ["#3f8a45", "#4c9a50", "#357a3c", "#5aa85a"];
+    const lumps = [];
+    for (let i = 0; i < 5; i++) {
+      const a = i * 1.26 + k;
+      lumps.push([x + Math.cos(a) * 0.065 * size, y + Math.sin(a) * 0.055 * size, 0.075 * size, 0.01 * size * (i % 2), 0.085 * size]);
+    }
+    for (let i = 0; i < 3; i++) {
+      const a = i * 2.1 + k * 2;
+      lumps.push([x + Math.cos(a) * 0.03 * size, y + Math.sin(a) * 0.025 * size, 0.07 * size, 0.05 * size, 0.09 * size]);
+    }
+    lumps.push([x, y, 0.06 * size, 0.1 * size, 0.07 * size]);
+    lumps.forEach(([a, b, r, z, h], i) => s.cone(a, b, r, z, h, 5, greens[(i + k) % 4], i));
+    for (let i = 0; i < 6; i++) {
+      const a = i * 1.05 + k * 3, d = 0.085 * size;
+      s.cone(x + Math.cos(a) * d, y + Math.sin(a) * d * 0.9, 0.022 * size, 0.03 * size, 0.05 * size, 3, greens[(i + 1) % 4], a);
+    }
+    const berry = ["#d2284a", "#8a2a9a", "#e8543a"][k % 3];
+    lumps.slice(0, 8).forEach(([a, b, r, z, h], i) => {
+      if ((i + k) % 3 === 0) return;
+      const turn = i * 2.3 + k, d = r * 0.55;
+      s.post(a + Math.cos(turn) * d, b + Math.sin(turn) * d, 0.011, z + h * 0.45 - 4e-3, 0.02, berry);
+    });
+  }
+  function logPile(s, x, y, turn) {
+    const dx = Math.cos(turn), dy = Math.sin(turn);
+    [4, 3, 2, 1].forEach((n, row) => {
+      for (let i = 0; i < n; i++) {
+        const o = (i - (n - 1) / 2) * 0.064, z = row * 0.055, a = x - dy * o, b = y + dx * o;
+        s.beam(a, b, 0.11, 0.03, turn, z, z + 0.058, (i + row) % 2 ? "#7a5230" : "#8a5e38");
+        s.beam(a + dx * 0.11, b + dy * 0.11, 4e-3, 0.026, turn, z + 4e-3, z + 0.054, "#dcc08e");
+        s.beam(a + dx * 0.112, b + dy * 0.112, 3e-3, 0.011, turn, z + 0.02, z + 0.04, "#c4a36e");
+      }
+    });
+  }
+  function log(s, x, y, turn) {
+    s.beam(x, y, 0.13, 0.035, turn, 0, 0.07, "#7a5230");
+    s.beam(x, y, 0.135, 0.02, turn, 0.03, 0.075, "#8a5e38");
+  }
+  function axe(s, x, y, h) {
+    const k = 0.55, along = [-0.6, 0.8], down = [-0.8, -0.6], eye = [x + 0.09 * k, h + 0.07 * k];
+    const slab = (shape, half, colour) => s.solid(
+      [...shape.map(([u, z]) => [u, y - half * k, z]), ...shape.map(([u, z]) => [u, y + half * k, z])],
+      [[0, 1, 2, 3], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]],
+      colour
+    );
+    const at2 = (a, b) => [eye[0] + (along[0] * a + down[0] * b) * k, eye[1] + (along[1] * a + down[1] * b) * k];
+    s.box(x, y, 0.05 * k, 6e-3 * k, h + 7e-3, h + 0.011, "#4a2f1a");
+    slab([at2(0.026, -0.028), at2(-0.026, -0.028), [x + 0.036 * k, h + 8e-3], [x - 0.03 * k, h + 8e-3]], 0.016, "#8b93a1");
+    slab([at2(-0.028, -0.012), at2(0.23, -0.012), at2(0.23, 0.012), at2(-0.028, 0.012)], 0.012, "#c08a52");
+  }
+  function mushroom(s, x, y) {
+    s.post(x, y, 0.012, 0, 0.04, "#f2ecdc");
+    s.cone(x, y, 0.03, 0.035, 0.035, 4, "#d2452f");
+  }
+  function grass(s, x, y, k) {
+    const blades = ["#c4ee88", "#d2f49c", "#b8e77a", "#dff8b2"];
+    for (let i = 0; i < 4; i++) {
+      const a = i * 2.4 + k * 5, d = 0.025 + 0.015 * ((i + k) % 3);
+      s.cone(x + Math.cos(a) * d, y + Math.sin(a) * d * 0.8, 0.02, 0, 0.08 + 0.07 * ((i * 7 + k * 3) % 4) / 3, 3, blades[(i + k) % 4], a);
+    }
+  }
+  function forest() {
+    const s = new Scene(0.3, hilly([HILL]));
+    const colour = (y) => mix(...TERRAIN_COLORS.forest, (y + 1) / 2);
+    s.layer(() => s.frustum(HILL.x, HILL.y, HILL.foot, HILL.crown, 0, HILL.h, 6, tone(colour(HILL.y), 0.9)));
+    const mid = CLEARING.reduce((a, p) => [a[0] + p[0] / CLEARING.length, a[1] + p[1] / CLEARING.length], [0, 0]);
+    s.mark(CLEARING, 2e-3, "#b08a5c");
+    s.mark(CLEARING.map(([x, y]) => [mid[0] + (x - mid[0]) * 0.68, mid[1] + (y - mid[1]) * 0.68]), 4e-3, "#a37d50");
+    const [cx, cy] = [0.46, 0.34];
+    for (const [dx, dy, r, h] of [[-0.12, -0.1, 0.06, 0.07], [0.1, -0.14, 0.05, 0.06], [0.2, 0, 0.07, 0.09], [-0.05, 0.08, 0.045, 0.05], [0.02, 0.2, 0.06, 0.07], [0.18, 0.17, 0.04, 0.05], [-0.22, -0.02, 0.05, 0.06]]) {
+      s.on(cx + dx, cy + dy, () => stump(s, cx + dx, cy + dy, r, h));
+    }
+    s.on(cx + 0.02, cy + 0.2, () => axe(s, cx + 0.02, cy + 0.2, 0.07));
+    for (const [dx, dy] of [[-0.05, -0.02], [0.08, 0.06], [-0.14, 0.05], [0.12, -0.08], [0, 0.12], [-0.08, -0.16], [0.22, -0.1]]) {
+      s.on(cx + dx, cy + dy, () => s.box(cx + dx, cy + dy, 0.012, 8e-3, 0, 6e-3, "#e6cfa0"));
+    }
+    s.on(0.12, 0.56, () => logPile(s, 0.12, 0.56, 1.25));
+    const taken = [[cx, cy, 0.34], [0.12, 0.56, 0.2]];
+    s.scatter(22, 7, 0.2, 0.1, taken, (x, y, r, k) => {
+      taken.push([x, y, 0.08]);
+      if (!cleared(x, y)) s.on(x, y, () => berryBush(s, x, y, 1.2 + 0.4 * r, k));
+    });
+    s.scatter(21, 30, 0.18, 0.09, taken, (x, y, r) => {
+      taken.push([x, y, 0.05]);
+      s.on(x, y, () => cleared(x, y) ? stump(s, x, y, 0.045, 0.055) : pine(s, x, y, 0.6 + 0.35 * r));
+    });
+    s.scatter(23, 5, 0.16, 0.1, taken, (x, y, r) => {
+      taken.push([x, y, 0.04]);
+      s.on(x, y, () => stump(s, x, y, 0.04 + 0.025 * r, 0.05 + 0.04 * r));
+    });
+    s.scatter(24, 1, 0.3, 0.14, taken, (x, y, r) => {
+      taken.push([x, y, 0.13]);
+      s.on(x, y, () => log(s, x, y, r * 3));
+    });
+    s.scatter(25, 6, 0.12, 0.08, taken, (x, y) => {
+      if (!cleared(x, y)) s.on(x, y, () => mushroom(s, x, y));
+    });
+    s.scatter(26, 10, 0.12, 0.06, taken, (x, y, _, k) => {
+      if (!cleared(x, y)) s.on(x, y, () => grass(s, x, y, k));
+    });
+    const floor = tone(colour(0.3), 0.8);
+    return s.finish([floor, floor]);
+  }
+
+  // mockups/.work/roads-joins-src/packages/web/src/render/tiles/mountain.ts
+  var PAD = 0.32;
+  var SNOW = 0.42;
+  var DOOR = [0.46, 0.4];
+  var FACING = Math.PI * 0.72;
+  var TRAIL = [[0.05, 0.9], [0.25, 0.74], [0.1, 0.62], [0.3, 0.52], [0.42, 0.44]];
+  var MAIN = [-0.45, -0.55];
+  var SECOND = [0.4, -0.6];
+  var SADDLE = [-0.02, -0.64];
+  var WEST = [-0.7, -0.12];
+  var WEST_END = [-0.66, 0.34];
+  var EAST = [0.7, -0.2];
+  var FRONT = [-0.42, 0.62];
+  var RIDGES = [
+    [MAIN, 0.98, SADDLE, 0.6, 0.3],
+    [SADDLE, 0.6, SECOND, 0.78, 0.28],
+    [MAIN, 0.98, WEST, 0.5, 0.26],
+    [WEST, 0.5, WEST_END, 0.18, 0.2],
+    [SECOND, 0.78, EAST, 0.44, 0.24],
+    [EAST, 0.44, DOOR, 0.2, 0.17],
+    [MAIN, 0.98, [-0.2, -0.88], 0.4, 0.22],
+    [SECOND, 0.78, [0.2, -0.9], 0.36, 0.22],
+    [WEST_END, 0.18, FRONT, 0.22, 0.16],
+    [FRONT, 0.22, [-0.5, 0.78], 0.07, 0.14]
+  ];
+  function beside([ax, ay], [bx, by], x, y) {
+    const dx = bx - ax, dy = by - ay;
+    const k = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)));
+    return [Math.hypot(x - ax - dx * k, y - ay - dy * k), k];
+  }
+  function shelf(top, x, y, [px, py], r, h, ramp, squash = 1) {
+    const d = Math.hypot(x - px, (y - py) * squash);
+    return d < r + ramp ? top + (h - top) * smooth((r + ramp - d) / ramp) : top;
+  }
+  function height(x, y) {
+    let top = 0;
+    for (const [from, high, to, high2, wide] of RIDGES) {
+      const [far, k] = beside(from, to, x, y);
+      const crest = high + (high2 - high) * k, reach2 = wide * (0.55 + 0.7 * crest);
+      if (far < reach2) top = Math.max(top, crest * (1 - far / reach2) ** 1.25);
+    }
+    top = shelf(top, x, y, DOOR, 0.14, 0.1, 0.12, 0.9);
+    top = shelf(top, x, y, [0, 0], PAD, 0, 0.16);
+    return top * smooth((1 - outward(x, y)) / 0.2);
+  }
+  function hidden(x, y) {
+    const here = height(x, y);
+    for (let d = 0.05; d < 1; d += 0.05) if (height(x, y + d) > here + d * 1.15 + 0.01) return true;
+    return false;
+  }
+  var BANDS = ["#a9afbb", "#98a0b0", "#b3b8c4", "#9ea5b5", "#bac0cb"];
+  function rock(up, steep, k) {
+    const line = SNOW + 0.06 * k;
+    if (up > line && steep > 0.42) return "#fbfcfd";
+    if (up > line - 0.08) return "#cfd5df";
+    if (steep < 0.45) return "#7d8596";
+    if (up < 0.05) return "#aeb4bf";
+    return BANDS[Math.min(BANDS.length - 1, Math.floor(up / 0.11))];
+  }
+  function massif(s) {
+    const N = 8;
+    const at2 = (a, b) => {
+      const x = a * 0.866 / N, y = (a * 0.5 + b) / N;
+      return outward(x, y) <= 1.0001 ? [x, y, height(x, y)] : null;
+    };
+    const triangle = (p, q, r) => {
+      if (!p || !q || !r) return;
+      const mid = centre([p, q, r]), heights = [p[2], q[2], r[2]];
+      const flat = Math.max(...heights) - Math.min(...heights) < 4e-3;
+      if (flat && mid[2] < 4e-3) return;
+      const steep = Math.abs(unit(cross(sub(q, p), sub(r, p)))[2]);
+      const wave = Math.sin(Math.round(mid[0] * 400) * 127.1 + Math.round(mid[1] * 400) * 311.7) * 43758.5453;
+      const trail = mid[2] < 0.5 && steep > 0.5 && TRAIL.slice(1).some((to, i) => beside(TRAIL[i], to, mid[0], mid[1])[0] < 0.055);
+      const colour = trail ? "#d1bd96" : rock(mid[2], steep, wave - Math.floor(wave));
+      s.solid([p, q, r], [[0, 1, 2]], colour, { edge: flat ? colour : "rgba(0,0,0,.2)", inside: [mid[0], mid[1], mid[2] - 1] });
+    };
+    for (let a = -N; a < N; a++) for (let b = -N; b < N; b++) {
+      triangle(at2(a, b), at2(a + 1, b), at2(a, b + 1));
+      triangle(at2(a + 1, b), at2(a + 1, b + 1), at2(a, b + 1));
+    }
+  }
+  function stones(s) {
+    const next = random(52);
+    const used = [[...DOOR, 0.17], [0, 0, PAD]];
+    const put = (x, y, size, shade2) => {
+      if (!inTile(x, y, 0.05) || height(x, y) > 0.6 || hidden(x, y)) return;
+      if (used.some(([a, b, r2]) => Math.hypot(a - x, b - y) < r2 + 0.038 * size)) return;
+      used.push([x, y, 0.04 * size]);
+      const r = 0.065 * size, h = 0.055 * size, up = height(x, y);
+      const base = Array.from({ length: 5 }, (_, i) => [x + r * Math.cos(i * 2 * Math.PI / 5), y + r * Math.sin(i * 2 * Math.PI / 5), up]);
+      s.solid(
+        [...base, [x, y, up + h]],
+        base.map((_, i) => [i, (i + 1) % 5, 5]),
+        ["#8f95a2", "#a0a6b3", "#7f8592", "#aab0bc"][shade2],
+        { inside: [x, y, up + h * 0.3], bias: 0.12 }
+      );
+    };
+    const shade = () => Math.floor(next() * 4);
+    for (const [x, y, size] of [[-0.8, 0.3, 1.6], [-0.2, 0.7, 1.4], [0.78, 0.1, 1.6], [0.15, -0.5, 1.2]]) put(x, y, size, shade());
+    for (let n = 0; n < 380; n++) {
+      const x = (next() * 2 - 1) * 0.85, y = (next() * 2 - 1) * 0.92, up = height(x, y), size = 0.4 + 0.9 * next() * next();
+      if (up > 0.02 && up < 0.26 && next() < 0.45) {
+        put(x, y, size, shade());
+        if (next() < 0.3) put(x + 0.05, y + 0.02, size * 0.5, shade());
+      } else if (up <= 0.02 && next() < 0.2) put(x, y, size * 0.6, shade());
+    }
+  }
+  var COPPER = "#d99a4a";
+  var BLUE = "#5b86d6";
+  function orePile(s, x, y, size, k) {
+    [[0, 0, 0.05, 0.05], [0.05, 0.03, 0.04, 0.04], [-0.04, 0.04, 0.035, 0.035], [0.01, -0.04, 0.03, 0.03], [0.03, 0, 0.028, 0.078]].forEach(([dx, dy, r, h], i) => s.lump(x + dx * size, y + dy * size, r * size, h * size, (k + i) % 2 ? COPPER : BLUE));
+  }
+  function oreCart(s, x, y, turn) {
+    s.beam(x, y, 0.06, 0.045, turn, 0.04, 0.115, "#6d5138");
+    s.beam(x, y, 0.064, 0.049, turn, 0.1, 0.12, "#4b4b4b");
+    for (const [u, v, r, colour] of [[-0.02, 0, 0.034, BLUE], [0.025, 0.01, 0.03, COPPER], [0, -0.012, 0.038, BLUE]]) s.cone(x + u, y + v, r, 0.12, 0.045, 5, colour);
+  }
+  function mine(s) {
+    const [x, y] = DOOR, side = FACING + Math.PI / 2;
+    const at2 = (u, v) => [x + Math.cos(side) * u + Math.cos(FACING) * v, y + Math.sin(side) * u + Math.sin(FACING) * v];
+    s.on(x, y, () => {
+      s.beam(...at2(0, -0.01), 0.08, 0.03, side, 0, 0.1, "#241610");
+      for (const u of [-0.1, 0.1]) s.beam(...at2(u, 0.01), 0.02, 0.02, side, 0, 0.13, "#7a5230");
+      s.beam(...at2(0, 0.01), 0.13, 0.02, side, 0.11, 0.145, "#7a5230");
+    });
+    s.on(...at2(0, 0.03), () => {
+      for (const u of [-0.035, 0.035]) s.beam(...at2(u, 0.115), 0.085, 8e-3, FACING, 0.012, 0.03, "#3d3d3d");
+      for (let k = 0; k <= 5; k++) s.beam(...at2(0, 0.03 + 0.034 * k), 0.01, 0.06, side, 0, 0.015, "#6b4a2e");
+    });
+    const cart = at2(0, 0.03 + 0.17 * 0.62);
+    s.on(...cart, () => oreCart(s, ...cart, FACING + Math.PI / 2));
+    s.on(x - 0.2, y + 0.06, () => orePile(s, x - 0.2, y + 0.06, 1.1, 0));
+    s.on(x + 0.2, y + 0.04, () => orePile(s, x + 0.2, y + 0.04, 0.8, 1));
+    s.on(x - 0.09, y + 0.14, () => wheelbarrow(s, x - 0.09, y + 0.14));
+  }
+  function mountain() {
+    const s = new Scene(PAD, height);
+    s.layer(() => {
+      massif(s);
+      stones(s);
+    });
+    mine(s);
+    const [floor] = TERRAIN_COLORS.mountain;
+    return s.finish([floor, floor]);
+  }
+
+  // mockups/.work/roads-joins-src/packages/web/src/render/house.ts
+  function tint(hex, by) {
+    const n = parseInt(hex.slice(1), 16);
+    const f = (v) => Math.min(255, Math.round(v * by));
+    return `rgb(${f(n >> 16)},${f(n >> 8 & 255)},${f(n & 255)})`;
+  }
+
+  // mockups/.work/roads-joins-src/packages/web/src/render/sheep.ts
+  var LIGHT2 = [-0.6, 0.55, 0.58];
+  var WOOL = "#f6f6f2";
+  var KNEE = "#e9e9e2";
+  var SKIN = "#d9c5ab";
+  var LEG = "#bfae97";
+  var dot2 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  var sub2 = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  var centroid = (p) => [0, 1, 2].map((i) => p.reduce((s, q) => s + q[i], 0) / p.length);
+  function sheepBody(size, turn, nod) {
+    const all = [];
+    const cos = Math.cos(turn), sin = Math.sin(turn);
+    const at2 = (u, v, up) => [size * (u * cos - v * sin), size * (u * sin + v * cos), size * up];
+    const block = (u, v, hu, hv, z0, z1, paint) => {
+      const corners = [[-hu, -hv], [hu, -hv], [hu, hv], [-hu, hv]];
+      const low = corners.map(([a, b]) => at2(u + a, v + b, z0)), high = corners.map(([a, b]) => at2(u + a, v + b, z1));
+      const inside2 = at2(u, v, (z0 + z1) / 2);
+      const face = (points) => {
+        const a = sub2(points[1], points[0]), b = sub2(points.at(-1), points[0]);
+        let n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+        const middle = centroid(points);
+        if (dot2(n, sub2(middle, inside2)) < 0) n = [-n[0], -n[1], -n[2]];
+        const length = Math.hypot(...n) || 1;
+        const normal = [n[0] / length, n[1] / length, n[2] / length];
+        all.push({ points, normal, middle, fill: tint(paint, 0.66 + 0.48 * Math.max(0, dot2(normal, LIGHT2))) });
+      };
+      low.forEach((p, i) => {
+        const j = (i + 1) % 4;
+        face([p, low[j], high[j], high[i]]);
+      });
+      face(high);
+    };
+    for (const [u, v] of [[-0.11, -0.055], [-0.11, 0.055], [0.11, -0.055], [0.11, 0.055]]) {
+      block(u, v, 0.022, 0.022, 0, 0.034, LEG);
+      block(u, v, 0.027, 0.027, 0.034, 0.08, KNEE);
+    }
+    block(0, 0, 0.16, 0.1, 0.08, 0.233, WOOL);
+    const half = 0.04455, wide = 0.0462, top = 0.23 - nod;
+    block(0.16 + half, 0, half, wide, top - 0.099, top, SKIN);
+    return all;
+  }
+
+  // mockups/.work/roads-joins-src/packages/web/src/render/tiles/flowers.ts
+  var EDGE2 = "rgba(0,0,0,.12)";
+  var STEM = "#7fbf4a";
+  var lively = (colour, by) => vivid(tone(colour, by), 1.3);
+  function petal(s, x, y, z, turn, r0, r1, wide, lift, colour) {
+    const c = Math.cos(turn), n = Math.sin(turn);
+    const at2 = (u, v, sink = 0) => [x + u * c - v * n, y + u * n + v * c, z + lift * (u - r0) / (r1 - r0) - sink];
+    s.solid([at2(r0, 0), at2(0.6 * r1, -wide), at2(r1, 0), at2(0.6 * r1, wide)], [[0, 1, 2, 3]], colour, { edge: EDGE2, inside: at2(0.6 * r1, 0, 0.05) });
+  }
+  var leaf = (s, x, y, z, turn, long, by) => petal(s, x, y, z, turn, 0.15 * long, long, 0.3 * long, 0.25 * long, lively("#8fcf55", by));
+  var stem = (s, x, y, h, wide, colour) => s.prism([[x, y - 1.5 * wide], [x + 1.3 * wide, y + 0.75 * wide], [x - 1.3 * wide, y + 0.75 * wide]], 0, h, colour, { edge: EDGE2 });
+  function bloom(s, x, y, z, r, n, turn, petals, middle, by, { wide = 0.4, lift = 0.3, r0 = 0.15, disc: disc2 = 0.3, high = 0.3 }) {
+    for (let i = 0; i < n; i++) petal(s, x, y, z, turn + i * 2 * Math.PI / n, r0 * r, r, wide * r, lift * r, lively(petals, by));
+    s.frustum(x, y, disc2 * r, disc2 * 0.8 * r, z + 0.01 * r, high * r, 4, lively(middle, by), turn + Math.PI / 4);
+  }
+  var tulip = (s, x, y, size, turn, by) => {
+    const h = 0.125 * size;
+    stem(s, x, y, h, 5e-3 * size, lively(STEM, by));
+    leaf(s, x, y, 0.05 * size, turn, 0.11 * size, by);
+    leaf(s, x, y, 0.05 * size, turn + 3.14, 0.1 * size, by);
+    s.frustum(x, y, 0.014 * size, 0.032 * size, h, 0.034 * size, 4, lively("#e8556a", by), turn);
+    s.cone(x, y, 0.032 * size, h + 0.034 * size, 0.026 * size, 4, lively("#f2788a", by), turn);
+  };
+  var lavender = (s, x, y, size, turn, by) => {
+    stem(s, x, y, 0.1 * size, 4e-3 * size, lively("#7fae5a", by));
+    s.frustum(x, y, 0.016 * size, 0.013 * size, 0.07 * size, 0.025 * size, 4, lively("#8f6fd6", by), turn);
+    s.frustum(x, y, 0.013 * size, 9e-3 * size, 0.095 * size, 0.025 * size, 4, lively("#a98be8", by), turn);
+    s.cone(x, y, 9e-3 * size, 0.12 * size, 0.03 * size, 4, lively("#8f6fd6", by), turn);
+    leaf(s, x, y, 0.02 * size, turn, 0.07 * size, by);
+    leaf(s, x, y, 0.02 * size, turn + 3.3, 0.065 * size, by);
+  };
+  var bluebell = (s, x, y, size, turn, by) => {
+    stem(s, x, y, 0.13 * size, 4e-3 * size, lively(STEM, by));
+    leaf(s, x, y, 0.02 * size, turn, 0.08 * size, by);
+    leaf(s, x, y, 0.02 * size, turn + 3.14, 0.075 * size, by);
+    for (let i = 0; i < 3; i++) {
+      const a = turn + i * 2.1, d = 0.014 * size;
+      s.frustum(x + Math.cos(a) * d, y + Math.sin(a) * d, 7e-3 * size, 0.018 * size, (0.1 - i * 0.03) * size, 0.03 * size, 4, lively(i % 2 ? "#7a8cf0" : "#6a7be0", by), a);
+    }
+  };
+  var rosette = (s, x, y, size, turn, by, longest) => [0, 1, 2].forEach((i) => leaf(s, x, y, 0.02 * size, turn + i * 2.1, (longest - i * 5e-3) * size, by));
+  var clock = (s, x, y, size, turn, by) => {
+    const h = 0.12 * size;
+    stem(s, x, y, h, 3e-3 * size, lively("#8fbf62", by));
+    rosette(s, x, y, size, turn, by, 0.08);
+    s.frustum(x, y, 8e-3 * size, 0.03 * size, h, 0.02 * size, 5, lively("#e9eadf", by), turn);
+    s.frustum(x, y, 0.03 * size, 8e-3 * size, h + 0.02 * size, 0.02 * size, 5, lively("#f7f7ee", by), turn);
+  };
+  var dandelion = (s, x, y, size, turn, by) => {
+    const h = 0.075 * size;
+    stem(s, x, y, h, 3e-3 * size, lively("#8fbf62", by));
+    rosette(s, x, y, size, turn, by, 0.085);
+    bloom(s, x, y, h, 0.042 * size, 8, turn, "#ffcf1a", "#f2a23a", by, { wide: 0.2, lift: 0.1, high: 0.2 });
+  };
+  var clover = (s, x, y, size, turn, by) => {
+    const h = 0.085 * size;
+    stem(s, x, y, h, 3e-3 * size, lively(STEM, by));
+    for (let i = 0; i < 3; i++) petal(s, x, y, 0.012 * size, turn + i * 2.1, 0.01 * size, 0.045 * size, 0.022 * size, 0.01 * size, lively("#7fc24d", by));
+    s.frustum(x, y, 0.014 * size, 0.026 * size, h, 0.018 * size, 5, lively("#f58fc0", by), turn);
+    s.cone(x, y, 0.026 * size, h + 0.018 * size, 0.016 * size, 5, lively("#f9b4d6", by), turn);
+  };
+  var buttercup = (s, x, y, size, turn, by) => {
+    const cup = { wide: 0.6, lift: 0.5, disc: 0.28, high: 0.35, r0: 0.1 };
+    stem(s, x, y, 0.085 * size, 3e-3 * size, lively(STEM, by));
+    leaf(s, x, y, 0.03 * size, turn, 0.05 * size, by);
+    bloom(s, x, y, 0.085 * size, 0.032 * size, 4, turn, "#ffd21f", "#f2a23a", by, cup);
+    const x2 = x + 0.03 * size, y2 = y + 0.012 * size;
+    stem(s, x2, y2, 0.05 * size, 3e-3 * size, lively(STEM, by));
+    bloom(s, x2, y2, 0.05 * size, 0.026 * size, 4, turn + 1, "#ffe14a", "#f2a23a", by, cup);
+  };
+  var forgetMeNot = (s, x, y, size, turn, by) => {
+    for (let i = 0; i < 3; i++) leaf(s, x, y, 5e-3 * size, turn + i * 2.1, 0.045 * size, by);
+    [[-0.02, 0.012, 0.05], [0.022, -4e-3, 0.065], [0, 0.026, 0.04]].forEach(([dx, dy, h], i) => {
+      stem(s, x + dx * size, y + dy * size, h * size, 25e-4 * size, lively(STEM, by));
+      bloom(s, x + dx * size, y + dy * size, h * size, 0.02 * size, 4, turn + i, "#8fc1ff", "#ffe066", by, { wide: 0.6 });
+    });
+  };
+  var blossoms = (s, x, y, size, turn, by) => {
+    [[-0.022, 0, 0.15, 0.047, "#f58fb0", "#fff3a0"], [0.026, 0.012, 0.118, 0.037, "#fff3a0", "#f2a23a"]].forEach(([dx, dy, h, r, petals, middle], i) => {
+      stem(s, x + dx * size, y + dy * size, h * size, 5e-3 * size, lively(STEM, by));
+      leaf(s, x + dx * size, y + dy * size, 0.35 * h * size, turn + i * 2.2, 0.06 * size, by);
+      bloom(s, x + dx * size, y + dy * size, h * size, r * size, 4, turn + i, petals, middle, by, { wide: 0.6, r0: 0.12 });
+    });
+  };
+  var MIX = [
+    [dandelion, 0.23],
+    [clock, 0.21],
+    [tulip, 0.08],
+    [lavender, 0.08],
+    [bluebell, 0.08],
+    [clover, 0.08],
+    [buttercup, 0.08],
+    [forgetMeNot, 0.08],
+    [blossoms, 0.08]
+  ];
+  function flower(pick) {
+    let left = pick;
+    for (const [kind, share] of MIX) {
+      if (left < share) return kind;
+      left -= share;
+    }
+    return dandelion;
+  }
+
+  // mockups/.work/roads-joins-src/packages/web/src/render/tiles/pasture.ts
+  var HILLS = [
+    { x: -0.5, y: -0.3, foot: 0.2, crown: 0.08, h: 0.04 },
+    { x: 0.45, y: 0.4, foot: 0.26, crown: 0.1, h: 0.08 },
+    { x: 0.1, y: 0.62, foot: 0.2, crown: 0.08, h: 0.06 }
+  ];
+  var POND = [0.55, 0];
+  var FLOCK = [[-0.5, -0.3, 0.32, 0.6], [0.45, 0.4, 0.34, -0.5], [-0.1, -0.52, 0.3, 2.5], [-0.3, 0.56, 0.32, 1.4], [0.56, -0.22, 0.28, 0.2]];
+  function blade(x, h, wide, lean, bend) {
+    const left = [], right = [];
+    for (let i = 0; i <= 6; i++) {
+      const t = i / 6, mid = x + lean * (bend * t * t + (1 - bend) * t), half = wide * (1 - t) / 2 + 15e-4;
+      left.push([mid - half, h * t]);
+      right.push([mid + half, h * t]);
+    }
+    return [...left, ...right.reverse()];
+  }
+  var TUFTS = [
+    [
+      { shape: blade(-0.02, 0.125, 0.045, -0.085, 0.8), colour: "#b8e77a", front: 0 },
+      { shape: blade(-6e-3, 0.15, 0.04, -0.012, 0.5), colour: "#c4ee88", front: 2e-3 },
+      { shape: blade(7e-3, 0.135, 0.04, 0.012, 0.5), colour: "#d2f49c", front: 4e-3 },
+      { shape: blade(0.022, 0.11, 0.045, 0.08, 0.8), colour: "#b8e77a", front: 6e-3 }
+    ],
+    [
+      { shape: blade(-0.012, 0.165, 0.036, -0.035, 0.9), colour: "#b8e77a", front: 0 },
+      { shape: blade(0.012, 0.145, 0.034, 0.03, 0.9), colour: "#c4ee88", front: 2e-3 }
+    ],
+    [[-0.05, 0.095, -0.03, "#b8e77a"], [-0.03, 0.14, -0.012, "#c4ee88"], [-0.01, 0.15, 4e-3, "#d2f49c"], [0.012, 0.125, -6e-3, "#b8e77a"], [0.032, 0.14, 0.014, "#c4ee88"], [0.052, 0.09, 0.03, "#d2f49c"]].map(([x, h, lean, colour], i) => ({ shape: blade(x, h, 0.016, lean, 0.4), colour, front: i * 1e-3 }))
+  ];
+  function plant(s, x, y, k, r) {
+    const by = 0.96 + 0.1 * (r * 91 % 1);
+    if (r >= 0.86) {
+      flower((r - 0.86) / 0.14)(s, x, y, 0.48 * (0.85 + 0.3 * (r * 53 % 1)), k * 1.7, by);
+      return;
+    }
+    const size = (0.82 + 0.3 * (r * 37 % 1)) * 0.7;
+    for (const { shape, colour, front } of TUFTS[r < 0.33 ? 0 : r < 0.66 ? 1 : 2]) {
+      s.solid(
+        shape.map(([u, z]) => [x + u * size, y + front, z * size]),
+        [shape.map((_, i) => i)],
+        vivid(tone(colour, by), 1.3),
+        { edge: "rgba(0,0,0,.12)", inside: [x, y - 0.05, 0.05] }
+      );
+    }
+  }
+  function sheep(s, x, y, size, turn) {
+    const nod = 0.02 + 0.03 * Math.sin(x * 4 + y * 3);
+    const at2 = ([dx, dy, up]) => [x + dx, y + dy, up];
+    for (const f of sheepBody(size, turn, nod)) s.face(f.points.map(at2), f.normal, at2(f.middle), f.fill);
+  }
+  function pasture() {
+    const s = new Scene(0.38, hilly(HILLS));
+    s.paint(ring(0, 0, 0.46, 24), "#b6dd7b");
+    s.paint(ring(...POND, 0.15, 16), "#b79b6a");
+    s.paint(ring(...POND, 0.11, 16), "#4fa9d2");
+    s.paint(ring(POND[0] - 0.02, POND[1] - 0.015, 0.06, 14), "#80cbe8");
+    s.layer(() => {
+      for (const k of HILLS) s.frustum(k.x, k.y, k.foot, k.crown, 0, k.h, 6, vivid(tone(mix(...TERRAIN_COLORS.pasture, (k.y + 1) / 2), 1.05), 1.25));
+    });
+    for (const [x, y, size, turn] of FLOCK) s.on(x, y, () => sheep(s, x, y, size, turn));
+    s.on(0.05, -0.68, () => fence(s, 0.05, -0.68, 0, 0.7));
+    s.on(0.3, -0.62, () => fence(s, 0.3, -0.62, 0.2, 0.7));
+    const around2 = (turn, d, put) => {
+      const x = POND[0] + d * Math.cos(turn), y = POND[1] + d * Math.sin(turn) * 0.85;
+      s.on(x, y, () => put(x, y));
+    };
+    [0.6, 1.9, 3.3, 4.4, 5.5].forEach((a, i) => around2(a, 0.18, (x, y) => boulder(s, x, y, 0.55 + 0.25 * (i % 3))));
+    [0.1, 1.2, 2.6, 3.9, 5].forEach((a, i) => around2(a, 0.14, (x, y) => plant(s, x, y, i, 0.7 + 0.02 * i)));
+    around2(2.2, 0.24, (x, y) => plant(s, x, y, 0, 0.91));
+    around2(4.9, 0.23, (x, y) => plant(s, x, y, 1, 0.97));
+    const taken = [
+      ...FLOCK.slice(0, 4).map(([x, y, size]) => [x, y, 0.2 * size]),
+      [0.05, -0.68, 0.18],
+      [0.3, -0.62, 0.18],
+      [...POND, 0.15],
+      [0.56, -0.22, 0.2]
+    ];
+    s.scatter(5, 640, 0.043, 0.04, taken, (x, y, r, k) => s.on(x, y, () => plant(s, x, y, k, r)));
+    s.scatter(9, 3, 0.2, 0.1, taken, (x, y) => s.on(x, y, () => s.lump(x, y, 0.12, 0.108, "#3f8a45")));
+    return s.finish(TERRAIN_COLORS.pasture);
+  }
+
+  // mockups/.work/roads-joins-src/packages/web/src/render/tiles/wasteland.ts
+  function mesa(s, x, y, size, turn) {
+    for (const [r0, r1, z, h, colour] of [[0.2, 0.18, 0, 0.12, "#b9713f"], [0.175, 0.165, 0.12, 0.05, "#e0a866"], [0.16, 0.13, 0.17, 0.13, "#c47c46"], [0.14, 0.12, 0.3, 0.04, "#e8b877"]]) {
+      s.frustum(x, y, r0 * size, r1 * size, z * size, h * size, 7, colour, turn);
+    }
+  }
+  function dune(s, x, y, size, turn) {
+    const c = Math.cos(turn), n = Math.sin(turn);
+    const p = (u, v, z) => [x + (u * c - v * n) * size, y + (u * n + v * c) * size, z * size];
+    s.solid(
+      [p(-0.25, 0, 0), p(0, 0.15, 0), p(0.25, 0, 0), p(0, -0.1, 0), p(-0.09, -0.02, 0.12), p(0.09, -0.02, 0.12)],
+      [[0, 1, 4], [1, 2, 5], [1, 5, 4], [0, 4, 3], [4, 5, 3], [5, 2, 3]],
+      "#e6bf72",
+      { inside: p(0, 0, 0.03), edge: "rgba(120,80,20,.45)" }
+    );
+  }
+  function saguaro(s, x, y, size, turn) {
+    const trunk = (a, b, r, z, h) => {
+      s.frustum(a, b, r * size, r * 0.92 * size, z * size, h * size, 7, "#4d9a52", turn);
+      s.cone(a, b, r * 0.92 * size, (z + h) * size, r * 0.9 * size, 7, "#63b060", turn);
+    };
+    trunk(x, y, 0.048, 0, 0.34);
+    for (const [a, z, up] of [[turn * 0.3, 0.12, 0.13], [Math.PI + turn * 0.3, 0.18, 0.09]]) {
+      const dx = Math.cos(a) * size, dy = Math.sin(a) * size;
+      s.beam(x + dx * 0.068, y + dy * 0.068, 0.028 * size, 0.022 * size, a, z * size, (z + 0.045) * size, "#458c4a");
+      trunk(x + dx * 0.12, y + dy * 0.12, 0.028, z, up);
+    }
+  }
+  function column(s, x, y, tall) {
+    s.box(x, y, 0.062, 0.062, 0, 0.035, "#cbbf9f");
+    s.frustum(x, y, 0.045, 0.04, 0.035, tall, 8, "#e9e0c6");
+    if (tall > 0.25) s.box(x, y, 0.06, 0.06, 0.035 + tall, 0.075 + tall, "#d8cdac");
+  }
+  function temple(s) {
+    s.mark(ring(0.08, 0.24, 0.42, 8, Math.PI / 8), 2e-3, "#c9b184");
+    s.mark(ring(0.08, 0.24, 0.3, 8, Math.PI / 8), 4e-3, "#d9c79c");
+    for (const [x, y, tall] of [[-0.24, 0.05, 0.32], [0.08, 0.05, 0.32], [0.4, 0.1, 0.22], [-0.24, 0.4, 0.14], [0.44, 0.38, 0.3]]) column(s, x, y, tall);
+    s.box(-0.08, 0.05, 0.21, 0.04, 0.395, 0.45, "#d8cdac");
+    for (let i = 0; i < 3; i++) s.beam(-0.02 + i * 0.12, 0.44 + i * 0.05, 0.05, 0.042, 0.4, 0, 0.08, i % 2 ? "#d8cdac" : "#e9e0c6");
+  }
+  function wasteland() {
+    const s = new Scene(0);
+    temple(s);
+    mesa(s, -0.6, -0.34, 0.68, 0.3);
+    mesa(s, -0.39, -0.53, 0.58, 1);
+    mesa(s, -0.37, -0.31, 0.42, 0);
+    column(s, 0.02, -0.52, 0.18);
+    column(s, 0.34, -0.4, 0.3);
+    dune(s, -0.4, 0.45, 0.8, 0.3);
+    dune(s, 0.6, 0.08, 0.7, -0.4);
+    dune(s, 0.1, 0.72, 0.75, 0);
+    const taken = [[-0.45, -0.4, 0.34], [0.02, -0.52, 0.12], [0.34, -0.4, 0.12], [0.08, 0.24, 0.44], [-0.4, 0.45, 0.2], [0.6, 0.08, 0.16], [0.1, 0.72, 0.18]];
+    s.scatter(73, 4, 0.3, 0.12, taken, (x, y, r, k) => {
+      taken.push([x, y, 0.135]);
+      saguaro(s, x, y, 0.55 + 0.3 * r, k * 2);
+    });
+    s.scatter(83, 12, 0.11, 0.07, taken, (x, y, r) => {
+      taken.push([x, y, 0.0495]);
+      boulder(s, x, y, 0.3 + r * 0.25);
+    });
+    return s.finish([...TERRAIN_COLORS.wasteland]);
+  }
+
+  // mockups/.work/roads-joins-src/packages/web/src/render/tiles/index.ts
+  var DESIGNS = { forest, pasture, field, claypit, mountain, wasteland };
+  var built = /* @__PURE__ */ new Map();
+  function tile(terrain) {
+    let model = built.get(terrain);
+    if (!model) built.set(terrain, model = DESIGNS[terrain]());
+    return model;
+  }
+
+  // mockups/.work/roads-joins-src/packages/web/src/render/coin.ts
+  var COIN_RADIUS = 0.31;
+  var WOOD = "#f8d79c";
+  var WALL = 0.014;
+  var ROUND = 0.02;
+  var IN = 0.075;
+  var SLICES = 7;
+  var COIN_TOP = WALL + ROUND;
+  function brightness(lean, right) {
+    const low = right > 0 ? 0.84 - 0.16 * right : 0.84 - 0.06 * right;
+    return low + (1 - low) * Math.sin(lean);
+  }
+  var around = (lean) => [180, 135, 90, 45, 0].map((degrees) => {
+    const right = Math.cos(degrees * Math.PI / 180);
+    return [(1 + right) / 2, tone(WOOD, brightness(lean, right))];
+  });
+  var COIN = [
+    { radius: COIN_RADIUS, height: 0, fill: around(0), edge: "rgba(90,55,20,.55)" },
+    ...Array.from({ length: SLICES }, (_, i) => {
+      const lean = i / SLICES * (Math.PI / 2);
+      return {
+        radius: COIN_RADIUS * (1 - IN * (1 - Math.cos(lean))),
+        height: WALL + ROUND * Math.sin(lean),
+        fill: around(lean + Math.PI / 4 / SLICES)
+      };
+    }),
+    { radius: COIN_RADIUS * (1 - IN), height: COIN_TOP, fill: WOOD }
+  ];
+
+  // mockups/.work/roads-joins-src/packages/web/src/render/settlement.ts
+  var SIZE = 0.36;
+  var TURN = 0.55;
+  var STONE = "#aeb0b4";
+  var PLASTER = "#f3e6c8";
+  var BRICK = "#b7674a";
+  var DOOR2 = "#8a5a32";
+  var GLASS = "#ffe08a";
+  var EDGE3 = "rgba(0,0,0,.4)";
+  var LIP = 0.62;
+  var PARALLEL = [0, 2 / Math.sqrt(5), 1 / Math.sqrt(5)];
+  var LIGHT3 = [-0.6, 0.55, 0.58];
+  var dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  var sub3 = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  var centroid2 = (p) => [0, 1, 2].map((i) => p.reduce((s, q) => s + q[i], 0) / p.length);
+  var at = (u, v, up) => [SIZE * (u * Math.cos(TURN) - v * Math.sin(TURN)), SIZE * (u * Math.sin(TURN) + v * Math.cos(TURN)), SIZE * up];
+  var area = (u0, u1, v0, v1) => [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
+  function faces(colour, view) {
+    const all = [];
+    const face = (points, paint, inside2, layer, shadeBy = 1) => {
+      const a = sub3(points[1], points[0]), b = sub3(points.at(-1), points[0]);
+      let n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+      const mid = centroid2(points);
+      if (dot3(n, sub3(mid, inside2)) < 0) n = [-n[0], -n[1], -n[2]];
+      if (dot3(n, view) <= 0) return;
+      const lit = 0.66 + 0.48 * Math.max(0, dot3(n, LIGHT3) / (Math.hypot(...n) || 1));
+      all.push({ points, fill: tint(paint, shadeBy * lit), near: dot3(mid, view) + layer });
+    };
+    const block = (line, z0, z1, paint, layer) => {
+      const [u, v] = [0, 1].map((i) => line.reduce((s, p) => s + p[i], 0) / line.length);
+      const low = line.map((p) => at(...p, z0)), high = line.map((p) => at(...p, z1));
+      low.forEach((p, i) => {
+        const j = (i + 1) % line.length;
+        face([p, low[j], high[j], high[i]], paint, at(u, v, (z0 + z1) / 2), layer);
+      });
+      face(high, paint, at(0, 0, -5), layer);
+    };
+    const pane = (u, v, z0, z1, half, paint, layer) => face([at(u - half, v + 6e-3, z0), at(u + half, v + 6e-3, z0), at(u + half, v + 6e-3, z1), at(u - half, v + 6e-3, z1)], paint, at(u, 0, z0), layer);
+    const gabled = (a0, a1, w, wall, rise, layer, turned = false) => {
+      const p = (a, b, up) => turned ? at(b, a, up) : at(a, b, up);
+      const rect = (b02, b12, half) => turned ? area(-half, half, b02, b12) : area(b02, b12, -half, half);
+      const mid = (a0 + a1) / 2, inside2 = p(mid, 0, wall / 2);
+      block(rect(a0 - 0.04, a1 + 0.04, w + 0.04), 0, 0.09, STONE, layer);
+      block(rect(a0, a1, w), 0.09, wall, PLASTER, layer + 1);
+      for (const a of [a0, a1]) face([p(a, -w, wall), p(a, w, wall), p(a, 0, wall + rise)], PLASTER, inside2, layer + 2);
+      const b0 = a0 - 0.09, b1 = a1 + 0.09, low = wall - 0.04, ridge = wall + rise, thick = 0.055;
+      for (const side of [-1, 1]) {
+        const eave = side * (w + 0.1);
+        const top = [p(b0, eave, low + thick), p(b1, eave, low + thick), p(b1, 0, ridge + 0.02), p(b0, 0, ridge + 0.02)];
+        face(top, colour, p(mid, 0, -1), layer + 4);
+        face([p(b0, eave, low), p(b1, eave, low), top[1], top[0]], colour, p(mid, 0, low), layer + 4, LIP);
+        for (const a of [b0, b1]) {
+          face([p(a, eave, low), p(a, 0, ridge - 0.035), p(a, 0, ridge + 0.02), p(a, eave, low + thick)], colour, p(mid, eave, low), layer + 4, LIP);
+        }
+      }
+      const beam = (up) => rect(a0 - 0.11, a1 + 0.11, 0.035).map((spot) => at(...spot, up));
+      const under = beam(ridge), over = beam(ridge + 0.045);
+      under.forEach((q, i) => {
+        const j = (i + 1) % 4;
+        face([q, under[j], over[j], over[i]], colour, p(mid, 0, ridge + 0.02), layer + 5, LIP);
+      });
+      face(over, colour, at(0, 0, -5), layer + 5, LIP);
+    };
+    gabled(-0.66, 0.56, 0.32, 0.36, 0.24, 0);
+    pane(-0.4, 0.32, 0.17, 0.29, 0.07, GLASS, 3);
+    const chimney = (half) => area(-0.42 - half, -0.42 + half, -0.12 - half, -0.12 + half);
+    block(chimney(0.07), 0.45, 0.66, BRICK, 6);
+    block(chimney(0.095), 0.66, 0.71, STONE, 6.5);
+    gabled(0.2, 0.72, 0.26, 0.3, 0.19, 7, true);
+    pane(0, 0.72, 0.09, 0.26, 0.08, DOOR2, 10);
+    return all.sort((a, b) => a.near - b.near);
+  }
+  function underSettlement(x, y) {
+    const u = (x * Math.cos(TURN) + y * Math.sin(TURN)) / SIZE, v = (-x * Math.sin(TURN) + y * Math.cos(TURN)) / SIZE, m = 0.05;
+    return u > -0.77 - m && u < 0.67 + m && Math.abs(v) < 0.42 + m || Math.abs(u) < 0.36 + m && v > 0 && v < 0.83 + m;
+  }
+  var settlementShadow = () => [area(-0.69, 0.61, -0.36, 0.36), area(-0.3, 0.3, 0.2, 0.76)].map((line) => ({ points: line.map((spot) => at(...spot, 0)), fill: "rgba(0,0,0,.24)" }));
+  var built2 = /* @__PURE__ */ new Map();
+  function settlementShapes(colour, view = PARALLEL) {
+    const key = `${colour} ${view}`;
+    let shapes = built2.get(key);
+    if (!shapes) {
+      shapes = faces(colour, view).map(({ points, fill }) => ({ points, fill, stroke: EDGE3, width: 5e-3 }));
+      built2.set(key, shapes);
+    }
+    return shapes;
+  }
+
+  // mockups/.work/roads-joins-src/packages/web/src/render/paving.ts
+  var WAVE = {
+    direction: Math.atan(0.35),
+    amplitude: 0.064,
+    wavelength: 2 * Math.PI / Math.hypot(1, 0.35),
+    speed: 0.96 * Math.PI / Math.hypot(1, 0.35)
+  };
+  var FLOAT = 0.22;
+  function waveHeight(x, y, time, wave = WAVE) {
+    const along = x * Math.cos(wave.direction) + y * Math.sin(wave.direction);
+    return FLOAT + wave.amplitude * Math.sin(2 * Math.PI / wave.wavelength * (wave.speed * (time / 1e3) - along));
+  }
+  var TOP_LIGHT = 0.66 + 0.48 * 0.58;
+  var WIDE = 0.14;
+  var K = WIDE / 0.238;
+  var G = Math.max(K, 0.55);
+  var BEND = 0.0175;
+  var UNEVEN = 0.7;
+  var mix2 = (a, b, k) => "#" + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - k) + parseInt(b.slice(i, i + 2), 16) * k).toString(16).padStart(2, "0")).join("");
+  var rnd = (k) => {
+    const v = Math.sin(k * 127.1 + 11.7) * 43758.5453;
+    return v - Math.floor(v);
+  };
+  function reach(a, b) {
+    const dx = b.x - a.x, dy = b.y - a.y;
+    let start = 0;
+    for (let d = 0; d < 0.5; d += 4e-3) {
+      if ([-WIDE / 2, 0, WIDE / 2].some((o) => underSettlement(dx * d - dy * o, dy * d + dx * o))) start = d + 6e-3;
+    }
+    return start;
+  }
+  function course(a, b, built3) {
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const open = WIDE / 2 * 0.58 + 6e-3;
+    const from = built3[0] ? reach(a, b) : open, to = 1 - (built3[1] ? reach(b, a) : open), long = to - from;
+    const bend = (u) => BEND * Math.min(1, long / 0.8) * Math.sin((u - from) / long * 2 * Math.PI);
+    const at2 = (u, o = 0) => [a.x + dx * u - dy * (o + bend(u)), a.y + dy * u + dx * (o + bend(u))];
+    return { from, to, long, at: at2 };
+  }
+  function roadShadow(a, b, built3 = [false, false]) {
+    const { from, long, at: at2 } = course(a, b, built3);
+    const side = (o) => Array.from({ length: 17 }, (_, i) => at2(from + long * i / 16, o));
+    return [...side(-0.072), ...side(0.072).reverse()];
+  }
+  function solid(foot, head, z0, z1, colour, top = colour) {
+    const centre2 = [0, 1].map((k) => foot.reduce((sum, p) => sum + p[k], 0) / foot.length);
+    const sides = foot.flatMap((p, from) => {
+      const q = foot[(from + 1) % foot.length];
+      const length = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
+      let nx = (q[1] - p[1]) / length, ny = -(q[0] - p[0]) / length;
+      if (nx * ((p[0] + q[0]) / 2 - centre2[0]) + ny * ((p[1] + q[1]) / 2 - centre2[1]) < 0) [nx, ny] = [-nx, -ny];
+      return ny > 0.01 ? [{ from, light: 0.66 + 0.48 * Math.max(0, -0.6 * nx + 0.55 * ny) }] : [];
+    });
+    return { low: foot.map(([x, y]) => [x, y, z0]), high: head.map(([x, y]) => [x, y, z1]), centre: centre2, colour, top, sides };
+  }
+  function drum(x, y, r0, r1, z, tall, n, colour, top = colour, turn = 0) {
+    const round = (r) => Array.from({ length: n }, (_, i) => [x + r * Math.cos(turn + i * 2 * Math.PI / n), y + r * Math.sin(turn + i * 2 * Math.PI / n)]);
+    return solid(round(r0), round(r1), z, z + tall, colour, top);
+  }
+  var tuft = (x, y, k) => [0, 1, 2, 3].map((i) => drum(x + Math.cos(i * 1.6 + k) * 0.014, y + Math.sin(i * 1.6 + k) * 0.01, 8e-3, 1e-3, 0, 0.04 + 0.025 * rnd(k + i), 3, i % 2 ? "#5f9c3e" : "#7cb84c", void 0, i));
+  var bloom2 = (x, y, colour) => [
+    drum(x, y, 4e-3, 4e-3, 0, 0.035, 3, "#4f8a35"),
+    drum(x, y, 7e-3, 0.018, 0.035, 0.012, 6, colour, "#ffe66b")
+  ];
+  function causeway(a, b, colour, built3 = [false, false]) {
+    const { from, long, at: at2 } = course(a, b, built3);
+    const seed = Math.round((a.x + b.x) * 7 + (a.y + b.y) * 13) + 40;
+    const stones2 = [colour, mix2(colour, "#ffffff", 0.18), mix2(colour, "#ffffff", 0.34), mix2(colour, "#000000", 0.12)];
+    const kerbs = [mix2(colour, "#000000", 0.24), mix2(colour, "#000000", 0.38)];
+    const pieces = [];
+    const rows = Math.max(3, Math.round(long / (0.095 * G))), step = long / rows;
+    for (let i = 0; i < rows; i++) {
+      const split = (rnd(seed + i) - 0.5) * 0.05;
+      [[-0.078, split], [split, 0.078]].forEach(([lo, hi], j) => {
+        const n = seed + i * 5 + j;
+        const u0 = from + i * step + step * (j ? 0.18 : 0.06), u1 = u0 + step * (0.88 - 0.08 * rnd(n)), m = (u0 + u1) / 2;
+        const l = lo * K, h = hi * K;
+        const foot = [at2(u0, l + 8e-3 * K), at2(m, l + 2e-3 * K), at2(u1, l + 0.012 * K), at2(u1 - 8e-3 * G, h - 6e-3 * K), at2(u0 + 0.01 * G, h - 0.01 * K)];
+        const tall = 0.03 * G * (1 + UNEVEN * (rnd(n + 2) * 2 - 1));
+        pieces.push(solid(foot, foot, 0, tall, stones2[Math.floor(rnd(n + 4) * 4)]));
+      });
+    }
+    const count = Math.max(3, Math.round(long / (0.085 * G))), each = long / count;
+    for (const side of [-1, 1]) for (let i = 0; i < count; i++) {
+      const n = seed + i + side * 20;
+      const p = at2(from + i * each + each * 0.08, side * 0.101 * K), q = at2(from + i * each + each * 0.92, side * 0.101 * K);
+      const length = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
+      const nx = -(q[1] - p[1]) / length * 0.018 * K, ny = (q[0] - p[0]) / length * 0.018 * K;
+      const foot = [[p[0] - nx, p[1] - ny], [q[0] - nx, q[1] - ny], [q[0] + nx, q[1] + ny], [p[0] + nx, p[1] + ny]];
+      const tall = 0.051 * G * (1 + UNEVEN * 0.6 * (rnd(n + 7) * 2 - 1));
+      pieces.push(solid(foot, foot, 0, tall, kerbs[rnd(n + 1) > 0.5 ? 0 : 1]));
+    }
+    for (const [f, side] of [[0.12, -1], [0.85, -1]]) pieces.push(...tuft(...at2(from + long * f, side * (WIDE / 2 + 0.014)), seed + f * 9));
+    const [x, y] = at2(from + long * 0.3, WIDE / 2 + 0.016);
+    pieces.push(...bloom2(x, y, "#ffffff"), ...bloom2(x + 0.025, y + 0.01, "#ff9ecb"));
+    return pieces;
+  }
+  return __toCommonJS(entry_exports);
+})();
+</script>
+<script>
+'use strict';
+// The game's own elements for a comparison built with game.mjs. Every variant that uses them needs `at: [0, 0]`
+// (the game camera); ground (0, 0) is the middle of the board and a tile's radius is 1.
+const CAMERA = [0, 17 * Math.sin((34 * Math.PI) / 180), 17 * Math.cos((34 * Math.PI) / 180)];
+
+function hexagon(x, y, r, z = 0) { return [0, 1, 2, 3, 4, 5].map((i) => [...hexCorner(0, 0, i).map((v, k) => v * r + [x, y][k]), z]); }
+
+/** The number token, as renderer.ts draws it. */
+function gameCoin(s, x, y, number, rest = 0) {
+  s.polygon(Array.from({ length: 32 }, (_, i) => [x + 0.05 + 0.32 * Math.cos(i / 5.093), y + 0.06 + 0.32 * Math.sin(i / 5.093), rest]), 'rgba(0,0,0,.3)');
+  for (const { radius, height, fill, edge } of G.COIN) {
+    const z = rest + height;
+    const round = Array.from({ length: 48 }, (_, i) => [x + radius * Math.cos(i * Math.PI / 24), y + radius * Math.sin(i * Math.PI / 24), z]);
+    s.polygon(round, typeof fill === 'string' ? fill : s.gradient([x - radius, y, z], [x + radius, y, z], fill), edge, 0.008 * s.scale);
+  }
+  s.onPlane(x, y, rest + G.COIN_TOP, (c) => {
+    const pips = 6 - Math.abs(7 - number);
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.font = '700 31px Georgia, serif';
+    for (const [colour, o] of [['rgba(255,240,205,.8)', 1.1], [number === 6 || number === 8 ? '#9c1f1f' : '#3b2412', 0]]) {
+      c.fillStyle = colour;
+      c.fillText(String(number), o, o - 4);
+      for (let i = 0; i < pips; i++) c.fillRect((i - (pips - 1) / 2) * 6.6 + o - 1.8, 15.5 + o - 1.8, 3.6, 3.6);
+    }
+  });
+}
+
+/**
+ * Real tiles, as on the board: [[terrain, x, y, number?], ...] with terrain forest, pasture, field, claypit,
+ * mountain or wasteland. Neighbours are sqrt(3) apart in a row; rows are 1.5 apart. Call it first in draw().
+ */
+function gameBoard(s, tiles) {
+  s.backdrop(() => {
+    const far = [...tiles].sort((a, b) => a[2] - b[2]);
+    for (const [, x, y] of far) s.polygon(hexagon(x, y, 1.04), '#f0dca8');
+    for (const [terrain, x, y] of far) {
+      const [light, dark] = G.tile(terrain).floor;
+      s.polygon(hexagon(x, y, 0.95), s.gradient([x, y - 1, 0], [x, y + 1, 0], [[0, light], [1, dark]]));
+    }
+    for (const [terrain, x, y] of far) {
+      const model = G.tile(terrain), eye = [CAMERA[0] - x, CAMERA[1] - y, CAMERA[2]];
+      const layers = terrain === 'field' ? [...model.layers, G.sails(0.6)] : model.layers;
+      for (const layer of layers) for (const f of G.showing(layer, eye)) s.polygon(f.points.map(([a, b, c]) => [a + x, b + y, c]), f.fill, f.edge, 0.008 * s.scale);
+    }
+    for (const [terrain, x, y, number] of far) if (number) gameCoin(s, x, y, number, G.tile(terrain).rest);
+  });
+}
+
+/** A built settlement, painted over the solids. */
+function gameHouse(s, x, y, colour) {
+  const to = [CAMERA[0] - x, CAMERA[1] - y, CAMERA[2]], long = Math.hypot(...to);
+  s.top(() => {
+    for (const shape of [...G.settlementShadow(), ...G.settlementShapes(colour, to.map((v) => Math.round((v / long) * 1000) / 1000))]) {
+      s.polygon(shape.points.map(([a, b, c]) => [x + a, y + b, c]), shape.fill, shape.stroke, 0.005 * s.scale);
+    }
+  });
+}
+</script>
+<script>
+'use strict';
+const [RED, BLUE] = G.PLAYER_COLORS;
+const H = 0.8660254;
+const TILES = [['wasteland', 0, 0], ['pasture', -2 * H, 0, 8], ['field', 2 * H, 0, 5], ['claypit', -H, -1.5, 4], ['forest', H, -1.5, 10], ['mountain', -H, 1.5, 9], ['pasture', H, 1.5, 3]];
+const C = [[0, -1], [H, -0.5], [H, 0.5], [0, 1], [-H, 0.5], [-H, -0.5]];
+/* All six sides of the middle tile and one spoke, so corners have two roads, three, and two owners. */
+const ROADS = [[C[0], C[1], 0], [C[1], C[2], 0], [C[2], C[3], 0], [C[3], C[4], 1], [C[4], C[5], 1], [C[5], C[0], 0], [C[2], [2 * H, 1], 0]];
+const CORNERS = C.map((c) => ({
+  c,
+  arms: ROADS.flatMap(([a, b, owner]) => (a === c ? [[b, owner]] : b === c ? [[a, owner]] : []))
+    .map(([to, owner]) => { const l = Math.hypot(to[0] - c[0], to[1] - c[1]); return { d: [(to[0] - c[0]) / l, (to[1] - c[1]) / l], owner }; })
+    .sort((p, q) => Math.atan2(p.d[1], p.d[0]) - Math.atan2(q.d[1], q.d[0])),
+}));
+
+const mix = (a, b, k) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - k) + parseInt(b.slice(i, i + 2), 16) * k).toString(16).padStart(2, '0')).join('');
+const rnd = (k) => { const v = Math.sin(k * 127.1 + 11.7) * 43758.5453; return v - Math.floor(v); };
+const PALE = '#d8cfb4';
+const stoneTone = (c, k) => [c, mix(c, '#ffffff', 0.18), mix(c, '#ffffff', 0.34), mix(c, '#000000', 0.12)][Math.floor(rnd(k) * 4)];
+const kerbTone = (c, k) => mix(c, '#000000', rnd(k) > 0.5 ? 0.24 : 0.38);
+/* The game's numbers: where a road stops short of a bare corner, and how far out its kerbs run. */
+const END = 0.0466, KERB = 0.0594, TALL_KERB = 0.03, TALL_STONE = 0.018;
+
+/** An upright solid on a footprint. */
+function slab(s, foot, tall, colour, z) {
+  const n = foot.length, mid = [0, 1].map((k) => foot.reduce((t, p) => t + p[k], 0) / n), base = z(...mid);
+  const sides = foot.map((_, i) => [i, (i + 1) % n, ((i + 1) % n) + n, i + n]);
+  sides.push(foot.map((_, i) => i + n));
+  s.solid([...foot.map(([x, y]) => [x, y, base]), ...foot.map(([x, y]) => [x, y, base + tall])], sides, colour, { edge: 'rgba(30,15,0,.5)', inside: [...mid, base + tall / 2] });
+}
+const round = ([x, y], r, n, turn = 0) => Array.from({ length: n }, (_, i) => [x + r * Math.cos(turn + i * 2 * Math.PI / n), y + r * Math.sin(turn + i * 2 * Math.PI / n)]);
+const beam = (s, p, q, wide, tall, colour, z) => {
+  const l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, nx = -(q[1] - p[1]) / l * wide / 2, ny = (q[0] - p[0]) / l * wide / 2;
+  slab(s, [[p[0] - nx, p[1] - ny], [q[0] - nx, q[1] - ny], [q[0] + nx, q[1] + ny], [p[0] + nx, p[1] + ny]], tall, colour, z);
+};
+
+/* ---- the joins. `of(i)` is the colour of arm i, `one` the single owner's colour or nothing. ---- */
+const JOINS = {
+  J0() {},
+  /* Loose cobbles heaped into the gap. */
+  J1(s, { c }, of, one, z, seed) {
+    const spots = [[c[0], c[1]], ...round(c, 0.037, 6, 0.3)];
+    spots.forEach((p, i) => slab(s, round(p, 0.019 + 0.004 * rnd(seed + i), 5, rnd(seed + i + 3) * 6), TALL_STONE * (0.6 + 0.9 * rnd(seed + i + 1)), stoneTone(one || '#b9b2a0', seed + i + 2), z));
+  },
+  /* One round paving stone with a rim. */
+  J2(s, { c }, of, one, z, seed) {
+    const colour = one || PALE, rim = round(c, 0.062, 10, 0.2);
+    rim.forEach((p, i) => beam(s, p, rim[(i + 1) % 10], 0.018, TALL_KERB * (0.85 + 0.3 * rnd(seed + i)), kerbTone(colour, seed + i), z));
+    slab(s, round(c, 0.05, 10, 0.2), TALL_STONE, mix(colour, '#ffffff', 0.18), z);
+    slab(s, round(c, 0.022, 8), TALL_STONE * 1.7, mix(colour, '#ffffff', 0.42), z);
+  },
+  /* The road carries on: kerbs curve from one road into the next, with stones between them. */
+  J3(s, { c, arms }, of, one, z, seed) {
+    const at = (d, along, across) => [c[0] + d[0] * along - d[1] * across, c[1] + d[1] * along + d[0] * across];
+    const curve = (p, m, q, t) => [0, 1].map((k) => (1 - t) ** 2 * p[k] + 2 * t * (1 - t) * m[k] + t * t * q[k]);
+    arms.forEach((a, i) => {
+      const b = arms[(i + 1) % arms.length];
+      const turn = (Math.atan2(b.d[1], b.d[0]) - Math.atan2(a.d[1], a.d[0]) + 2 * Math.PI) % (2 * Math.PI);
+      // From the side of arm a that faces b, round to the side of b that faces a.
+      const p = at(a.d, END, KERB), q = at(b.d, END, -KERB), half = turn / 2, mid = Math.atan2(a.d[1], a.d[0]) + half;
+      const far = KERB / Math.sin(half), m = [c[0] + Math.cos(mid) * far, c[1] + Math.sin(mid) * far];
+      for (let k = 0; k < 3; k++) beam(s, curve(p, m, q, k / 3 + 0.02), curve(p, m, q, (k + 1) / 3 - 0.02), 0.021, TALL_KERB * (0.75 + 0.5 * rnd(seed + i * 5 + k)), kerbTone(of(k < 1.5 ? i : (i + 1) % arms.length), seed + i + k), z);
+    });
+    const spots = [[c[0], c[1], 0]];
+    arms.forEach((a, i) => { for (const side of [-0.022, 0.022]) spots.push([...at(a.d, 0.033, side), i]); });
+    spots.forEach(([x, y, i], n) => slab(s, round([x, y], 0.019, 5, rnd(seed + n) * 6), TALL_STONE * (0.6 + 0.9 * rnd(seed + n + 1)), stoneTone(n ? of(i) : one || '#b9b2a0', seed + n + 2), z));
+  },
+  /* A pale six-sided flagstone, the same whoever the roads belong to. */
+  J4(s, { c }, of, one, z) {
+    slab(s, round(c, 0.072, 6, Math.PI / 6), TALL_STONE, '#b3aa93', z);
+    slab(s, round(c, 0.052, 6, Math.PI / 6), TALL_STONE * 1.5, PALE, z);
+  },
+};
+
+function road(s, a, b, colour, z) {
+  for (const piece of G.causeway({ x: a[0], y: a[1] }, { x: b[0], y: b[1] }, colour, [false, false])) {
+    const n = piece.low.length, base = z(...piece.centre), up = ([x, y, h]) => [x, y, base + h];
+    const sides = piece.sides.map(({ from }) => [from, (from + 1) % n, ((from + 1) % n) + n, from + n]);
+    sides.push({ ids: piece.high.map((_, i) => i + n), colour: piece.top });
+    s.solid([...piece.low.map(up), ...piece.high.map(up)], sides, piece.colour, { edge: 'rgba(30,15,0,.5)', inside: [...piece.centre, base + piece.high[0][2] / 2] });
+  }
+}
+
+const scene = (join, hovering) => (s) => {
+  gameBoard(s, TILES);
+  const z = hovering ? (x, y) => G.waveHeight(x, y, s.t * 1000) : () => 0.006;
+  const owner = (i) => (hovering ? BLUE : [RED, BLUE][i]);
+  for (const [a, b] of ROADS) s.polygon(G.roadShadow({ x: a[0], y: a[1] }, { x: b[0], y: b[1] }, [false, false]).map(([x, y]) => [x, y, 0.002]), 'rgba(0,0,0,.2)');
+  s.see(hovering ? 0.55 : 1, () => {
+    for (const [a, b, i] of ROADS) road(s, a, b, owner(i), z);
+    CORNERS.forEach((corner, n) => {
+      const of = (i) => owner(corner.arms[i].owner);
+      const one = corner.arms.every((_, i) => of(i) === of(0)) ? of(0) : null;
+      JOINS[join](s, corner, of, one, z, 100 + n * 17);
+    });
+  });
+};
+const variants = [];
+for (const [id, name] of [['J0', 'as in the game now'], ['J1', 'loose cobbles'], ['J2', 'round stone with a rim'], ['J3', 'the road carries on round the corner'], ['J4', 'pale flagstone']]) {
+  for (const hovering of [false, true]) variants.push({ id: `${id} ${hovering ? 'hovering' : 'built'}`, name, at: [0, 0], draw: scene(id, hovering) });
+}
+stereoAB({
+  title: 'Road corners: closing the gap',
+  note: 'Bottom and upper left corners: two players meet. Lower right: three roads. The rest: one player. Answer J1 to J4.',
+  units: 2.5, aspect: 0.95, middle: [0.5, 0.52], depth: { perUnit: 0.03, floor: 0.22, above: 0.3 },
+  variants,
+});
+</script>
+</html>

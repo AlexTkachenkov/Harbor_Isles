@@ -8,6 +8,7 @@ import type { GameEvent, GameState } from '../../../engine/src/index.ts';
 import { plain } from '../online/snapshot.ts';
 import type { Spot } from '../render/renderer.ts';
 import type { Shared } from '../ui.ts';
+import type { Finger } from '../zoom.ts';
 
 export interface Screen {
   /** Changes with each new or resumed game. */
@@ -28,6 +29,25 @@ export interface Frame { got: number; screen: Screen | null }
 
 /** The board's zoom, and its drag as a share of the board's width, so phones may differ in size. */
 export interface Look { zoom: number; x: number; y: number }
+/**
+ * A finger on one phone, for a pinch with one finger on each. x and y are its place on the board, from the middle, as
+ * a share of the board's width. The phones lie side by side, so `inner` is how far it is from the edge towards the
+ * other phone, and `down` how far from the top, in pixels, which are about as big on every phone.
+ */
+export interface Touch { x: number; y: number; inner: number; down: number }
+/** The two phones' edges and the gap between them, about a centimetre. */
+export const SEAM = 60;
+
+/** What to tell the other phone of a finger here. `side` is this phone's: 0 left, 1 right. */
+export const touchOf = (finger: Finger, side: 0 | 1, board: number, screen: number): Touch => ({
+  x: finger.x / board, y: finger.y / board, inner: side ? finger.screen.x : screen - finger.screen.x, down: finger.screen.y,
+});
+/** The other phone's finger as if this screen went on past its edge. `side` is this phone's. */
+export const fingerOf = (touch: Touch, side: 0 | 1, board: number, screen: number): Finger => ({
+  x: touch.x * board, y: touch.y * board,
+  screen: { x: side ? -SEAM - touch.inner : screen + SEAM + touch.inner, y: touch.down },
+});
+
 export interface Settings {
   /** Which side the second phone is on: 0 left, 1 right. */
   side: 0 | 1;
@@ -35,13 +55,19 @@ export interface Settings {
   buttons: string;
   spots: string;
   look: Look;
+  /** Goes up when a pinch with a finger on each phone starts and when it ends, so it is odd while one is on. */
+  pinch: number;
 }
+export const pinching = (count: number) => count % 2 === 1;
 
 /** `on` is the moment the press was made (see moment), so a late one can't act on a later turn. */
 export type Tap =
   | { do: 'press'; act: string; arg: string; on: string }
   | { do: 'spot'; spot: Spot | null; on: string }
-  | { do: 'look'; look: Look }
+  /** In both of these `pinch` is the count this phone had seen, so that a late drag can't undo a pinch. */
+  | { do: 'look'; look: Look; pinch: number }
+  /** The one finger on the second phone's board, told a few times a second. Null: none, or more than one. */
+  | { do: 'finger'; at: Touch | null; pinch: number }
   | { do: 'cross'; cross: boolean }
   | { do: 'swap' };
 
@@ -58,8 +84,10 @@ const parse = (text: string): Loose | null => {
   } catch { return null; }
 };
 const words = (value: unknown): value is string[] => Array.isArray(value) && value.every((v) => typeof v === 'string');
-const look = (value: unknown): value is Look =>
-  typeof value === 'object' && value !== null && (['zoom', 'x', 'y'] as const).every((k) => Number.isFinite((value as Look)[k]));
+const numbers = (value: unknown, keys: string[]) =>
+  typeof value === 'object' && value !== null && keys.every((k) => Number.isFinite((value as Loose)[k]));
+const look = (value: unknown): value is Look => numbers(value, ['zoom', 'x', 'y']);
+const touch = (value: unknown): value is Touch => numbers(value, ['x', 'y', 'inner', 'down']);
 const spot = (value: unknown): value is Spot => {
   const s = value as Spot | null;
   return !!s && ['vertex', 'edge', 'hex'].includes(s.kind) && Number.isInteger(s.id) && s.id >= 0;
@@ -83,6 +111,7 @@ export function readSettings(text: string): Settings | null {
   const s = parse(text) as Partial<Settings> | null;
   if (!s || (s.side !== 0 && s.side !== 1) || typeof s.cross !== 'boolean' || !look(s.look)) return null;
   if (typeof s.buttons !== 'string' || typeof s.spots !== 'string' || !plain([s.buttons, s.spots])) return null;
+  if (!Number.isInteger(s.pinch)) return null;
   return s as Settings;
 }
 
@@ -91,7 +120,8 @@ export function readTap(text: string): Tap | null {
   switch (tap?.do) {
     case 'press': return typeof tap.act === 'string' && typeof tap.arg === 'string' && typeof tap.on === 'string' ? (tap as Tap) : null;
     case 'spot': return (tap.spot === null || spot(tap.spot)) && typeof tap.on === 'string' ? (tap as Tap) : null;
-    case 'look': return look(tap.look) ? (tap as Tap) : null;
+    case 'look': return look(tap.look) && Number.isInteger(tap.pinch) ? (tap as Tap) : null;
+    case 'finger': return (tap.at === null || touch(tap.at)) && Number.isInteger(tap.pinch) ? (tap as Tap) : null;
     case 'cross': return typeof tap.cross === 'boolean' ? (tap as Tap) : null;
     case 'swap': return { do: 'swap' };
     default: return null;

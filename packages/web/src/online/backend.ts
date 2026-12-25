@@ -4,7 +4,10 @@
  */
 import type { Session } from '../session/session.ts';
 
-export interface Lobby { code: string; seat: number; names: string[] }
+/** `colors` says which of COLOR_CHOICES each player has. */
+export interface Lobby { code: string; seat: number; names: string[]; colors: number[] }
+/** What a player may change about themselves until the game starts. */
+export interface Profile { name?: string; color?: number }
 
 export interface RoomEvents {
   /** Who is in the room, until the game starts. */
@@ -18,6 +21,8 @@ export interface RoomEvents {
 export interface OnlineRoom {
   /** Host only. */
   start(): Promise<void>;
+  /** Change this player's own name or colour. Refused once the game has started. */
+  change(profile: Profile): Promise<void>;
   leave(): void;
 }
 

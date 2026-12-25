@@ -34,7 +34,7 @@ canvas{width:100%;height:100%;display:block;touch-action:none;background:#17405a
 <div class="bar">
 <label><input type="checkbox" id="floating" checked> Show floating settlements (current game)</label>
 <label><input type="checkbox" id="cross"> Cross-eyed view</label>
-<label>Size <input type="range" id="size" min="240" max="720" value="460"></label>
+<label>Size <input type="range" id="size" min="240" max="720" value="322"></label>
 </div>
 <div class="bar">Click to place. Scroll or pinch to zoom, drag to move.</div>
 <script>${script}</script>
