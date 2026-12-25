@@ -21,7 +21,7 @@ async function page(entry, styles, out) {
 }
 
 mkdirSync(at('dist/stereo'), { recursive: true });
-await page('src/main.ts', ['src/style.css', 'src/stereo/stereo.css', 'src/stereo/game.css', 'src/stereo/duo.css'], 'dist/index.html');
+await page('src/main.ts', ['src/style.css', 'src/stereo/stereo.css', 'src/stereo/game.css', 'src/stereo/duo.css', 'src/stereo/short.css'], 'dist/index.html');
 // Stereo had a page of its own until 25 December 2026; old links and bookmarks are sent on.
 writeFileSync(at('dist/stereo/index.html'), `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Harbor Isles</title></head>

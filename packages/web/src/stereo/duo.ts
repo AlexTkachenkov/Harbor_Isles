@@ -163,7 +163,6 @@ export function createDuo(host: DuoHost) {
         : `<button data-duo="swap">${t(side ? 'duo.right' : 'duo.left')}</button>
            <button data-duo="smaller">− ${t('stereo.smaller')}</button>
            <button data-duo="bigger">+ ${t('stereo.bigger')}</button>
-           ${document.fullscreenEnabled ? `<button data-duo="full">${t('duo.full')}</button>` : ''}
            <button data-duo="unlink">${t('duo.unlink')}</button>`;
     }
   }
@@ -172,10 +171,6 @@ export function createDuo(host: DuoHost) {
     if (what === 'open') offer();
     if (what === 'smaller') resize(-SCALE.step);
     if (what === 'bigger') resize(SCALE.step);
-    if (what === 'full') {
-      if (document.fullscreenElement) void document.exitFullscreen();
-      else void document.documentElement.requestFullscreen().catch(() => {});
-    }
     if (what === 'unlink') end();
     if (what === 'swap') {
       if (mirroring) mirroring.tap(JSON.stringify({ do: 'swap' }));

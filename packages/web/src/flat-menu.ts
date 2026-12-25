@@ -6,6 +6,7 @@ import { DIFFICULTIES } from '../../ai/src/index.ts';
 import { appearance, setAppearance, type Appearance } from './appearance.ts';
 import { cursor, setCursor } from './cursor.ts';
 import { display, type Display } from './display.ts';
+import { fullButton } from './fullscreen.ts';
 import { t } from './i18n/index.ts';
 import { joinLink } from './links.ts';
 import { animations, setAnimations } from './motion.ts';
@@ -31,7 +32,7 @@ export function createFlatMenu(root: HTMLElement, choices: Choices, actions: Men
   let online = false;
   let lobby: Lobby | null = null;
 
-  const sheet = (body: string) => `<div class="sheet"><h1 class="logo">${logoSvg(t('app.title'))}</h1>${body}</div>`;
+  const sheet = (body: string) => `<div class="sheet">${fullButton('icon')}<h1 class="logo">${logoSvg(t('app.title'))}</h1>${body}</div>`;
   const sayOnline = (text: string) => {
     const note = root.querySelector('#onlineError');
     if (note) note.textContent = text;
@@ -152,7 +153,7 @@ export function createFlatMenu(root: HTMLElement, choices: Choices, actions: Men
         return `<button data-color="${i}" class="${i === color ? 'on' : ''}" aria-pressed="${i === color}" ${taken ? 'disabled' : ''} style="--c:${c}" aria-label="${label}" title="${label}"></button>`;
       }).join('')}</div>
       ${room.seat === 0 ? `<button class="primary" id="go" ${room.names.length < 2 ? 'disabled' : ''}>${t('online.start')}</button>` : `<p>${t('online.wait')}</p>`}
-      <small id="onlineError"></small><button id="back">${t('online.leave')}</button></div>`;
+      <small id="onlineError"></small><div class="row"><button id="back">${t('online.leave')}</button>${fullButton()}</div></div>`;
     // Somebody else coming or going must not disturb a name being typed.
     if (root.querySelector('#lobbyName')) patch(root, html);
     else root.innerHTML = html;
