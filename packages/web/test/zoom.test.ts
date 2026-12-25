@@ -179,6 +179,17 @@ test('one finger here and one on another screen pinch, whichever moves, and neit
   assert.equal(taps.length, 0);
 });
 
+test('what the other finger did before it heard that the one here had gone still counts', () => {
+  zoom.far(beyond(500));
+  pointer('down', 200, 150); pointer('up', 200, 150);
+  zoom.far(beyond(700), true);
+  near(zoom.seen().zoom, 2);
+  zoom.far(beyond(900));
+  zoom.far(beyond(1100), true);
+  near(zoom.seen().zoom, 2);
+  assert.equal(taps.length, 0);
+});
+
 test('the finger on another screen alone does nothing, nor beside two here', () => {
   zoom.far(beyond(500)); zoom.far(beyond(700));
   assert.equal(zoom.seen().zoom, 1);

@@ -45,10 +45,10 @@ test('presses and settings are checked before use', () => {
   assert.equal(readTap('{"do":"look","look":{"zoom":"2","x":0,"y":0}}'), null);
   assert.equal(readTap('{"do":"look","look":{"zoom":2,"x":0,"y":0}}'), null);
   assert.equal(readTap('{"do":"look","look":{"zoom":2,"x":0,"y":0},"pinch":0}')?.do, 'look');
-  assert.deepEqual(readTap('{"do":"finger","at":null}'), { do: 'finger', at: null });
-  assert.equal(readTap('{"do":"finger","at":{"x":0,"y":0,"inner":5,"down":5}}')?.do, 'finger');
-  assert.equal(readTap('{"do":"finger","at":{"x":0,"y":0,"inner":5}}'), null);
-  assert.equal(readTap('{"do":"finger"}'), null);
+  assert.deepEqual(readTap('{"do":"finger","at":null,"pinch":2}'), { do: 'finger', at: null, pinch: 2 });
+  assert.equal(readTap('{"do":"finger","at":{"x":0,"y":0,"inner":5,"down":5},"pinch":2}')?.do, 'finger');
+  assert.equal(readTap('{"do":"finger","at":{"x":0,"y":0,"inner":5},"pinch":2}'), null);
+  assert.equal(readTap('{"do":"finger","at":null}'), null);
   assert.equal(readTap('{"do":"quit"}'), null);
   const settings = { side: 1, cross: false, buttons: 'current', spots: 'dish', look: { zoom: 2, x: 0.1, y: 0 }, pinch: 3 };
   assert.deepEqual(readSettings(JSON.stringify(settings)), settings);

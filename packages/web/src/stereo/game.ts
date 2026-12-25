@@ -44,8 +44,8 @@ export interface StereoGame extends PairedBoard {
   side: 0 | 1;
   /** Called when the one finger on this phone's board comes, moves or goes (null). */
   onTouch: ((touch: Touch | null) => void) | null;
-  /** The one finger on the other phone's board, so that it can pinch with one here. */
-  setFar(touch: Touch | null): void;
+  /** The one finger on the other phone's board, so that it can pinch with one here. For `late` see zoom.ts. */
+  setFar(touch: Touch | null, late: boolean): void;
   /** Whether a finger on each phone is pinching. */
   paired(): boolean;
   /** The other phone moves the board now, not one finger here. */
@@ -219,7 +219,7 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
     onLook: null,
     side: 0,
     onTouch: null,
-    setFar: (touch) => zoom.far(touch && fingerOf(touch, api.side, boardWidth(), window.innerWidth)),
+    setFar: (touch, late) => zoom.far(touch && fingerOf(touch, api.side, boardWidth(), window.innerWidth), late),
     paired: () => zoom.paired(),
     led: false,
     reseed,
