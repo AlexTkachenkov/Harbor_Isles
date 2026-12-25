@@ -143,7 +143,8 @@ Players send actions; only the referee changes the game, and each player receive
 
 - Reloading the page keeps the seat. Closing the tab gives it up.
 - `database.rules.json` decides who may read and write what in Firebase. The rules have to be published by hand in the
-  Firebase console when that file changes.
+  Firebase console when that file changes; README, "Firebase", has the order. They let each guest have one move waiting
+  for the host at a time.
 - Two linked phones use a Firebase room as well, through the same rules.
 - A pinch with a finger on each of two linked phones: the second phone tells the first where its finger is, and the first
   zooms for both, so the two pictures end alike. It takes the phones to lie side by side, about a centimetre apart.

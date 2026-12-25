@@ -7,18 +7,19 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
 import {
-  get, getDatabase, onChildAdded, onValue, push, ref, remove, serverTimestamp, set, update, type Unsubscribe,
+  get, getDatabase, onChildAdded, onValue, ref, remove, serverTimestamp, set, update, type Unsubscribe,
 } from 'firebase/database';
 import { signInAsGuest } from '../online/auth.ts';
 import { firebaseConfig } from '../online/config.ts';
 import type { HostEvents, HostLink, Link, MirrorEvents, MirrorLink } from './duo-protocol.ts';
+import { createTapQueue } from './tap-queue.ts';
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getDatabase(app);
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-/** The host's seat name marks a room as two phones, so it isn't mistaken for an online game. */
+/** The host's seat name marks a room as two phones, so it isn't mistaken for an online game. The database rules know it too. */
 const MARK = 'two-phones';
 
 const room = (code: string, path = '') => ref(db, `rooms/${code}${path && `/${path}`}`);
@@ -98,13 +99,14 @@ async function mirror(code: string, events: MirrorEvents): Promise<MirrorLink> {
       if (!snapshot.exists()) events.ended();
     }),
   ];
-  const stop = () => stops.forEach((s) => s());
+  // The rules hold one press at a time and refuse the next until the first phone has taken it.
+  const taps = createTapQueue((action) =>
+    set(room(code, `actions/${uid}`), { uid, id: Date.now(), action }).then(() => true, (e) => !denied(e)));
   return {
-    tap(action) {
-      void set(push(room(code, 'actions')), { uid, id: Date.now(), action }).catch(() => {});
-    },
+    tap: taps.add,
     close() {
-      stop();
+      taps.stop();
+      stops.forEach((s) => s());
       void remove(room(code, 'seats/1')).catch(() => {});
     },
   };

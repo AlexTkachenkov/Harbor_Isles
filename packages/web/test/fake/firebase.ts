@@ -14,7 +14,6 @@ interface Listener { ref: Ref; seen: string; call(value: unknown): void }
 const rules = JSON.parse(readFileSync(new URL('../../../../database.rules.json', import.meta.url), 'utf8')).rules as Tree;
 let tree: Tree = {};
 let listeners: Listener[] = [];
-let pushed = 0;
 /** Who signs in next. */
 export const people = { next: '' };
 /** Every write that the rules refused. */
@@ -86,16 +85,16 @@ export const connectAuthEmulator = () => {};
 export const connectDatabaseEmulator = () => {};
 export const getDatabase = (app: Db) => app;
 export const ref = (db: Db, path = ''): Ref => ({ db, path: parts(path) });
-export const push = (to: Ref): Ref => ({ db: to.db, path: [...to.path, `-push${String(pushed++).padStart(6, '0')}`] });
 export const serverTimestamp = () => Date.now();
 /** A person's tab closes: it hears nothing any more. */
 export function closeTab(uid: string) { listeners = listeners.filter((l) => l.ref.db.auth.currentUser?.uid !== uid); }
 const denied = () => new Error('PERMISSION_DENIED: Permission denied');
-const snapshot = (value: unknown, key: string | null = null): any => ({
+const snapshot = (value: unknown, key: string | null = null, from?: Ref): any => ({
   key,
+  ref: from,
   val: () => structuredClone(value),
   exists: () => value !== null,
-  forEach: (each: (child: unknown) => void) => { for (const [k, v] of Object.entries((value ?? {}) as Tree)) each(snapshot(v, k)); },
+  forEach: (each: (child: unknown) => void) => { for (const [k, v] of Object.entries((value ?? {}) as Tree)) each(snapshot(v, k, from && { db: from.db, path: [...from.path, k] })); },
 });
 
 function tell() {
@@ -128,17 +127,19 @@ export async function get(from: Ref) {
 }
 export function onValue(from: Ref, call: (s: unknown) => void) {
   if (!allowed('.read', from.db.auth.currentUser?.uid, tree, from.path)) return () => {};
-  const listener: Listener = { ref: from, seen: '', call: (value) => call(snapshot(value)) };
+  const listener: Listener = { ref: from, seen: '', call: (value) => call(snapshot(value, null, from)) };
   listeners.push(listener);
   // The first answer comes a moment later, as it does over the network.
   setTimeout(tell);
   return () => { listeners = listeners.filter((l) => l !== listener); };
 }
 export function onChildAdded(from: Ref, call: (s: unknown) => void) {
-  const known = new Set<string>();
-  return onValue(from, (all: any) => all.forEach((child: any) => {
-    if (known.has(child.key)) return;
-    known.add(child.key);
-    call(child);
-  }));
+  let known: string[] = [];
+  return onValue(from, (all: any) => {
+    const added: any[] = [];
+    const keys: string[] = [];
+    all.forEach((child: any) => { keys.push(child.key); if (!known.includes(child.key)) added.push(child); });
+    known = keys; // one that was removed counts as new when it comes back
+    added.forEach((child) => call(child));
+  });
 }
