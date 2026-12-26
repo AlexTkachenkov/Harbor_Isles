@@ -41,7 +41,8 @@ node .claude/skills/stereo-ab/game.mjs mockups/<name>.js mockups/<name>.html
 
 `mockups/<name>.js` is only "THE COMPARISON" (the calls and `stereoAB(...)`); it replaces steps 1 and 2 below.
 `game-kit.js` gives it `gameBoard(scene, [[terrain, x, y, number]])`, `gameCoin` and `gameHouse`, and `G` holds the
-game's code (`G.PLAYER_COLORS`, `G.paving`, `G.waveHeight`, ...). Give every variant `at: [0, 0]`. If something
+game's code (`G.PLAYER_COLORS`, `G.causeway` for the roads, `G.waveHeight`, ...). `onPicture` puts a flat picture on the board and `tag` a label, and
+a variant can have its own `middle` and `units`. Give every variant `at: [0, 0]`. If something
 current is missing (piers, raider, a harbor boat), add its export in `game.mjs` and a helper in `game-kit.js`; do not
 redraw it by hand.
 

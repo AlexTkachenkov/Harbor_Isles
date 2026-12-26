@@ -7,6 +7,20 @@ is meant to be and what has been decided, and `docs/RULES.md` the rules.
 
 Play it: https://alextkachenkov.github.io/Harbor_Isles/ (3D: Settings, Display, Stereo 3D).
 
+## Ways to play
+
+| | |
+|---|---|
+| On one device | Against 1 to 3 computer players, or pass and play; hands can be hidden while the device is passed on. Easy, Medium and Hard play the same for now |
+| Online | "Create new online game", then send the link ("Copy link") or the 6-character code. Everybody can change their name and color until the host starts. Keep the tab open: closing it gives up the seat |
+
+During a game, the page shows what is easy to miss (all of it works in both displays):
+
+- When your own turn starts online or against the computer, a "Your turn!" tab drops in. A frame around the board and the
+  title of the browser tab stay until the turn ends (`turn-call.ts`, `turn-sign.ts`).
+- A resource that comes in shows a "+2" beside it for five seconds (`receipts.ts`).
+- The line above your hand keeps what you got and lost since your last turn, and why (`news.ts`).
+
 ## Currently working on
 
 Turning the art of the stereo display into real 3D, in the illustrated look (Settings, "Graphics: Illustrated").
@@ -35,7 +49,7 @@ Asked for on 2026-12-24: each of these gets a new model in the illustrated look.
 | Harbor boats | In, angled and sized by where they float, each with its rate on the water beside it |
 | Piers | In: two narrow oak piers for each boat, one from each corner, as long as it takes to reach the hull. The boat's waves pass under them |
 | Raider (the robber) | In: a hooded thief with a lantern, angled and sized by where it stands |
-| Buttons | Low dotted buttons are in, in the stereo edition |
+| Buttons | Low dotted buttons are in, in the stereo display |
 | Sea and beach | Not started |
 | Other props | Not started |
 | Cards, panels and pop-ups | Not started |
@@ -79,7 +93,7 @@ B1 from `mockups/boats-b.html` is in the game. Kept for later: A (sloop), C (lon
 | `packages/engine` | The rules. Pure TypeScript, no screen, no network. |
 | `packages/ai` | Computer opponents. They see only what a player sees; new difficulty ranks plug into `BOTS`. |
 | `packages/server` | Self-hosted referee for online play: join by code, hidden hands stay on the server. |
-| `packages/web` | The browser game. `src/effects.ts` maps every rule event to its animation and log line; `src/render/art.ts` holds the board art, `src/render/boat.ts` the 3D harbor boat, `src/render/rate.ts` where a harbor's rate goes beside it, `src/render/settlement.ts` the 3D settlement, `src/render/raider.ts` the 3D raider, `src/render/tiles/` the 3D land tiles (one file for each kind of land) and `src/render/land.ts` what paints them, `art/icons` the resource icons; `src/i18n` the texts. `src/visuals.ts` is the switch between the simple and the illustrated look, `src/appearance.ts` light or dark, `src/cursor.ts` the mouse pointer (dot or your mouse), `src/motion.ts` animations on or off, and `src/render/paving.ts` holds the stone roads and the settings of the wave they float on while being chosen. |
+| `packages/web` | The browser game. `src/effects.ts` maps every rule event to its animation and log line; `src/render/art.ts` holds the board art, `src/render/boat.ts` the 3D harbor boat, `src/render/rate.ts` where a harbor's rate goes beside it, `src/render/pier.ts` its piers, `src/render/settlement.ts` the 3D settlement, `src/render/city.ts` the 3D city, `src/render/coin.ts` the number tokens, `src/render/raider.ts` the 3D raider, `src/render/junction.ts` the corners where roads meet, `src/render/tiles/` the 3D land tiles (one file for each kind of land) and `src/render/land.ts` what paints them, `art/icons` the resource icons; `src/i18n` the texts. `src/visuals.ts` is the switch between the simple and the illustrated look, `src/appearance.ts` light or dark, `src/cursor.ts` the mouse pointer (dot or your mouse), `src/motion.ts` animations on or off, `src/display.ts` regular or stereo, and `src/render/paving.ts` holds the stone roads and the settings of the wave they float on while being chosen. |
 | `docs/SPEC.md` | The rolling specification: goal, what exists, how online play works, open questions and decisions. |
 | `docs/RULES.md` | The rules the engine follows. |
 | `docs/KNOWN-BUGS.md` | Known bugs, not fixed yet. |
@@ -95,7 +109,8 @@ Needs Node 22.18 or newer.
 npm install
 npm test            # all tests (run with Node 24 if your Node cannot run .ts files directly)
 npm run typecheck
-npm run build       # one self-contained page: packages/web/dist/index.html
+npm run build       # the page, packages/web/dist/index.html, and the files it loads for online play
+npm run test:firebase   # the database rules, on local emulators (needs Java 17 or newer)
 ```
 
 ## Host it (one machine, Docker)
@@ -107,7 +122,8 @@ docker compose up -d --build
 ```
 
 Open `http://<machine>:8787`. Players only need a browser. "Create new online game" gives a 6-character code;
-others open the same address, type it in the code box and press "Join game". "Same screen" plays on one device.
+others open the same address, type it in the code box and press "Join game", or open the link that "Copy link" gives.
+Games on one device don't need the server.
 
 To update: `git pull && docker compose up -d --build`. If you are root and git reports "dubious ownership",
 pull as the folder's owner instead: `sudo -u <owner> git pull`, then run the compose command.
