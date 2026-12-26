@@ -45,6 +45,8 @@ const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const REPLY_WAIT = 12_000;
 /** How long a move or message waits for the one before it. */
 const TURN_WAIT = 1500;
+/** How long until a move without an answer is sent again. */
+const SEND_AGAIN = 3000;
 
 interface Ticket { code: string; firebase: true }
 interface Member { seat: number; uid: string; name: string }
@@ -128,6 +130,8 @@ class Host implements OnlineRoom {
   private starting: Promise<void> | null = null;
   private secret: Secret | null = null;
   private session: FirebaseSession | null = null;
+  /** The last move taken from each guest. */
+  private handled = new Map<string, number>();
   private code: string;
   private uid: string;
   private events: RoomEvents;
@@ -280,6 +284,9 @@ class Host implements OnlineRoom {
     if (this.starting) return void this.starting.catch(() => {}).then(() => this.receive(child));
     const { uid, id, action } = child.val() as { uid: string; id: number; action: string };
     const done = { [`rooms/${this.code}/actions/${child.key}`]: null };
+    // Sent again before the answer arrived: that is on its way already.
+    if (this.handled.get(uid) === id) return void update(ref(db), done).catch(() => {});
+    this.handled.set(uid, id);
     if (!this.secret) {
       const profile = readProfileRequest(action);
       return this.answer(uid, id, profile ? this.setProfile(uid, profile, done) : 'badAction', done);
@@ -407,8 +414,13 @@ class Guest implements OnlineRoom {
     const id = Date.now() * 100 + (this.moves++ % 100);
     return new Promise((resolve) => {
       let stop: Unsubscribe | null = null;
+      const put = () => set(room(this.code, `actions/${this.uid}`), { uid: this.uid, id, action: JSON.stringify(action) });
+      // A host who loses the connection while emptying this place empties it once more when back, and this move could be
+      // what is there by then. If it still waits, the rules refuse the second copy; if the host has it, it is ignored.
+      const again = setInterval(() => { put().catch(() => {}); }, SEND_AGAIN);
       const finish = (error: string | null) => {
         clearTimeout(timer);
+        clearInterval(again);
         stop?.();
         resolve(error);
       };
@@ -417,9 +429,8 @@ class Guest implements OnlineRoom {
         const reply = snapshot.val() as { id: number; error?: string } | null;
         if (reply?.id === id) finish(reply.error ?? null);
       });
-      // The rules refuse a second one while the referee has not taken the first, so nothing piles up while the host is away.
-      set(room(this.code, `actions/${this.uid}`), { uid: this.uid, id, action: JSON.stringify(action) })
-        .catch((e) => finish(denied(e) ? 'hostAway' : 'offline'));
+      // The rules refuse another move while the referee has not taken the first, so nothing piles up while the host is away.
+      put().catch((e) => finish(denied(e) ? 'hostAway' : 'offline'));
     });
   }
 
