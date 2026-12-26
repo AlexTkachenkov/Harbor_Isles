@@ -3,9 +3,11 @@
 :root[data-theme="dark"] { color-scheme: dark; --bg: #10232e; --panel: #1b303c; --ink: #eef3f5; --muted: #9db0ba; --line: #35505e; --accent: #3aa0c4; }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { height: 100%; }
+/* Holds the display in use, regular or stereo (main.ts). */
+#display { display: contents; }
 body { background: var(--bg); color: var(--ink); font: 15px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
 [hidden] { display: none !important; }
-/* The "Dot" pointer on the regular page (cursor.ts): the real cursor is hidden and a white circle follows the mouse. */
+/* The "Dot" pointer in the regular display (cursor.ts): the real cursor is hidden and a white circle follows the mouse. */
 .flat-dot, .flat-dot * { cursor: none !important; }
 .flat-dot-marker { position: fixed; left: -7px; top: -7px; z-index: 100; width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 2px solid #000; pointer-events: none; }
 button, select, input { font: inherit; color: inherit; }
@@ -28,14 +30,33 @@ button.on { outline: 3px solid var(--accent); outline-offset: -1px; }
 /* The zoom buttons in the board's corner (zoom.ts): + above −. */
 .zoom { position: absolute; right: 8px; bottom: 8px; display: flex; flex-direction: column-reverse; gap: 6px; }
 .zoom button { width: 40px; padding: 0; font-size: 20px; line-height: 1; }
+/* "Full screen" as an icon (fullscreen.ts), in the top corner of the board and of the menu. */
+#board > .full, #menu .sheet > .full { position: absolute; right: 8px; top: 8px; width: 40px; padding: 0; }
+#menu .sheet { position: relative; }
+.full-icon .icon { display: block; margin: auto; }
 #fx { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 #panel { grid-area: panel; display: flex; flex-direction: column; gap: 6px; padding: 0 8px 8px; }
 #prompt { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-weight: 700; min-height: 28px; }
+/* What you got and lost since your last turn (news.ts), newest first. One line that scrolls sideways; wide windows show it all.
+   The space under it is for the "+2" that sticks out above the hand (.got). */
+#news { display: flex; gap: 5px; height: 26px; flex: none; margin-bottom: 8px; overflow-x: auto; scrollbar-width: none; font-size: 13px; }
+#news > span { flex: none; display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+#news .new { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--c, var(--line)); border-radius: 8px; padding: 0 7px 0 5px; }
+#news i { font-style: normal; color: var(--muted); max-width: 8em; overflow: hidden; text-overflow: ellipsis; }
+#news .in { color: light-dark(#1f7a3f, #6fd08c); }
+#news .out { color: light-dark(#b93441, #ff9a9f); }
+#news .none { color: var(--muted); }
 .dice { font-size: 30px; line-height: 1; letter-spacing: 3px; }
 #hand { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }
 .res { background: var(--panel); border-radius: 10px; border-bottom: 4px solid var(--c); display: grid; grid-template-columns: auto auto; justify-content: center; align-items: center; column-gap: 5px; padding: 4px; }
 .res b { font-size: 18px; font-variant-numeric: tabular-nums; }
 .res small { grid-column: 1 / -1; text-align: center; font-size: 11px; color: var(--muted); }
+/* What just came in (receipts.ts): shown for its whole time, then gone. Without animations it doesn't grow or fade. */
+.res { position: relative; }
+.got { position: absolute; right: -.25em; top: -.9em; z-index: 1; padding: .1em .45em; border-radius: 999px; background: #2a7a3d; color: #fff; box-shadow: 0 0 0 2px var(--panel); font: 800 17px/1.25 system-ui, sans-serif; font-variant-numeric: tabular-nums; pointer-events: none; animation: got linear both; }
+.still .got { animation-name: got-still; }
+@keyframes got { 0% { opacity: 0; scale: .4; } 4% { opacity: 1; scale: 1.35; } 8% { scale: 1; } 92% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes got-still { 0%, 99% { opacity: 1; } 100% { opacity: 0; } }
 #actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
 #actions button { padding: 4px; font-size: 14px; }
 #actions .primary { grid-column: span 2; }
@@ -48,6 +69,8 @@ button.on { outline: 3px solid var(--accent); outline-offset: -1px; }
   #players { flex-direction: column; padding: 12px 12px 8px 0; }
   .chip { flex: none; border-top-width: 0; border-left: 6px solid var(--c); }
   #panel { padding: 0 12px 12px 0; min-height: 0; overflow-y: auto; }
+  #news { flex-wrap: wrap; height: auto; min-height: 26px; }
+  #news > span { min-height: 26px; }
   #log { display: block; flex: 1; min-height: 0; overflow: auto; font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 6px; }
 }
 /* Short windows: tighter controls so they all fit beside the board. */
@@ -55,6 +78,8 @@ button.on { outline: 3px solid var(--accent); outline-offset: -1px; }
   #players { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding-top: 6px; }
   #panel { gap: 4px; padding-bottom: 6px; }
   .res small { display: none; }
+  #news { flex-wrap: nowrap; height: 24px; min-height: 0; }
+  #news > span { min-height: 0; }
   #actions button { min-height: 32px; font-size: 13px; }
   #log { display: none; }
 }
@@ -106,16 +131,13 @@ button .icon { margin-left: .15em; }
 .confetti { position: absolute; left: 0; top: 0; width: 8px; height: 13px; }
 /* The call when your own turn starts (turn-call.ts). */
 #fx { container-type: inline-size; }
-.turn-call { position: absolute; left: 0; right: 0; top: 32%; padding: .22em 0 .28em; text-align: center; color: #fff; font-weight: 800; font-size: min(15cqw, 84px); line-height: 1.1; text-shadow: 0 2px 0 rgba(0,0,0,.35), 0 0 14px rgba(0,0,0,.35); box-shadow: 0 0 0 4px #fff, 0 10px 34px rgba(0,0,0,.45); animation: turn-call 2.6s both; }
+.turn-call { position: absolute; left: 50%; top: 0; transform: translateX(-50%); width: max-content; padding: .3em 1.1em .4em; border-radius: 0 0 14px 14px; color: #fff; font-weight: 800; font-size: min(6.5cqw, 30px); line-height: 1.1; text-shadow: 0 2px 0 rgba(0,0,0,.35), 0 0 14px rgba(0,0,0,.35); box-shadow: 0 0 0 2px #fff, 0 5px 14px rgba(0,0,0,.3); animation: turn-call 2.2s both; }
 .still .turn-call { animation: none; }
-@keyframes turn-call { 0% { opacity: 0; transform: scale(.3, .6); } 9% { opacity: 1; transform: scale(1.04, 1.14); } 15%, 86% { opacity: 1; transform: none; } 100% { opacity: 0; transform: none; } }
+@keyframes turn-call { 0% { transform: translate(-50%, -130%); } 14%, 84% { transform: translate(-50%, 0); } 100% { transform: translate(-50%, -130%); } }
 /* The signs that stay until your own turn ends (turn-sign.ts). They take no clicks. */
-#players.mine ~ #board::after { content: ""; position: absolute; inset: 0; pointer-events: none; border: 5px solid var(--turn); box-shadow: inset 0 0 0 2px #fff, inset 0 0 30px 6px var(--turn); }
-#players.mine.waiting ~ #board::after { animation: turn-frame 1.5s ease-in-out infinite alternate; }
+#players.mine ~ #board::after { content: ""; position: absolute; inset: 0; pointer-events: none; border: 4px solid var(--turn); border-radius: 12px; }
 #players.mine ~ #panel #prompt { padding: 0 6px 0 12px; border-radius: 8px; background: color-mix(in srgb, var(--turn) 24%, var(--panel)); box-shadow: inset 6px 0 0 var(--turn); }
 #players.mine .chip.active { background: color-mix(in srgb, var(--c) 24%, var(--panel)); }
-.still #players.mine.waiting ~ #board::after { animation: none; }
-@keyframes turn-frame { from { opacity: 1; } to { opacity: .4; } }
 @keyframes pop { 0% { opacity: 0; scale: .7; } 12% { opacity: 1; scale: 1.08; } 20% { scale: 1; } 85% { opacity: 1; } 100% { opacity: 0; } }
 #menu .sheet { max-height: calc(100dvh - 16px); }
 .online { display: flex; flex-direction: column; gap: 8px; }
