@@ -26,7 +26,6 @@ Code depends only downwards: web and server and ai use engine; engine uses nothi
 | `packages/ai` | Bots. They get `viewFor` output only. All three difficulties currently use the same `simpleBot`; new ones plug into `BOTS` |
 | `packages/server` | Self-hosted referee: `http.ts` (page, JSON API, server-sent events), `rooms.ts` (rooms, seats, saving) |
 | `packages/web/src` | The game in the browser, below |
-| `packages/md-read` | Not part of the game: a Markdown viewer, published beside it at `/md-read/` |
 
 In `packages/web/src`:
 
