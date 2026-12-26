@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { connectAuthEmulator, getAuth } from 'firebase/auth';
 import { getApp } from 'firebase/app';
-import { connectDatabaseEmulator, getDatabase, goOffline, goOnline } from 'firebase/database';
+import { connectDatabaseEmulator, getDatabase, goOffline, goOnline, onChildRemoved, ref } from 'firebase/database';
 import type { Lobby, OnlineBackend, RoomEvents } from '../src/online/backend.ts';
 import type { Session } from '../src/session/session.ts';
 import type { Link } from '../src/stereo/duo-protocol.ts';
@@ -61,6 +61,7 @@ test('a lobby and a game, with the host away for a while', async () => {
     await step();
   }
   await until(() => b.view().turn.player === 1, "Ben's turn");
+  await new Promise((done) => setTimeout(done, 300)); // the host's last writes have arrived
   goOffline(ann.db);
   const [first, other] = b.legal();
   const waiting = b.send(first!);
@@ -69,6 +70,24 @@ test('a lobby and a game, with the host away for a while', async () => {
   goOnline(ann.db);
   assert.equal(await waiting, null, 'the move that waited');
   for (let i = 0; i < 5; i++) await step();
+
+  // The host drops out while emptying Ben's place, and empties it again when back: the move that is there by then must not get lost.
+  for (let i = 0; a.view().turn.player !== 1; i++) {
+    assert.ok(i < 9);
+    if (a.view().turn.phase === 'preRoll') assert.equal(await a.send({ type: 'rollDice', player: 0 }), null);
+    await a.send(a.legal().find((m) => m.type === 'endTurn') ?? a.legal()[0]!);
+  }
+  await until(() => b.view().turn.player === 1, "Ben's turn again");
+  const off = onChildRemoved(ref(ann.db, `rooms/${ann.seen.lobby!.code}/actions`), () => { off(); goOffline(ann.db); });
+  void b.send({ type: 'nonsense' } as never);
+  await new Promise((done) => setTimeout(done, 300));
+  const turn = JSON.stringify(b.view());
+  const late = b.send(b.legal()[0]!);
+  await new Promise((done) => setTimeout(done, 200));
+  goOnline(ann.db);
+  assert.equal(await late, null, 'the move sent while the host was away for a moment');
+  assert.notEqual(JSON.stringify(b.view()), turn);
+  assert.equal(JSON.stringify(b.view().buildings), JSON.stringify(a.view().buildings));
   host.leave();
   await until(() => ben.seen.gone, 'the room is closed');
 });
