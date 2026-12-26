@@ -205,6 +205,9 @@ The code is `packages/web/src/session/saves.ts`.
 
 ## GitHub Pages
 
+Two things are published: the game, and a Markdown viewer that has nothing to do with it
+(`packages/md-read/`, at https://alextkachenkov.github.io/Harbor_Isles/md-read/).
+
 `.github/workflows/pages.yml` tests, builds and publishes the game on every push to `main`. Turn it on once in
 the repository under Settings > Pages > Source: GitHub Actions. Pages is static, so online play there goes
 through Firebase (see below) instead of a game server.
