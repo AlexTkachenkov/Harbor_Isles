@@ -21,7 +21,9 @@ export { sails } from '${web}/render/tiles/field.ts';
 export { showing } from '${web}/render/tiles/scene.ts';
 export { COIN, COIN_TOP } from '${web}/render/coin.ts';
 export { settlementShapes, settlementShadow } from '${web}/render/settlement.ts';
-export { paving, waveHeight, FLOAT, THICK } from '${web}/render/paving.ts';
+export { causeway, roadShadow, TOP_LIGHT, waveHeight, FLOAT } from '${web}/render/paving.ts';
+export { tint } from '${web}/render/house.ts';
+export { getSprite } from '${web}/render/art.ts';
 export { PLAYER_COLORS } from '${web}/theme.ts';
 `);
 const { build } = await import(join(root, 'node_modules/esbuild/lib/main.js'));
@@ -34,6 +36,8 @@ const patch = (from, to) => {
   if (kit.split(from).length !== 2) throw new Error(`template.html changed, cannot find: ${from}`);
   kit = kit.replace(from, () => to);
 };
+patch('cx = w * (middle[0] + panX), cy = h * middle[1] + w * panY', 'cx = w * ((variant.middle || middle)[0] + panX), cy = h * (variant.middle || middle)[1] + w * panY');
+patch('const S = w / units * zoom', 'const S = w / (variant.units || units) * zoom');
 patch("const main = canvas.getContext('2d');", "let main = canvas.getContext('2d');");
 patch('    variant.draw(scene);\n', `    const later = [];
     Object.assign(scene, {
@@ -47,6 +51,9 @@ patch('    variant.draw(scene);\n', `    const later = [];
         for (const [at, colour] of stops) g.addColorStop(at, colour);
         return g;
       },
+      /** A flat picture standing on (x, y), as the renderer puts it. */
+      onPicture(x, y, sprite) { const [px, py] = P([x, y, 0]), w1 = sprite.width * S, h1 = sprite.height * S; main.drawImage(sprite.image, px - w1 / 2, py - h1, w1, h1); },
+      tag(x, y, text) { const [px, py] = P([x, y, 0]); main.font = '800 ' + Math.round(w / 15) + 'px system-ui'; main.textAlign = 'center'; main.textBaseline = 'middle'; main.lineWidth = w / 70; main.strokeStyle = '#fff'; main.strokeText(text, px, py); main.fillStyle = '#1d2b35'; main.fillText(text, px, py); },
       /** Draw in hundredths of a ground unit on the level plane at (x, y, z). */
       onPlane(x, y, z, fn) {
         const o = P([x, y, z]), u = P([x + 0.1, y, z]), v = P([x, y + 0.1, z]);
