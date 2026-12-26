@@ -147,13 +147,17 @@ The referee passes each message only to those who may read it.
 
 - A message is one line of up to 200 characters, always shown as plain text, never as markup or a link. A player can send
   five in ten seconds, and the game keeps the last 50, so a reload brings them back.
-- On Firebase, whispers between two guests pass through the host's browser, so a host who knows how could read them. The
-  page says so while one is being written. On a self-hosted server, that goes for whoever runs the server.
+- Invisible characters, marks that turn the direction of text around and piles of accents are taken out, by the referee and
+  again by every page that shows the text. A name that reads like another player's, or like "You", gets its seat number.
+- On Firebase, whispers between two guests pass through the host's browser, so a host who knows how could read them, and
+  whoever runs the Firebase project can read all of them. On a self-hosted server, that goes for whoever runs the server.
+  The page says so while a whisper is being written.
 - The second of two linked phones shows the log, but messages are written on the first.
 
 - Reloading the page keeps the seat. Closing the tab gives it up.
 - `database.rules.json` decides who may read and write what in Firebase. The rules have to be published by hand in the
-  Firebase console when that file changes.
+  Firebase console when that file changes; README, "Firebase", has the order. They let each guest have one move waiting
+  for the host at a time.
 - Two linked phones use a Firebase room as well, through the same rules.
 - A pinch with a finger on each of two linked phones: the second phone tells the first where its finger is, and the first
   zooms for both, so the two pictures end alike. It takes the phones to lie side by side, about a centimetre apart.

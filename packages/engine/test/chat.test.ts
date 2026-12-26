@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CHAT_BURST, CHAT_KEPT, CHAT_LENGTH, cleanText, heardBy, readChat, say, type ChatMessage } from '../src/index.ts';
+import { CHAT_BURST, CHAT_KEPT, CHAT_LENGTH, CHAT_SIZE, cleanText, heardBy, readChat, say, type ChatMessage } from '../src/index.ts';
 
 const said = (chat: ChatMessage[], from: number, to: unknown, text: unknown, now: number, players = 3) => {
   const result = say(chat, from, to, text, players, now);
@@ -41,8 +41,34 @@ test('nobody can flood the chat, and only the last messages are kept', () => {
   assert.equal(chat.at(-1)!.text, 'm79');
 });
 
+test('a message cannot hide anything, look empty or spill over the lines around it', () => {
+  // Zero-width, direction and filler characters, an empty braille cell, a tag character, a private-use one, a control one.
+  for (const c of ['\u200B', '\u200C', '\u200D', '\u200E', '\u200F', '\u061C', '\u00AD', '\u2060', '\u2066', '\u2069', '\u202E', '\u3164', '\u2800', '\uFEFF', '\u{E0041}', '\uE000', '\x1B']) {
+    assert.equal(cleanText(`a${c}b`), 'ab', c.codePointAt(0)!.toString(16));
+    assert.deepEqual(say([], 0, null, c + c, 2, 1), { ok: false, error: 'emptyMessage' });
+  }
+  assert.equal(cleanText('one\u2028two\u2029three\r\nfour'), 'one two three four');
+  assert.equal(cleanText(`e${'\u0301'.repeat(190)}!`).normalize('NFD').match(/\p{M}/gu)!.length <= 5, true, 'accents piled up');
+  for (const text of ['שָׁלוֹם לְכֻלָּם', 'مُحَمَّدٌ', 'Tiếng Việt', '👨‍👩‍👧 ❤️ 1️⃣', 'a < b && c > "d"']) assert.equal(cleanText(text), text.normalize('NFC'), 'ordinary text stays');
+  const start = performance.now();
+  cleanText('\u0301'.repeat(20_000_000));
+  assert.ok(performance.now() - start < 200, 'a huge text is not worked through');
+});
+
 test('a chat out of another browser is checked', () => {
-  const chat = said([], 0, 1, '<b>hi</b>', 5);
-  assert.deepEqual(readChat(JSON.parse(JSON.stringify(chat))), chat, 'the screen escapes the text');
-  for (const bad of [null, 'x', {}, [null], [{ ...chat[0], from: '"><img>' }], [{ ...chat[0], to: 9 }], [{ ...chat[0], n: 'x' }], [{ ...chat[0], text: 1 }]]) assert.deepEqual(readChat(bad), []);
+  const chat = said([], 0, 1, '<b>hi</b>', 5), one = chat[0]!;
+  assert.deepEqual(readChat(JSON.stringify(chat)), chat, 'the screen escapes the text');
+  assert.deepEqual(readChat(JSON.stringify([{ ...one, text: 'a\u202Eb', html: '<img>', __proto__: { x: 1 } }])), [{ ...one, text: 'ab' }], 'cleaned again, and nothing extra');
+  const bad = [null, 'x', {}, [null], [{ ...one, from: '"><img>' }], [{ ...one, to: 9 }], [{ ...one, to: 0 }], [{ ...one, n: 'x' }], [{ ...one, n: 1e308 }], [{ ...one, text: 1 }],
+    [{ ...one, text: '\u200B' }], Array(CHAT_KEPT + 1).fill(one)];
+  for (const value of bad) assert.deepEqual(readChat(JSON.stringify(value)), []);
+  for (const sent of [undefined, null, 5, chat, '{', '', '['.repeat(CHAT_SIZE), JSON.stringify([{ ...one, text: 'x'.repeat(CHAT_SIZE) }])]) assert.deepEqual(readChat(sent), []);
+});
+
+test('the longest chat there can be fits in what the database rules allow', () => {
+  for (const c of ['😀', '"', '字']) {
+    let chat: ChatMessage[] = [];
+    for (let i = 0; i < CHAT_KEPT; i++) chat = said(chat, i % 2, 2, c.repeat(500), 1.8e12 + i * 1e6);
+    assert.ok(JSON.stringify(chat).length < CHAT_SIZE);
+  }
 });

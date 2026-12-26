@@ -227,12 +227,42 @@ Database whose rules are `database.rules.json` (console: Realtime Database > Rul
 
 **Name and color in the lobby.** Players change them until the start. A guest cannot write to their own seat again, so
 the wish goes to the host through the same queue as moves; the host's browser writes the new name to the seat and
-everyone's colors to each player's own view (`src/online/lobby.ts`). This works with the published rules as they are:
-nothing has to be pasted into the console for it. `test/online.test.ts` plays it through on an in-memory stand-in for
-the database that follows `database.rules.json`.
+everyone's colors to each player's own view (`src/online/lobby.ts`). `test/online.test.ts` plays it through on an
+in-memory stand-in for the database that follows `database.rules.json`.
 
-**Chat.** A message goes to the host through the queue of moves too. What a player may read comes back under
-`rooms/CODE/replies/UID/chat`, a place that only they can read, so this also needs no new rules. The checks and limits are in
-`packages/engine/src/chat.ts`, which the self-hosted server shares.
+**One move at a time.** The rules let a seated player have one move waiting for the host, in a place of their own
+(`actions/UID`), and refuse the next until the host has taken it. While the host is away the first move waits and is
+played when they return, and the player is told that the host isn't responding. Two linked phones share these rules; the
+second phone keeps its further presses to itself until there is room (`src/stereo/tap-queue.ts`).
 
-`npm run test:firebase` checks the rules against local emulators (needs Java 17 or newer).
+**Chat.** A message goes to the host through the queue of moves too, and takes its turn with them. What a player may read
+comes back under `rooms/CODE/replies/UID/chat`, and the answer to their own message under `.../said`, places that only they
+can read. The rules limit the size of both. The cleaning of the text, who may read what and how many messages go through are in
+`packages/engine/src/chat.ts`, which the self-hosted server shares. Publish the page first and the rules after it, as below.
+
+**Publishing changed rules.** The page is published by a push to `main`, the rules by hand. For the change to one move at
+a time (December 2026) the order matters:
+
+1. Merge to `main` and wait until the "Pages" workflow is green. The new page works with the old rules too.
+2. Wait a day or so. Pages opened before step 1 keep the old code until they are reloaded.
+3. Firebase console > Realtime Database > Rules: paste `database.rules.json`, Publish. The limits only count from here.
+
+The other way round, a guest on an old page can't make a move ("offline") until they reload, nor can an old second phone.
+
+**What the rules can't stop.** Guest accounts are free, so somebody with many of them can still fill the seats of a lobby
+whose code they know, or make many rooms. These steps are for the project's owner, in the consoles:
+
+- *Only this site may use the key.* Google Cloud console > APIs & Services > Credentials > the browser key in
+  `src/online/config.ts` > Application restrictions: Websites > add `https://alextkachenkov.github.io/*` (and any other
+  address the game is served from) > Save. Then start an online game to check that signing in still works. The page has to
+  send its address for this, so don't give it a `no-referrer` policy. It stops other sites, not somebody who fakes the
+  address.
+- *Watch the use.* Firebase console > Realtime Database > Usage. The free Spark plan can't cost anything; past its limits
+  online play stops. On the paid Blaze plan, set an alert: Google Cloud console > Billing > Budgets & alerts > Create
+  budget. An alert only sends mail; it doesn't stop the spending.
+- *App Check* (only the real page may use the database) needs code that the page doesn't have yet. Don't press "Enforce"
+  for Realtime Database or Authentication under App Check before it does: that locks everyone out. The order is: register
+  the web app under App Check > Apps with reCAPTCHA, add the site key and App Check to the page, publish it, see under
+  App Check > APIs that nearly all requests are verified, then enforce.
+
+`npm run test:firebase` checks the rules, and online play with them, against local emulators (needs Java 17 or newer).

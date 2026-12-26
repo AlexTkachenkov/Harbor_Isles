@@ -14,9 +14,10 @@ interface Listener { ref: Ref; seen: string; call(value: unknown): void }
 const rules = JSON.parse(readFileSync(new URL('../../../../database.rules.json', import.meta.url), 'utf8')).rules as Tree;
 let tree: Tree = {};
 let listeners: Listener[] = [];
-let pushed = 0;
 /** Who signs in next. */
 export const people = { next: '' };
+/** Writes to these places are refused as well, as by rules that are older than the page. */
+export const older = { refuse: null as RegExp | null };
 /** Every write that the rules refused. */
 export const refused: string[] = [];
 
@@ -32,6 +33,15 @@ function put(from: Tree, [key, ...rest]: string[], value: unknown) {
   if (child && typeof child === 'object' && !Object.keys(child).length) delete from[key!];
 }
 
+/** What is kept at a place, for tests to look at. */
+export const stored = (path: string) => structuredClone(at(tree, parts(path)));
+let onWrite: ((path: string) => void) | null = null;
+/** Hears every place that is written to. Returns how to stop. */
+export function watchWrites(call: (path: string) => void) { onWrite = call; return () => { onWrite = null; }; }
+/** A write by hand, past the page's own code, as a dishonest player could make. */
+export const hostWrites = (uid: string, path: string, value: unknown) =>
+  update({ db: { auth: { currentUser: { uid }, authStateReady: async () => {} } }, path: [] }, { [path]: value });
+
 /* ---------- the rules ---------- */
 
 const node = (from: Tree, path: string[]): any => ({
@@ -39,7 +49,10 @@ const node = (from: Tree, path: string[]): any => ({
   exists: () => at(from, path) !== null,
   child: (sub: string) => node(from, [...path, ...parts(sub)]),
   parent: () => node(from, path.slice(0, -1)),
-  hasChildren: (keys: string[]) => keys.every((key) => at(from, [...path, key]) !== null),
+  hasChildren: (keys?: string[]) => {
+    const v = at(from, path);
+    return v !== null && typeof v === 'object' && (keys ?? []).every((key) => at(from, [...path, key]) !== null);
+  },
   isString: () => typeof at(from, path) === 'string',
   isNumber: () => typeof at(from, path) === 'number',
   isBoolean: () => typeof at(from, path) === 'boolean',
@@ -86,16 +99,16 @@ export const connectAuthEmulator = () => {};
 export const connectDatabaseEmulator = () => {};
 export const getDatabase = (app: Db) => app;
 export const ref = (db: Db, path = ''): Ref => ({ db, path: parts(path) });
-export const push = (to: Ref): Ref => ({ db: to.db, path: [...to.path, `-push${String(pushed++).padStart(6, '0')}`] });
 export const serverTimestamp = () => Date.now();
 /** A person's tab closes: it hears nothing any more. */
 export function closeTab(uid: string) { listeners = listeners.filter((l) => l.ref.db.auth.currentUser?.uid !== uid); }
 const denied = () => new Error('PERMISSION_DENIED: Permission denied');
-const snapshot = (value: unknown, key: string | null = null): any => ({
+const snapshot = (value: unknown, key: string | null = null, from?: Ref): any => ({
   key,
+  ref: from,
   val: () => structuredClone(value),
   exists: () => value !== null,
-  forEach: (each: (child: unknown) => void) => { for (const [k, v] of Object.entries((value ?? {}) as Tree)) each(snapshot(v, k)); },
+  forEach: (each: (child: unknown) => void) => { for (const [k, v] of Object.entries((value ?? {}) as Tree)) each(snapshot(v, k, from && { db: from.db, path: [...from.path, k] })); },
 });
 
 function tell() {
@@ -113,11 +126,12 @@ export async function update(to: Ref, changes: Tree) {
   const paths = Object.entries(changes).map(([path, value]) => ({ path: [...to.path, ...parts(path)], value }));
   for (const { path, value } of paths) put(next, path, value);
   for (const { path } of paths) {
-    if (allowed('.write', uid, next, path) && valid(uid, next, path)) continue;
+    if (allowed('.write', uid, next, path) && valid(uid, next, path) && !older.refuse?.test(path.join('/'))) continue;
     refused.push(`${uid}: ${path.join('/')}`);
     throw denied();
   }
   tree = next;
+  for (const { path } of paths) onWrite?.(path.join('/'));
   tell();
 }
 export const set = (to: Ref, value: unknown) => update({ db: to.db, path: to.path.slice(0, -1) }, { [to.path.at(-1)!]: value });
@@ -128,17 +142,19 @@ export async function get(from: Ref) {
 }
 export function onValue(from: Ref, call: (s: unknown) => void) {
   if (!allowed('.read', from.db.auth.currentUser?.uid, tree, from.path)) return () => {};
-  const listener: Listener = { ref: from, seen: '', call: (value) => call(snapshot(value)) };
+  const listener: Listener = { ref: from, seen: '', call: (value) => call(snapshot(value, null, from)) };
   listeners.push(listener);
   // The first answer comes a moment later, as it does over the network.
   setTimeout(tell);
   return () => { listeners = listeners.filter((l) => l !== listener); };
 }
 export function onChildAdded(from: Ref, call: (s: unknown) => void) {
-  const known = new Set<string>();
-  return onValue(from, (all: any) => all.forEach((child: any) => {
-    if (known.has(child.key)) return;
-    known.add(child.key);
-    call(child);
-  }));
+  let known: string[] = [];
+  return onValue(from, (all: any) => {
+    const added: any[] = [];
+    const keys: string[] = [];
+    all.forEach((child: any) => { keys.push(child.key); if (!known.includes(child.key)) added.push(child); });
+    known = keys; // one that was removed counts as new when it comes back
+    added.forEach((child) => call(child));
+  });
 }

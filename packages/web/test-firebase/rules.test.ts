@@ -6,7 +6,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { deleteApp, initializeApp, type FirebaseApp } from 'firebase/app';
 import { connectAuthEmulator, getAuth, inMemoryPersistence, setPersistence, signInAnonymously } from 'firebase/auth';
-import { connectDatabaseEmulator, get, getDatabase, goOffline, push, ref, serverTimestamp, set, update } from 'firebase/database';
+import { connectDatabaseEmulator, get, getDatabase, goOffline, push, ref, remove, serverTimestamp, set, update } from 'firebase/database';
 import { firebaseConfig } from '../src/online/config.ts';
 
 const apps: FirebaseApp[] = [];
@@ -53,12 +53,48 @@ test('each player reads only their own hand; only the host referees', async () =
   await denied(set(at(ben, `secrets/${code}`), 'forged'), 'writing the game');
   await denied(set(at(eve, `${room}/seats/2`), { uid: eve.uid, name: 'Eve' }), 'joining a started game');
 
-  const move = push(at(ben, `${room}/actions`));
-  await set(move, { uid: ben.uid, id: 1, action: '{}' });
-  await denied(set(push(at(eve, `${room}/actions`)), { uid: eve.uid, id: 1, action: '{}' }), 'a move from outside');
-  await denied(set(push(at(ben, `${room}/actions`)), { uid: host.uid, id: 2, action: '{}' }), 'a move as someone else');
+  const queue = (uid: string) => `${room}/actions/${uid}`;
+  const move = (p: typeof host, id = 1) => ({ uid: p.uid, id, action: '{}' });
+  await denied(set(push(at(ben, `${room}/actions`)), move(ben)), 'a move under another key');
+  await denied(set(at(ben, queue(host.uid)), move(ben)), "a move in somebody else's place");
+  await denied(set(at(ben, queue(ben.uid)), { ...move(ben), more: 1 }), 'a move with something extra');
+  await denied(set(at(ben, queue(ben.uid)), { ...move(ben), action: 'x'.repeat(1000) }), 'a long move');
+  await set(at(ben, queue(ben.uid)), move(ben));
+  await denied(set(at(ben, queue(ben.uid)), move(ben, 2)), 'a second move while one waits');
+  await denied(set(at(ben, `${queue(ben.uid)}/action`), 'x'), 'changing the one that waits');
+  await denied(remove(at(ben, queue(ben.uid))), 'taking it back');
+  await denied(set(at(eve, queue(eve.uid)), move(eve)), 'a move from outside');
+  await denied(set(at(eve, queue(ben.uid)), move(ben)), 'a move as someone else');
   await denied(get(at(ben, `${room}/actions`)), 'reading the queue');
   assert.ok((await get(at(host, `${room}/actions`))).exists());
+
+  // The host answers and frees the place, also in one write.
+  const reply = `${room}/replies/${ben.uid}`;
+  await update(ref(host.db), { [queue(ben.uid)]: null, [reply]: { id: 1, error: null } });
+  assert.deepEqual((await get(at(ben, reply))).val(), { id: 1 });
+  await set(at(ben, queue(ben.uid)), move(ben, 2));
+  await update(ref(host.db), { [queue(ben.uid)]: null, [reply]: { id: 2, error: 'notYourTurn' } });
+  for (const [bad, what] of [
+    [{ id: 'x' }, 'no number'], [{ error: 'x' }, 'no id'], [{ id: 1, error: 'x'.repeat(41) }, 'a long error'], [{ id: 1, error: 5 }, 'an error that is no text'],
+    [{ id: 1, more: 1 }, 'something extra'], ['settings', 'text outside two linked phones'], [7, 'a number'],
+  ] as const) await denied(set(at(host, reply), bad), `a reply with ${what}`);
+  await denied(set(at(ben, reply), { id: 3 }), 'writing a reply');
+
+  // The chat and the answer to a message are places of their own under the reply, and only their player reads them.
+  await update(ref(host.db), { [`${reply}/chat`]: '[]', [`${reply}/said`]: { id: 4, error: 'chatTooFast' }, [queue(ben.uid)]: null });
+  assert.deepEqual((await get(at(ben, reply))).val(), { id: 2, error: 'notYourTurn', chat: '[]', said: { id: 4, error: 'chatTooFast' } });
+  await denied(get(at(eve, `${reply}/chat`)), "reading another player's chat");
+  await denied(set(at(ben, `${reply}/chat`), '[]'), 'a player writing the chat');
+  await denied(set(at(host, `${reply}/chat`), 'x'.repeat(40_001)), 'a chat that is too long');
+  await denied(set(at(host, `${reply}/chat`), { deep: 'x' }), 'a chat that is no text');
+  for (const bad of [{ error: 'x' }, { id: 1, error: 'x'.repeat(41) }, { id: 1, more: 1 }, 'x']) await denied(set(at(host, `${reply}/said`), bad), 'an answer with something else in it');
+  await set(at(host, reply), null);
+  await set(at(host, `${reply}/chat`), '[]');
+  await set(at(host, `${reply}/said`), { id: 5 });
+  // Only what is inside these is checked for size, so they can't be a text themselves.
+  for (const part of ['', '/seats', '/views', '/actions', '/replies']) {
+    for (const plain of ['x', 7, true]) await denied(set(at(host, room + part), plain), `a plain value as room${part}`);
+  }
 
   await update(ref(host.db), { [room]: null, [`secrets/${code}`]: null });
   assert.equal((await get(at(ben, `${room}/meta`))).val(), null);
@@ -77,5 +113,18 @@ test('one player cannot take several seats at once', async () => {
   await denied(set(ref(eve.db, `${room}/seats/2`), seat), 'a second seat later');
   // Moving to another seat in one write is still one seat.
   await update(ref(eve.db, room), { 'seats/1': null, 'seats/2': seat });
+  await update(ref(host.db), { [room]: null });
+});
+
+test('a room is made with the time of now, and only in two linked phones is a reply text', async () => {
+  const host = await player('host3'), other = await player('other3');
+  const room = `rooms/V${String(Date.now()).replace(/[01]/g, '2').slice(-5)}`;
+  const make = (at: unknown) => update(ref(host.db, room), { meta: { host: host.uid, started: false, at }, 'seats/0': { uid: host.uid, name: 'two-phones' } });
+  await denied(make(1), 'a time long ago');
+  await denied(make(Date.now() + 3_600_000), 'a time to come');
+  await make(serverTimestamp());
+  await set(ref(other.db, `${room}/seats/1`), { uid: other.uid, name: 'second' });
+  await set(ref(host.db, `${room}/replies/${other.uid}`), '{"side":1}');
+  await denied(set(ref(host.db, `${room}/replies/${other.uid}`), 'x'.repeat(1000)), 'a long text');
   await update(ref(host.db), { [room]: null });
 });
