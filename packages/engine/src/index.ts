@@ -7,3 +7,4 @@ export { viewFor, eventsFor } from './view.ts';
 export { longestTrail } from './longest.ts';
 export type { RngState } from './rng.ts';
 export * from './chat.ts';
+export { NAME_LENGTH, cleanName, shownNames } from './names.ts';

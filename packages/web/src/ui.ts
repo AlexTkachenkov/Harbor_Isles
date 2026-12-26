@@ -52,7 +52,11 @@ export interface Shared {
   news?: NewsLine[];
   /** Everybody's news, when only the display on this device changes. Never sent to another one. */
   allNews?: News;
+  /** What is being written, for the same. */
+  chat?: ChatBox | null;
 }
+/** Lines of the log kept while people talk. */
+const LOG_KEPT = 1000;
 const zero = (): Counts => ({ timber: 0, clay: 0, wool: 0, grain: 0, ore: 0 });
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const $ = (id: string) => document.getElementById(id)!;
@@ -115,16 +119,21 @@ export class GameUI {
     if (this.ownTurn) this.stage.yourTurn(this.session.seat());
   }
 
-  private startChat() {
+  /** `before` is the chat box of the screen this one replaces: what was being typed goes on here. */
+  private startChat(before?: ChatBox | null) {
     // Belongs to this game, so an earlier game's box hears nothing any more.
     for (const place of [$('log'), $('modal')]) place.oninput = place.onkeydown = null;
-    const { chat, names } = this.session;
+    const { chat } = this.session;
     if (!chat) return;
-    const box = this.chat = new ChatBox(chat);
+    const box = this.chat = before ?? new ChatBox(chat);
+    const names = speakers(this.session.names);
     const line = (m: ChatMessage) => chatLine(m, this.session.seat(), names);
-    this.log.push(...chat.all().map(line));
+    // Another screen's log has them already (see adopt).
+    if (!before) this.log.push(...chat.all().map(line));
     chat.subscribe((news, old) => {
+      if (this.retired) return;
       this.log.push(...news.map(line));
+      this.log.splice(0, this.log.length - LOG_KEPT);
       const others = news.filter((m) => m.from !== this.session.seat());
       // On a phone and in stereo the log is out of sight until it is opened.
       if (!old && others.length && this.dialog !== 'log' && !$('log').offsetParent) {
@@ -160,7 +169,7 @@ export class GameUI {
   }
 
   /** The place to write, or nothing in a game that has no chat. */
-  private chatHtml() { return this.chat?.html(this.session.seat(), this.session.names.map(esc), esc) ?? ''; }
+  private chatHtml() { return this.chat?.html(this.session.seat(), speakers(this.session.names).map(esc), esc) ?? ''; }
 
   share(): Shared {
     const { mode, dialog, ghost, tab, give, want, bankGive, counterFor, seenSeat } = this;
@@ -170,7 +179,7 @@ export class GameUI {
   /** This screen is done. The answer is what it had open, for the new one. */
   retire(): Shared {
     this.retired = true;
-    return { ...this.share(), animations: undefined, log: this.log, allNews: this.news };
+    return { ...this.share(), animations: undefined, log: this.log, allNews: this.news, chat: this.chat };
   }
 
   /** Show what another screen on this seat is showing. */

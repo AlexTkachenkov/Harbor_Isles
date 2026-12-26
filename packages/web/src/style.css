@@ -126,7 +126,7 @@ button .icon { margin-left: .15em; }
 .flyer { position: absolute; left: -12px; top: -14px; font-size: 24px; }
 .flyer .icon { display: block; width: 1.2em; height: 1.2em; }
 .banner { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); color: #fff; padding: 7px 16px; border-radius: 999px; font-weight: 700; white-space: nowrap; max-width: 96%; overflow: hidden; text-overflow: ellipsis; animation: pop 1.6s both; }
-.toast { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); background: #23313c; color: #fff; padding: 7px 14px; border-radius: 10px; width: max-content; max-width: 92%; }
+.toast { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); background: #23313c; color: #fff; padding: 7px 14px; border-radius: 10px; width: max-content; max-width: 92%; overflow-wrap: anywhere; }
 .roll { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); font-size: 88px; line-height: 1; color: #fff; text-shadow: 0 4px 0 #23313c, 0 0 18px rgba(0,0,0,.5); animation: pop 1.3s both; display: flex; gap: 10px; }
 .confetti { position: absolute; left: 0; top: 0; width: 8px; height: 13px; }
 /* The call when your own turn starts (turn-call.ts). */

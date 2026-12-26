@@ -6,7 +6,7 @@
     "typecheck": "tsc -p .",
     "build": "node packages/web/build.mjs",
     "start": "node packages/server/src/main.ts",
-    "test:firebase": "npx firebase-tools@13 emulators:exec --project harbor-isles --only auth,database \"node --test packages/web/test-firebase/rules.test.ts\""
+    "test:firebase": "npx firebase-tools@13 emulators:exec --project harbor-isles --only auth,database \"node --test --test-force-exit packages/web/test-firebase/rules.test.ts packages/web/test-firebase/play.test.ts\""
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

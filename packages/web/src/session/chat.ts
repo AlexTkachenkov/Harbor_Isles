@@ -1,5 +1,5 @@
 /** The chat of an online game as one player's page sees it. The sessions fill it; the log (ui.ts) shows it. */
-import type { ChatMessage, PlayerId } from '../../../engine/src/index.ts';
+import { CHAT_KEPT, type ChatMessage, type PlayerId } from '../../../engine/src/index.ts';
 
 export class Chat {
   /** Who else could read a whisper on its way: the host, whose browser passes it on, or whoever runs the server. */
@@ -23,7 +23,7 @@ export class Chat {
     const last = this.messages.at(-1)?.n ?? 0;
     const news = messages.filter((m) => m.n > last);
     if (!news.length) return false;
-    this.messages = [...this.messages, ...news];
+    this.messages = [...this.messages, ...news].slice(-CHAT_KEPT);
     for (const listener of this.listeners) listener(news, old);
     return true;
   }

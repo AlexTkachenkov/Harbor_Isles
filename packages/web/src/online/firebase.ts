@@ -7,15 +7,16 @@
  *   rooms/CODE/meta           { host, started, at }
  *   rooms/CODE/seats/0..3     { uid, name }
  *   rooms/CODE/views/UID      that player's view, as JSON text; before the start, everyone's colours (lobby.ts)
- *   rooms/CODE/actions/ID     moves waiting for the referee; before the start, changes of name or colour
+ *   rooms/CODE/actions/UID    a player's move or message waiting for the referee, one at a time; before the start, a change of name or colour
  *   rooms/CODE/replies/UID    the referee's answer to a player's last move, and under it:
- *   .../UID/chat              what that player may read of the chat, and the answer to their last message, as JSON text
+ *   .../UID/chat              what that player may read of the chat, as JSON text
+ *   .../UID/said              the answer to that player's last message
  *   secrets/CODE              the full game, readable by the host only
  */
 import { initializeApp } from 'firebase/app';
 import { connectAuthEmulator, getAuth } from 'firebase/auth';
 import {
-  connectDatabaseEmulator, get, getDatabase, onChildAdded, onValue, push, ref, remove, serverTimestamp, set, update,
+  connectDatabaseEmulator, get, getDatabase, onChildAdded, onValue, ref, remove, serverTimestamp, set, update,
   type DataSnapshot, type Unsubscribe,
 } from 'firebase/database';
 import {
@@ -42,12 +43,12 @@ if (emulator) {
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const REPLY_WAIT = 12_000;
+/** How long a move or message waits for the one before it. */
+const TURN_WAIT = 1500;
 
 interface Ticket { code: string; firebase: true }
 interface Member { seat: number; uid: string; name: string }
 interface Secret { seq: number; state: GameState; players: { uid: string; name: string; color?: number }[]; chat?: ChatMessage[] }
-/** What a guest is sent of the chat. `id` and `error` answer their own last message. */
-interface ChatNews { messages: ChatMessage[]; id?: number; error?: string | null }
 
 const randoms = (n: number) => crypto.getRandomValues(new Uint32Array(n));
 const newCode = () => [...randoms(6)].map((n) => ALPHABET[n % ALPHABET.length]).join('');
@@ -249,25 +250,28 @@ class Host implements OnlineRoom {
     return null;
   }
 
-  /** Pass on what a player said, to those who may read it. Returns an error code, or null. */
+  /**
+   * Pass on what a player said, to those who may read it. Returns an error code, or null. A refused message is only
+   * answered: sending the chat along would let a few bytes of spam cost many thousands, again and again.
+   */
   private say(seat: number, text: unknown, to: unknown, id?: number, extra: Record<string, unknown> = {}): string | null {
     const secret = this.secret!;
     const result = say(secret.chat ?? [], seat, to, text, secret.players.length, Date.now());
-    const chat = result.ok ? result.chat : secret.chat ?? [];
     const error = result.ok ? null : result.error;
+    const place = (other: number) => `rooms/${this.code}/replies/${secret.players[other]!.uid}`;
     const changes = { ...extra };
+    if (seat) changes[`${place(seat)}/said`] = { id, error };
     if (result.ok) {
+      const { chat } = result;
       this.secret = { ...secret, chat };
       changes[`secrets/${this.code}`] = JSON.stringify(this.secret);
+      secret.players.forEach((_, other) => {
+        if (other && heardBy(chat.slice(-1), other).length) changes[`${place(other)}/chat`] = JSON.stringify(heardBy(chat, other));
+      });
+      this.session!.chat.receive(heardBy(chat, 0));
     }
-    secret.players.forEach((p, other) => {
-      const mine = other === seat;
-      if (other === 0 || !(mine || (result.ok && heardBy(chat.slice(-1), other).length))) return;
-      const news: ChatNews = { messages: heardBy(chat, other), ...(mine && { id: id!, error }) };
-      changes[`rooms/${this.code}/replies/${p.uid}/chat`] = JSON.stringify(news);
-    });
-    void update(ref(db), changes).catch(() => {});
-    this.session!.chat.receive(heardBy(chat, 0));
+    // Rules that don't know the chat refuse all of this. The queue must be freed all the same, or the player is stuck.
+    void update(ref(db), changes).catch(() => update(ref(db), extra)).catch(() => {});
     return error;
   }
 
@@ -310,19 +314,13 @@ class Host implements OnlineRoom {
 
 /* ---------- guests ---------- */
 
-function readNews(snapshot: DataSnapshot): ChatNews {
-  try {
-    const { messages, id, error } = JSON.parse(String(snapshot.val())) as ChatNews;
-    return { messages: readChat(messages), id, error: typeof error === 'string' && /^[A-Za-z]+$/.test(error) ? error : null };
-  } catch { return { messages: [] }; }
-}
-
 class Guest implements OnlineRoom {
   private stops: Unsubscribe[] = [];
   private session: FirebaseSession | null = null;
   private seated: Member[] = [];
   private colors: Colors = {};
   private moves = 0;
+  private asking: Promise<unknown> = Promise.resolve();
   private caughtUp = false;
   private chat = new Chat('host', [], (text, to) => this.say(text, to));
   /** Changes of name and colour go one at a time, because there is one place for the answer. */
@@ -365,7 +363,7 @@ class Guest implements OnlineRoom {
       }),
       onValue(room(this.code, `replies/${this.uid}/chat`), (snapshot) => {
         // The first answer is what was said before this page was opened.
-        this.chat.receive(readNews(snapshot).messages, !this.caughtUp);
+        this.chat.receive(readChat(snapshot.val()), !this.caughtUp);
         this.caughtUp = true;
       }),
     );
@@ -387,15 +385,25 @@ class Guest implements OnlineRoom {
 
   /** Put a move, or a change in the lobby, in the queue and wait for the referee's answer. */
   private send(action: object): Promise<string | null> {
-    return this.ask(action, `replies/${this.uid}`, (snapshot) => snapshot.val() as { id: number; error?: string } | null);
+    return this.ask(action, `replies/${this.uid}`);
   }
 
-  /** Messages have their own place for the answer, so talking never gets in the way of a move. */
+  /** Messages have their own place for the answer, so it can't be mistaken for that to a move. */
   private say(text: string, to: PlayerId | null) {
-    return this.ask({ type: 'chat', text: cleanText(text), to }, `replies/${this.uid}/chat`, readNews);
+    return this.ask({ type: 'chat', text: cleanText(text), to }, `replies/${this.uid}/said`);
   }
 
-  private ask(action: object, place: string, read: (snapshot: DataSnapshot) => { id?: number; error?: string | null } | null): Promise<string | null> {
+  /**
+   * The queue has room for one, so a move made while a message is on its way goes right after it. If that takes long, the
+   * host is away: then it is tried all the same, and the rules refuse it.
+   */
+  private ask(action: object, place: string): Promise<string | null> {
+    const answer = Promise.race([this.asking, new Promise((next) => setTimeout(next, TURN_WAIT))]).then(() => this.put(action, place));
+    this.asking = answer;
+    return answer;
+  }
+
+  private put(action: object, place: string): Promise<string | null> {
     const id = Date.now() * 100 + (this.moves++ % 100);
     return new Promise((resolve) => {
       let stop: Unsubscribe | null = null;
@@ -406,11 +414,12 @@ class Guest implements OnlineRoom {
       };
       const timer = setTimeout(() => finish('hostAway'), REPLY_WAIT);
       stop = onValue(room(this.code, place), (snapshot) => {
-        const reply = read(snapshot);
+        const reply = snapshot.val() as { id: number; error?: string } | null;
         if (reply?.id === id) finish(reply.error ?? null);
       });
-      set(push(room(this.code, 'actions')), { uid: this.uid, id, action: JSON.stringify(action) })
-        .catch(() => finish('offline'));
+      // The rules refuse a second one while the referee has not taken the first, so nothing piles up while the host is away.
+      set(room(this.code, `actions/${this.uid}`), { uid: this.uid, id, action: JSON.stringify(action) })
+        .catch((e) => finish(denied(e) ? 'hostAway' : 'offline'));
     });
   }
 

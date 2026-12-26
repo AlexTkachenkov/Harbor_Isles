@@ -2,6 +2,7 @@
  * What players say to each other in an online game. It is no part of the rules and never touches the game's
  * state; it sits here because every referee, the server and the host's browser, handles it the same way.
  */
+import { seen } from './names.ts';
 import type { PlayerId } from './types.ts';
 
 export interface ChatMessage {
@@ -20,11 +21,23 @@ export const CHAT_KEPT = 50;
 /** One player may say this many things in this many milliseconds. */
 export const CHAT_BURST = { messages: 5, within: 10_000 };
 
-/** One line of plain text. Marks that turn the direction of the text around, and halves of characters, go. */
+/** The longest chat one player is sent, as JSON text. database.rules.json has the same number. */
+export const CHAT_SIZE = 40_000;
+/** Accents piled on one letter would cover the lines around it. Hebrew, Arabic and Vietnamese need three or fewer. */
+const PILED = /(\p{M}{4})\p{M}+/gu;
+
+/**
+ * One line of plain text. Invisible characters go, because they can hide words or make a message look empty, and so do
+ * marks that turn the direction of the text around and halves of characters. HTML is left as it is: this is
+ * text, and the screen shows it as text. Empty if nothing readable is left.
+ */
 export function cleanText(text: unknown): string {
   if (typeof text !== 'string') return '';
-  const line = text.replace(/[\u202A-\u202E\u2066-\u2069]|\p{Cs}/gu, '').replace(/[\p{Cc}\s]+/gu, ' ').trim();
-  return [...line].slice(0, CHAT_LENGTH).join('').trim();
+  // Nothing past this can count, and work on a huge text would hold up the page.
+  const start = text.slice(0, CHAT_LENGTH * 10).replace(/[\t-\r\u2028\u2029]/g, ' ');
+  const line = seen(start).normalize('NFC').replace(PILED, '$1').replace(/\s+/g, ' ').trim();
+  const cut = seen([...line].slice(0, CHAT_LENGTH).join('')).trim(); // cutting may have left a joiner at the end
+  return /[\p{L}\p{N}\p{P}\p{S}]/u.test(cut) ? cut : '';
 }
 
 /** The messages with one more, or an error code. `to` and `text` are whatever the player's page sent. */
@@ -44,11 +57,15 @@ export function say(
 export const heardBy = (chat: ChatMessage[], seat: PlayerId): ChatMessage[] =>
   chat.filter((m) => m.to === null || m.to === seat || m.from === seat);
 
-/** Messages out of another player's browser, or none if they are not what the game would have sent. */
-export function readChat(value: unknown): ChatMessage[] {
+/** The chat as another player's browser wrote it: JSON text. None if it is not what the game would have sent. */
+export function readChat(sent: unknown): ChatMessage[] {
+  if (typeof sent !== 'string' || sent.length > CHAT_SIZE) return [];
+  let value: unknown;
+  try { value = JSON.parse(sent); } catch { return []; }
   const seat = (v: unknown) => Number.isInteger(v) && (v as number) >= 0 && (v as number) < 4;
   const fine = (m: Partial<ChatMessage> | null) =>
-    typeof m === 'object' && m !== null && Number.isFinite(m.n) && seat(m.from) && (m.to === null || seat(m.to)) && typeof m.text === 'string';
+    typeof m === 'object' && m !== null && Number.isSafeInteger(m.n) && seat(m.from) && (m.to === null || (seat(m.to) && m.to !== m.from)) && typeof m.text === 'string';
   if (!Array.isArray(value) || value.length > CHAT_KEPT || !value.every(fine)) return [];
-  return (value as ChatMessage[]).map(({ n, from, to, text }) => ({ n, from, to, text: cleanText(text) }));
+  // Only what a message has, cleaned again: that browser may have skipped it.
+  return (value as ChatMessage[]).map(({ n, from, to, text }) => ({ n, from, to, text: cleanText(text) })).filter((m) => m.text);
 }
