@@ -8,7 +8,6 @@ remodel is in the main `README.md`, "Models to revise".
 
 **Lobby and devices**
 
-- A button in the stereo version that switches to the regular display, and keeps the game going.
 - Move to another device in the middle of a game, for example from the computer to the phone. To think about: online, the
   host's browser is the referee, so moving the host is harder than moving a guest.
 
@@ -22,5 +21,3 @@ Both change the rules engine, which holds one open offer and one answer from eac
 **Seeing what happened**
 
 - When the raider robs you, show what it took.
-- When you receive resources, show what you got.
-- Keep this information on the screen instead of letting it disappear after a moment.

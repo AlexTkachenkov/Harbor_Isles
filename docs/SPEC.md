@@ -28,19 +28,20 @@ Not in this version: expansions, accounts, public matchmaking, native apps.
 | Base game rules | Complete, with tests. Expansions are not started |
 | Pass-and-play on one device | Works. Hands can be hidden while the device is passed on |
 | Solo against AI | Works, with 1 to 3 AI opponents. Easy, Medium and Hard can be picked, but all three play the same for now |
-| Online through Firebase | Works on GitHub Pages, on both editions |
-| Online through a self-hosted server | Works, regular edition only |
-| Regular edition, at `/` | The board seen at a slight tilt, in a Simple or an Illustrated look |
-| Stereo edition, at `/stereo/` | The same game in side-by-side 3D |
-| Two phones as one 3D screen | Works, stereo edition: each phone shows one eye, linked by a QR code or a typed code |
-| Zooming the board | Both editions, up to eight times: buttons, wheel, two fingers or keys, and dragging to move around |
-| Settings | Graphics, animations, appearance and mouse pointer, kept on each device |
+| Online through Firebase | Works on GitHub Pages, in both displays |
+| Online through a self-hosted server | Works, in both displays. Linking two phones needs GitHub Pages |
+| Regular display | The board seen at a slight tilt, in a Simple or an Illustrated look |
+| Stereo display | The same game on the same page in side-by-side 3D. Settings switch between the two at any time, also in the middle of a game |
+| Two phones as one 3D screen | Works, stereo display: each phone shows one eye, linked by a QR code or a typed code |
+| Zooming the board | Both displays, up to eight times: buttons, wheel, two fingers or keys, and dragging to move around |
+| Full screen | A button in the menu and during a game, in both displays, that hides the browser's bars. Missing where the browser can't do it, as on iPhones |
+| Settings | Display, graphics, animations, appearance and mouse pointer, kept on each device |
 
 The AI plays all of its own turn, trades with the bank, and accepts or declines offers. It does not make offers or
 counteroffers.
 
-A game on one device is saved in that browser and can be resumed. The regular and the stereo edition share this one
-saved game, so it can be resumed on either. Only one tab plays it at a time. It does not move to another browser or device.
+A game on one device is saved in that browser and can be resumed. Changing the display goes
+on with the game on screen, or the online seat, just as it was. Only one tab plays it at a time. It does not move to another browser or device.
 
 ## 3. Layers
 
@@ -154,6 +155,8 @@ The referee passes each message only to those who may read it.
 - `database.rules.json` decides who may read and write what in Firebase. The rules have to be published by hand in the
   Firebase console when that file changes.
 - Two linked phones use a Firebase room as well, through the same rules.
+- A pinch with a finger on each of two linked phones: the second phone tells the first where its finger is, and the first
+  zooms for both, so the two pictures end alike. It takes the phones to lie side by side, about a centimetre apart.
 - There is no turn timer, and nobody takes over for a player who is gone: the game waits.
 
 Planned: Google sign-in, with playing as a guest still possible. Seats belong to the Firebase user id, and sign-in has its
@@ -169,10 +172,15 @@ machine stays supported; README, "Host it", has the steps and the limits.
 - A canvas board seen through one camera. Two looks: **Simple** (flat pictures) and **Illustrated** (3D models, the default).
 - In both looks the resources, buildings and moves are the same; only the drawing differs.
 - README has the state of each model and the list of models to revise. Approved drafts are in `docs/drafts/`.
-- When your own turn starts, "Your turn!" crosses the board, and is said again if you were in another tab. A frame round the board,
+- What a player receives shows as a "+2" beside that resource in their hand for five seconds, with or without animations
+  (`receipts.ts`). When a device is passed on, it waits until that player sees their hand.
+- When your own turn starts, a "Your turn!" tab drops in from the top of the board, again if you were in another tab. A thin frame round the board,
   a tinted prompt and the tab's title stay for the whole turn, also with animations off. A screen that several players
   share keeps the short banner with the name.
 - Every rule event has an animation and a log line, in `packages/web/src/effects.ts`. The build fails if one is missing.
+- The line above the hand keeps what you got and lost since your last turn: rolls, robberies, trades, discards and cards. It is
+  the newest first, names the raider's owner and what was taken, empties when your turn ends, stays when the display changes, and
+  like the log starts empty after a reload. What you paid to build isn't in it.
 
 ## 8. Next
 
@@ -202,3 +210,5 @@ machine stays supported; README, "Host it", has the steps and the limits.
 | 24 Dec 2026 | The specification and the rules are kept as text files in this repository |
 | 24 Dec 2026 | The regular and the stereo edition share one saved game, and there is never a second one |
 | 24 Dec 2026 | The regular edition zooms like the stereo one |
+| 24 Dec 2026 | The regular and the stereo page become one page, with the display as a setting |
+| 25 Dec 2026 | Stereo on a phone held sideways: the game's buttons go to the right of the pair, the display's buttons behind a burger |

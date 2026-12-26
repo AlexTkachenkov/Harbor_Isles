@@ -3,9 +3,11 @@ import {
   RESOURCES, canPlay, cardCount, handCount, total, totalPoints, tradeRatio,
   type Action, type Card, type ChatMessage, type GameState, type Resource, type Resources,
 } from '../../engine/src/index.ts';
-import { ChatBox, chatLine } from './chat-box.ts';
+import { ChatBox, chatLine, speakers } from './chat-box.ts';
+import { display, displayLocked, type Display } from './display.ts';
 import { runEffects, type Stage } from './effects.ts';
 import { t } from './i18n/index.ts';
+import { ITEMS, News, type Amounts, type NewsLine } from './news.ts';
 import { patch } from './patch.ts';
 import type { Highlights, Renderer, Spot } from './render/renderer.ts';
 import { progress } from './session/saves.ts';
@@ -17,6 +19,7 @@ import { PLAYER_COLORS, RESOURCE_COLORS } from './theme.ts';
 import { appearance, setAppearance, type Appearance } from './appearance.ts';
 import { cursor, setCursor, type Cursor } from './cursor.ts';
 import { animations, setAnimations, showAnimations } from './motion.ts';
+import { ownTheft, Receipts, SHOWN_FOR } from './receipts.ts';
 import { ownTurn, showTurnSign } from './turn-sign.ts';
 import { setVisuals, showVisuals, visuals, type Visuals } from './visuals.ts';
 
@@ -29,6 +32,8 @@ export interface Exits {
   menu(): void;
   /** Give the game up. */
   leave(): void;
+  /** Go on with the same game in the other display. */
+  display(next: Display): void;
 }
 /** A board that brings its own effects layer: the stereo pair, which draws everything twice. */
 export interface PairedBoard extends Pick<Renderer, 'update' | 'hit'> {
@@ -43,6 +48,10 @@ export interface Shared {
   mode: Mode; dialog: Dialog; ghost: Spot | null; tab: 'bank' | 'players';
   give: Counts; want: Counts; bankGive: Resource | null; counterFor: number | null; seenSeat: number | null;
   log: string[];
+  /** This seat's news. Missing from a first phone still on an older page. */
+  news?: NewsLine[];
+  /** Everybody's news, when only the display on this device changes. Never sent to another one. */
+  allNews?: News;
 }
 const zero = (): Counts => ({ timber: 0, clay: 0, wool: 0, grain: 0, ore: 0 });
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -60,19 +69,32 @@ export class GameUI {
   private seenSeat: number | null = null;
   private stage: Stage;
   private log: string[] = [];
+  private news: News;
   private busy = false;
   /** Online games only. */
   private chat: ChatBox | null = null;
+  private receipts = new Receipts();
+  /** The hand as last drawn, and whose it is. */
+  private hand: { seat: number; resources: Resources } | null = null;
 
   private suspended = false;
+  /** Another screen has taken this one's place (see retire). */
+  private retired = false;
   /** It is the turn of the one person at this screen. */
   private ownTurn = false;
 
-  constructor(private session: Session, private renderer: Renderer | PairedBoard, private hideHands: boolean, readonly role: Role, private exits: Exits) {
+  /** `open` is what another screen of the same game had open (see retire). */
+  constructor(private session: Session, private renderer: Renderer | PairedBoard, private hideHands: boolean, readonly role: Role, private exits: Exits, open?: Shared) {
     const names = () => session.names, view = () => session.view();
     this.stage = 'createStage' in renderer ? renderer.createStage(names, view) : createStage($('fx'), renderer, names, view);
+    this.news = new News(session.view().turn.player);
     session.subscribe((events) => {
+      if (this.retired) return;
       this.ghost = null;
+      const seat = session.seat(), hand = this.hand;
+      const known = hand?.seat === seat ? ownTheft(events, seat, hand.resources, session.view().players[seat]!.resources) : events;
+      this.receipts.note(known, performance.now());
+      this.news.add(known);
       const before = this.ownTurn;
       this.render();
       runEffects(events, this.stage, this.log);
@@ -80,9 +102,13 @@ export class GameUI {
       // The turns of the setup have no event of their own.
       if (!before || events.some((e) => e.type === 'turnStarted')) this.callTurn();
     });
-    this.startChat();
-    this.render();
-    this.callTurn();
+    this.startChat(open?.chat);
+    // Only the display changed: nothing is new, so the turn isn't called again.
+    if (open) this.adopt(open);
+    else {
+      this.render();
+      this.callTurn();
+    }
   }
 
   private callTurn() {
@@ -138,7 +164,13 @@ export class GameUI {
 
   share(): Shared {
     const { mode, dialog, ghost, tab, give, want, bankGive, counterFor, seenSeat } = this;
-    return { visuals: visuals(), animations: animations(), mode, dialog, ghost, tab, give, want, bankGive, counterFor, seenSeat, log: this.log.slice(-40) };
+    return { visuals: visuals(), animations: animations(), mode, dialog, ghost, tab, give, want, bankGive, counterFor, seenSeat, log: this.log.slice(-40), news: this.news.of(this.session.seat()) };
+  }
+
+  /** This screen is done. The answer is what it had open, for the new one. */
+  retire(): Shared {
+    this.retired = true;
+    return { ...this.share(), animations: undefined, log: this.log, allNews: this.news };
   }
 
   /** Show what another screen on this seat is showing. */
@@ -155,6 +187,8 @@ export class GameUI {
     this.counterFor = shared.counterFor ?? null;
     this.seenSeat = shared.seenSeat ?? null;
     this.log = [...shared.log];
+    if (shared.allNews instanceof News) this.news = shared.allNews;
+    else if (shared.news) this.news.set(this.session.seat(), shared.news);
     this.render();
     this.renderLog();
   }
@@ -162,6 +196,7 @@ export class GameUI {
   private async send(action: Action): Promise<boolean> {
     if (this.busy) return false;
     this.busy = true;
+    if (action.type === 'discard') this.news.willDiscard(action.player, action.resources);
     const error = await this.session.send(action);
     this.busy = false;
     if (error) {
@@ -226,6 +261,7 @@ export class GameUI {
       case 'chatTo': this.chat?.next(player, s.players.length); this.renderLog(); break;
       case 'say': if (this.chat) await this.say(); break;
       case 'open': this.dialog = arg as Dialog; this.resetPickers(); this.mode = null; break;
+      case 'display': return this.exits.display(arg as Display);
       case 'look': setVisuals(arg as Visuals); break;
       case 'motion': setAnimations(arg === 'on'); break;
       case 'appearance': setAppearance(arg as Appearance); break;
@@ -300,13 +336,14 @@ export class GameUI {
   }
 
   render() {
+    if (this.retired) return;
     const s = this.session.view();
     const seat = this.session.seat();
     const covered = this.covered(s);
     if (s.turn.phase !== 'main') this.mode = null;
     if (this.chat && this.dialog === 'log') this.chat.unread = 0;
     this.ownTurn = ownTurn(this.session, s);
-    showTurnSign(this.ownTurn ? seat : null, s.turn.phase === 'preRoll' || s.turn.phase.startsWith('setup'));
+    showTurnSign(this.ownTurn ? seat : null);
     const stays = this.dialog === 'log' || this.dialog === 'menu' || this.dialog === 'settings' || this.dialog === 'leave';
     if (s.turn.player !== seat && s.turn.phase !== 'discard' && !stays) this.dialog = null;
     this.renderPlayers(s);
@@ -343,12 +380,16 @@ export class GameUI {
     const dice = s.turn.dice ? `<span class="dice">${s.turn.dice.map((v) => '⚀⚁⚂⚃⚄⚅'[v - 1]).join('')}</span>` : '';
     $('prompt').innerHTML = `<span>${prompt}</span>${dice}`;
 
+    this.hand = { seat, resources: me.resources };
     $('hand').innerHTML = RESOURCES.map((r) => `
       <div class="res" style="--c:${RESOURCE_COLORS[r]}">
         <span class="res-icon">${resourceIcon(r)}</span>
         <b>${covered ? '?' : me.resources[r]}</b>
         <small>${t(`res.${r}`)}</small>
+        ${covered || this.suspended ? '' : this.received(seat, r)}
       </div>`).join('');
+
+    this.renderNews(seat, covered);
 
     const legal = covered ? [] : this.session.legal();
     const can = (type: Action['type']) => legal.some((a) => a.type === type);
@@ -370,6 +411,24 @@ export class GameUI {
       button('open', t('action.quit'), true, 'menu', 'small'),
       this.gameInfo(s),
     ].join('');
+  }
+
+  /** What this seat won and lost since its last turn. The row keeps its height when empty, so the board never jumps. */
+  private renderNews(seat: number, covered: boolean) {
+    const amounts = (sign: string, kind: string, r: Amounts) => ITEMS.filter((k) => r[k]).map((k) =>
+      `<b class="${kind}">${sign}${Number(r[k])}${k === 'unknown' ? '🂠' : resourceIcon(k)}</b>`).join('');
+    const lines = covered ? [] : this.news.of(seat).map(({ cause, other, got, lost }) => {
+      const who = other === null ? '' : esc(this.session.names[other] ?? '');
+      return `<span class="new" ${other === null ? '' : `style="--c:${PLAYER_COLORS[other]}"`}>${t(`news.${cause}`)}${who && ` <i>${who}</i>`} ${amounts('−', 'out', lost)}${amounts('+', 'in', got)}</span>`;
+    });
+    $('news').title = t('news.title');
+    $('news').innerHTML = lines.join('') || `<span class="none">${t('news.none')}</span>`;
+  }
+
+  /** The "+2" on a resource that just came in. The style sheet takes it away, so nothing has to be drawn again for that. */
+  private received(seat: number, r: Resource): string {
+    const got = this.receipts.show(seat, r, performance.now());
+    return got ? `<i class="got" style="animation-duration:${SHOWN_FOR}ms;animation-delay:-${Math.round(got.age)}ms">${t('res.got', { n: got.amount })}</i>` : '';
   }
 
   /** The corner of the action dock: the join code (online only) and the round. */
@@ -429,6 +488,8 @@ export class GameUI {
       const choice = (act: string, arg: string, label: string, on: boolean) =>
         `<button data-act="${act}" data-arg="${arg}" class="${on ? 'on' : ''}" aria-pressed="${on}">${label}</button>`;
       body = `<h2>${t('settings.title')}</h2>
+        ${displayLocked() ? '' : `<h3>${t('settings.display')}</h3><div class="row">${(['flat', 'stereo'] as const).map((d) =>
+          choice('display', d, t(`settings.${d}`), display() === d)).join('')}</div>`}
         <h3>${t('settings.graphics')}</h3><div class="row">${(['simple', 'illustrated'] as const).map((v) =>
           choice('look', v, t(`settings.${v}`), visuals() === v)).join('')}</div>
         <h3>${t('settings.animations')}</h3><div class="row">${[true, false].map((on) =>
