@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https: data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Markdown viewer</title>
+<meta name="description" content="Drop a Markdown file on the page to read it. The file stays in your browser.">
+<link rel="stylesheet" href="style.css">
+<script src="vendor/marked.umd.js" defer></script>
+<script src="vendor/purify.min.js" defer></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<header hidden>
+  <div id="tabs" role="tablist" aria-label="Open files"></div>
+  <div class="tools">
+    <button id="raw" type="button" aria-pressed="false">Show source</button>
+    <button id="print" type="button">Print</button>
+    <button id="more" type="button">Open file</button>
+  </div>
+</header>
+<main id="start">
+  <h1>Markdown viewer</h1>
+  <button id="drop" type="button"><b>Drop a Markdown file here</b><span>or press to choose one</span></button>
+  <p>You can also paste Markdown text with Ctrl+V. Files are read in your browser and are not uploaded.</p>
+</main>
+<div id="reader" hidden>
+  <nav aria-label="Contents"><h2>Contents</h2><ul id="toc"></ul></nav>
+  <article id="doc" tabindex="-1"></article>
+</div>
+<input id="file" type="file" accept=".md,.markdown,.mdown,.mkd,.txt,text/markdown,text/plain" multiple hidden>
+<div id="over" hidden>Drop to open</div>
+<p id="say" role="status" hidden></p>
+<noscript>This page needs JavaScript.</noscript>
+</body>
+</html>
