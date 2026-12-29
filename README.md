@@ -156,7 +156,8 @@ Both displays zoom the board up to eight times, the same way (`packages/web/src/
 A press that stays put still picks a spot. In the regular display every game opens with the whole board in view, and the
 browser's own zoom (Ctrl with + or −) keeps working. Stereo remembers its zoom, and takes the browser's zoom
 keys and gestures for the board, because zooming the page would pull the two pictures apart. In
-stereo, two fingers can be on the same copy of the board, or one on each.
+stereo, two fingers can be on the same copy of the board, or one on each, also when each copy is on a phone of its
+own.
 
 ## Full screen
 

@@ -21,7 +21,6 @@ Both change the rules engine, which holds one open offer and one answer from eac
 **Seeing what happened**
 
 - When the raider robs you, show what it took.
-- Keep this information on the screen instead of letting it disappear after a moment.
 
 **Talking**
 

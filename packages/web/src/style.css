@@ -37,6 +37,15 @@ button.on { outline: 3px solid var(--accent); outline-offset: -1px; }
 #fx { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 #panel { grid-area: panel; display: flex; flex-direction: column; gap: 6px; padding: 0 8px 8px; }
 #prompt { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-weight: 700; min-height: 28px; }
+/* What you got and lost since your last turn (news.ts), newest first. One line that scrolls sideways; wide windows show it all.
+   The space under it is for the "+2" that sticks out above the hand (.got). */
+#news { display: flex; gap: 5px; height: 26px; flex: none; margin-bottom: 8px; overflow-x: auto; scrollbar-width: none; font-size: 13px; }
+#news > span { flex: none; display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+#news .new { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--c, var(--line)); border-radius: 8px; padding: 0 7px 0 5px; }
+#news i { font-style: normal; color: var(--muted); max-width: 8em; overflow: hidden; text-overflow: ellipsis; }
+#news .in { color: light-dark(#1f7a3f, #6fd08c); }
+#news .out { color: light-dark(#b93441, #ff9a9f); }
+#news .none { color: var(--muted); }
 .dice { font-size: 30px; line-height: 1; letter-spacing: 3px; }
 #hand { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }
 .res { background: var(--panel); border-radius: 10px; border-bottom: 4px solid var(--c); display: grid; grid-template-columns: auto auto; justify-content: center; align-items: center; column-gap: 5px; padding: 4px; }
@@ -60,6 +69,8 @@ button.on { outline: 3px solid var(--accent); outline-offset: -1px; }
   #players { flex-direction: column; padding: 12px 12px 8px 0; }
   .chip { flex: none; border-top-width: 0; border-left: 6px solid var(--c); }
   #panel { padding: 0 12px 12px 0; min-height: 0; overflow-y: auto; }
+  #news { flex-wrap: wrap; height: auto; min-height: 26px; }
+  #news > span { min-height: 26px; }
   #log { display: block; flex: 1; min-height: 0; overflow: auto; font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 6px; }
 }
 /* Short windows: tighter controls so they all fit beside the board. */
@@ -67,6 +78,8 @@ button.on { outline: 3px solid var(--accent); outline-offset: -1px; }
   #players { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding-top: 6px; }
   #panel { gap: 4px; padding-bottom: 6px; }
   .res small { display: none; }
+  #news { flex-wrap: nowrap; height: 24px; min-height: 0; }
+  #news > span { min-height: 0; }
   #actions button { min-height: 32px; font-size: 13px; }
   #log { display: none; }
 }

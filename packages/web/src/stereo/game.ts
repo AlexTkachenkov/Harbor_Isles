@@ -16,6 +16,7 @@ import { isDark, onAppearance } from '../appearance.ts';
 import { createBurger, createDrawer, drawerButton } from './drawer.ts';
 import { depthAt, dress, ground, undress } from './faces.ts';
 import { seeded, twin } from './pair.ts';
+import { fingerOf, touchOf, type Touch } from './duo-protocol.ts';
 import { attachPointer } from './pointer.ts';
 
 /** Copy widths in pixels. `sideways`: the usual one on a phone held sideways, 5 to 6 cm from eye to eye. */
@@ -26,7 +27,7 @@ const ZOOM_KEY = 'harbor-isles.stereo.zoom';
 /** How far a fully raised button stands out, in pixels between the copies at the usual size. */
 const BUTTON_RISE = 1.4;
 /** The parts GameUI writes, repeated in the right-hand copy. */
-const COPIED = ['players', 'prompt', 'hand', 'actions', 'modal'];
+const COPIED = ['players', 'prompt', 'news', 'hand', 'actions', 'modal'];
 
 export interface StereoGame extends PairedBoard {
   /** Call each time the game comes on screen: picks up the menu's size and eye settings. */
@@ -41,6 +42,16 @@ export interface StereoGame extends PairedBoard {
   setLook(look: { zoom: number; x: number; y: number }): void;
   /** Called when the person zooms or drags. */
   onLook: (() => void) | null;
+  /** Which side this phone is on: 0 left, 1 right. */
+  side: 0 | 1;
+  /** Called when the one finger on this phone's board comes, moves or goes (null). */
+  onTouch: ((touch: Touch | null) => void) | null;
+  /** The one finger on the other phone's board, so that it can pinch with one here. For `late` see zoom.ts. */
+  setFar(touch: Touch | null, late: boolean): void;
+  /** Whether a finger on each phone is pinching. */
+  paired(): boolean;
+  /** The other phone moves the board now, not one finger here. */
+  led: boolean;
 }
 
 /** Rebuilds #game as two copies. `onTap` gets a tap on either board, in that canvas's own pixels. */
@@ -119,6 +130,8 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
     // The browser's own zoom would enlarge the two views and pull them apart.
     wholePage: true,
     moved: () => api.onLook?.(),
+    touched: (finger) => api.onTouch?.(finger && touchOf(finger, api.side, boardWidth(), window.innerWidth)),
+    led: () => api.led,
   });
 
   /** The menu owns the parallel or cross-eyed choice; the renderers need to know it. */
@@ -184,12 +197,13 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
     setEyes(menu.classList.contains('cross'));
   };
 
-  // A long dialog scrolled in one copy scrolls in the other, or the eyes see two different things.
+  // A long dialog or the news line scrolled in one copy scrolls in the other, or the eyes see two different things.
   for (const eye of eyes) {
     eye.addEventListener('scroll', (e) => {
       const from = e.target as HTMLElement;
       const sheets = eyes.map((other) => other.querySelector<HTMLElement>('.sheet'));
       if (from.classList.contains('sheet')) for (const sheet of sheets) if (sheet && sheet !== from) sheet.scrollTop = from.scrollTop;
+      if (from.id === 'news') for (const other of eyes) if (other !== eye) within(other, 'news').scrollLeft = from.scrollLeft;
     }, true);
   }
 
@@ -217,6 +231,11 @@ export function createStereoGame(game: HTMLElement, menu: HTMLElement, onTap: (x
 
   const api: StereoGame = {
     onLook: null,
+    side: 0,
+    onTouch: null,
+    setFar: (touch, late) => zoom.far(touch && fingerOf(touch, api.side, boardWidth(), window.innerWidth), late),
+    paired: () => zoom.paired(),
+    led: false,
     reseed,
     setWidth(next) {
       sizing = next;

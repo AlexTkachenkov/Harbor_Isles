@@ -145,6 +145,8 @@ Players send actions; only the referee changes the game, and each player receive
 - `database.rules.json` decides who may read and write what in Firebase. The rules have to be published by hand in the
   Firebase console when that file changes.
 - Two linked phones use a Firebase room as well, through the same rules.
+- A pinch with a finger on each of two linked phones: the second phone tells the first where its finger is, and the first
+  zooms for both, so the two pictures end alike. It takes the phones to lie side by side, about a centimetre apart.
 - There is no turn timer, and nobody takes over for a player who is gone: the game waits.
 
 Planned: Google sign-in, with playing as a guest still possible. Seats belong to the Firebase user id, and sign-in has its
@@ -166,6 +168,9 @@ machine stays supported; README, "Host it", has the steps and the limits.
   a tinted prompt and the tab's title stay for the whole turn, also with animations off. A screen that several players
   share keeps the short banner with the name.
 - Every rule event has an animation and a log line, in `packages/web/src/effects.ts`. The build fails if one is missing.
+- The line above the hand keeps what you got and lost since your last turn: rolls, robberies, trades, discards and cards. It is
+  the newest first, names the raider's owner and what was taken, empties when your turn ends, stays when the display changes, and
+  like the log starts empty after a reload. What you paid to build isn't in it.
 
 ## 8. Next
 

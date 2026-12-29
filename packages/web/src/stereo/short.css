@@ -25,18 +25,20 @@
   #game.stereo:not(.duo) .eye { font-size: calc(var(--w) / 26); }
   #game.stereo:not(.duo) .focus-dot { margin-top: 4px; }
   #game.stereo:not(.duo) #board { flex: 1 1 0; }
-  /* Under it: the prompt with the turn's own button, the resources with the drawer's button, and the drawer (drawer.ts).
+  /* Under it: the news line, the prompt with the turn's own button, the resources with the drawer's button, and the drawer (drawer.ts).
      The two buttons are at opposite ends, so that a tap for the drawer doesn't end the turn. */
   #game.stereo:not(.duo) #panel { position: relative; display: grid; grid-template-columns: 3.3em minmax(0, 1fr); gap: .4em; }
-  #game.stereo:not(.duo) #prompt { grid-column: 1 / -1; min-height: 2.5em; line-height: 1.1; }
+  /* Above the prompt, where the "+2" over the hand doesn't reach it: that saves the space between them for the board. */
+  #game.stereo:not(.duo) #news { grid-area: 1 / 1 / 2 / 3; height: 1.7em; margin-bottom: 0; }
+  #game.stereo:not(.duo) #prompt { grid-area: 2 / 1 / 3 / 3; min-height: 2.5em; line-height: 1.1; }
   #game.stereo:not(.duo) .dice { font-size: 1.8em; }
-  #game.stereo:not(.duo) #hand { grid-area: 2 / 2; }
-  #game.stereo:not(.duo) .drawer { grid-area: 2 / 1; display: block; min-height: 0; padding: 0; font-size: 1.1em; }
-  #game.stereo:not(.duo) #actions { grid-column: 1 / -1; }
+  #game.stereo:not(.duo) #hand { grid-area: 3 / 2; }
+  #game.stereo:not(.duo) .drawer { grid-area: 3 / 1; display: block; min-height: 0; padding: 0; font-size: 1.1em; }
+  #game.stereo:not(.duo) #actions { grid-area: 4 / 1 / 5 / 3; }
   #game.stereo:not(.duo) #actions button { min-height: 2.45em; font-size: .92em; }
   #game.stereo:not(.duo):not(.drawer-open) #actions { height: 0; margin: -.4em 0 0; padding: 0; background: none !important; }
   #game.stereo:not(.duo):not(.drawer-open) #actions button:not(.primary) { display: none; }
-  #game.stereo:not(.duo) #actions .primary { position: absolute; right: .65em; top: 0; width: 5.8em; height: 2.7em; }
+  #game.stereo:not(.duo) #actions .primary { position: absolute; right: .65em; top: 2.1em; width: 5.8em; height: 2.7em; }
   #game.stereo:not(.duo) #actions .primary:disabled { display: none; }
   #game.stereo:not(.duo) #panel:has(.primary:not(:disabled)) #prompt { padding-right: 6em; }
   /* The bar opens under the burger in the corner. The pair moves over a little, so that it stays in view. */

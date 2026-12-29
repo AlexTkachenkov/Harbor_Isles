@@ -34,7 +34,8 @@ In `packages/web/src`:
   Switching keeps the session and makes a new `GameUI`, which adopts what the old one had open.
 - `flat-menu.ts` is the regular menu, `stereo/menu.ts` the stereo one; both are a `MenuView`. `ui.ts` has the game's panels
   and buttons, for both. `links.ts` has every address the page understands. `effects.ts` maps every engine event to a log
-  line and an animation (the build fails if one is missing); `stage.ts` carries them out.
+  line and an animation (the build fails if one is missing); `stage.ts` carries them out. `news.ts` keeps what each player
+  won and lost since their last turn, for the line above the hand.
 - `session/session.ts` is the interface the screen talks to. `local.ts`: one device or against bots.
   `saves.ts`: the one saved game, shared by both displays and played by one tab at a time.
   `remote.ts`: self-hosted server. `online/`: picks between the server and Firebase, where the host's browser is referee

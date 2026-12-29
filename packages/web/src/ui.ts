@@ -6,6 +6,7 @@ import {
 import { display, displayLocked, type Display } from './display.ts';
 import { runEffects, type Stage } from './effects.ts';
 import { t } from './i18n/index.ts';
+import { ITEMS, News, type Amounts, type NewsLine } from './news.ts';
 import type { Highlights, Renderer, Spot } from './render/renderer.ts';
 import { progress } from './session/saves.ts';
 import type { Session } from './session/session.ts';
@@ -45,6 +46,10 @@ export interface Shared {
   mode: Mode; dialog: Dialog; ghost: Spot | null; tab: 'bank' | 'players';
   give: Counts; want: Counts; bankGive: Resource | null; counterFor: number | null; seenSeat: number | null;
   log: string[];
+  /** This seat's news. Missing from a first phone still on an older page. */
+  news?: NewsLine[];
+  /** Everybody's news, when only the display on this device changes. Never sent to another one. */
+  allNews?: News;
 }
 const zero = (): Counts => ({ timber: 0, clay: 0, wool: 0, grain: 0, ore: 0 });
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -62,6 +67,7 @@ export class GameUI {
   private seenSeat: number | null = null;
   private stage: Stage;
   private log: string[] = [];
+  private news: News;
   private busy = false;
   private receipts = new Receipts();
   /** The hand as last drawn, and whose it is. */
@@ -77,12 +83,14 @@ export class GameUI {
   constructor(private session: Session, private renderer: Renderer | PairedBoard, private hideHands: boolean, readonly role: Role, private exits: Exits, open?: Shared) {
     const names = () => session.names, view = () => session.view();
     this.stage = 'createStage' in renderer ? renderer.createStage(names, view) : createStage($('fx'), renderer, names, view);
+    this.news = new News(session.view().turn.player);
     session.subscribe((events) => {
       if (this.retired) return;
       this.ghost = null;
       const seat = session.seat(), hand = this.hand;
       const known = hand?.seat === seat ? ownTheft(events, seat, hand.resources, session.view().players[seat]!.resources) : events;
       this.receipts.note(known, performance.now());
+      this.news.add(known);
       const before = this.ownTurn;
       this.render();
       runEffects(events, this.stage, this.log);
@@ -104,13 +112,13 @@ export class GameUI {
 
   share(): Shared {
     const { mode, dialog, ghost, tab, give, want, bankGive, counterFor, seenSeat } = this;
-    return { visuals: visuals(), animations: animations(), mode, dialog, ghost, tab, give, want, bankGive, counterFor, seenSeat, log: this.log.slice(-40) };
+    return { visuals: visuals(), animations: animations(), mode, dialog, ghost, tab, give, want, bankGive, counterFor, seenSeat, log: this.log.slice(-40), news: this.news.of(this.session.seat()) };
   }
 
   /** This screen is done. The answer is what it had open, for the new one. */
   retire(): Shared {
     this.retired = true;
-    return { ...this.share(), animations: undefined, log: this.log };
+    return { ...this.share(), animations: undefined, log: this.log, allNews: this.news };
   }
 
   /** Show what another screen on this seat is showing. */
@@ -127,6 +135,8 @@ export class GameUI {
     this.counterFor = shared.counterFor ?? null;
     this.seenSeat = shared.seenSeat ?? null;
     this.log = [...shared.log];
+    if (shared.allNews instanceof News) this.news = shared.allNews;
+    else if (shared.news) this.news.set(this.session.seat(), shared.news);
     this.render();
     this.renderLog();
   }
@@ -134,6 +144,7 @@ export class GameUI {
   private async send(action: Action): Promise<boolean> {
     if (this.busy) return false;
     this.busy = true;
+    if (action.type === 'discard') this.news.willDiscard(action.player, action.resources);
     const error = await this.session.send(action);
     this.busy = false;
     if (error) {
@@ -323,6 +334,8 @@ export class GameUI {
         ${covered || this.suspended ? '' : this.received(seat, r)}
       </div>`).join('');
 
+    this.renderNews(seat, covered);
+
     const legal = covered ? [] : this.session.legal();
     const can = (type: Action['type']) => legal.some((a) => a.type === type);
     const button = (act: string, label: string, enabled: boolean, arg = '', extra = '') =>
@@ -343,6 +356,18 @@ export class GameUI {
       button('open', t('action.quit'), true, 'menu', 'small'),
       this.gameInfo(s),
     ].join('');
+  }
+
+  /** What this seat won and lost since its last turn. The row keeps its height when empty, so the board never jumps. */
+  private renderNews(seat: number, covered: boolean) {
+    const amounts = (sign: string, kind: string, r: Amounts) => ITEMS.filter((k) => r[k]).map((k) =>
+      `<b class="${kind}">${sign}${Number(r[k])}${k === 'unknown' ? '🂠' : resourceIcon(k)}</b>`).join('');
+    const lines = covered ? [] : this.news.of(seat).map(({ cause, other, got, lost }) => {
+      const who = other === null ? '' : esc(this.session.names[other] ?? '');
+      return `<span class="new" ${other === null ? '' : `style="--c:${PLAYER_COLORS[other]}"`}>${t(`news.${cause}`)}${who && ` <i>${who}</i>`} ${amounts('−', 'out', lost)}${amounts('+', 'in', got)}</span>`;
+    });
+    $('news').title = t('news.title');
+    $('news').innerHTML = lines.join('') || `<span class="none">${t('news.none')}</span>`;
   }
 
   /** The "+2" on a resource that just came in. The style sheet takes it away, so nothing has to be drawn again for that. */
