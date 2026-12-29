@@ -4,7 +4,7 @@ import { CHAT_BURST, CHAT_KEPT, CHAT_LENGTH, cleanText, heardBy, readChat, say, 
 
 const said = (chat: ChatMessage[], from: number, to: unknown, text: unknown, now: number, players = 3) => {
   const result = say(chat, from, to, text, players, now);
-  assert.ok(result.ok);
+  if (!result.ok) throw new Error(result.error);
   return result.chat;
 };
 
