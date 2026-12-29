@@ -9,11 +9,12 @@ import { getAuth } from 'firebase/auth';
 import {
   get, getDatabase, onChildAdded, onValue, push, ref, remove, serverTimestamp, set, update, type Unsubscribe,
 } from 'firebase/database';
+import { firebaseName, foreignCode, ownCode, readCode } from '../edition.ts';
 import { signInAsGuest } from '../online/auth.ts';
 import { firebaseConfig } from '../online/config.ts';
 import type { HostEvents, HostLink, Link, MirrorEvents, MirrorLink } from './duo-protocol.ts';
 
-const app = initializeApp(firebaseConfig);
+const app = initializeApp(firebaseConfig, firebaseName());
 const auth = getAuth(app);
 const db = getDatabase(app);
 
@@ -22,7 +23,7 @@ const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const MARK = 'two-phones';
 
 const room = (code: string, path = '') => ref(db, `rooms/${code}${path && `/${path}`}`);
-const newCode = () => [...crypto.getRandomValues(new Uint32Array(6))].map((n) => ALPHABET[n % ALPHABET.length]).join('');
+const newCode = () => ownCode([...crypto.getRandomValues(new Uint32Array(6))].map((n) => ALPHABET[n % ALPHABET.length]).join(''));
 const denied = (e: unknown) => /permission[_ ]denied/i.test(String((e as Error)?.message ?? e));
 function fail(e: unknown): never {
   throw new Error(denied(e) ? 'notSetUp' : 'offline');
@@ -77,7 +78,10 @@ async function host(events: HostEvents, earlier?: string): Promise<HostLink> {
   };
 }
 
-async function mirror(code: string, events: MirrorEvents): Promise<MirrorLink> {
+async function mirror(typed: string, events: MirrorEvents): Promise<MirrorLink> {
+  const code = readCode(typed);
+  const foreign = foreignCode(code);
+  if (foreign) throw new Error(foreign);
   if (!/^[A-Z2-9]{6}$/.test(code)) throw new Error('noRoom');
   const uid = await signInAsGuest(auth).catch(fail);
   const meta = (await value(code, 'meta')) as { host?: string } | null;

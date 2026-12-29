@@ -4,9 +4,11 @@
  * The style sheet colours the page from the data-theme the page carries (style.css), and the parts
  * drawn on a canvas ask isDark() when they are drawn.
  */
+import { key } from './edition.ts';
+
 export type Appearance = 'auto' | 'light' | 'dark';
 
-const KEY = 'harbor-isles.appearance';
+const KEY = key('appearance');
 let chosen: Appearance = 'auto';
 try {
   const kept = localStorage.getItem(KEY);

@@ -2,6 +2,7 @@
  * Online play behind one interface. server.ts talks to the self-hosted server, firebase.ts uses
  * Firebase with the host's browser as referee. Both hand the screen a normal Session.
  */
+import { key } from '../edition.ts';
 import type { Session } from '../session/session.ts';
 
 /** `colors` says which of COLOR_CHOICES each player has. */
@@ -34,7 +35,7 @@ export interface OnlineBackend {
   resume(events: RoomEvents): Promise<OnlineRoom | null>;
 }
 
-const KEY = 'harbor-isles.ticket';
+const KEY = key('ticket');
 export function keepTicket<T>(ticket: T | null) {
   try {
     if (ticket) sessionStorage.setItem(KEY, JSON.stringify(ticket));

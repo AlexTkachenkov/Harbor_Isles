@@ -43,11 +43,11 @@ export class ChatBox {
   html(me: PlayerId, names: readonly string[], esc: (s: string) => string): string {
     const hint = this.to === null ? t('chat.hint') : t('chat.hintWhisper', { name: names[this.to]! });
     // The host's own whispers, and those to the host, pass through nobody else's browser.
-    const seen = this.to !== null && (this.chat.carrier === 'server' || (me !== 0 && this.to !== 0));
+    const seen = this.to !== null && me !== 0 && this.to !== 0;
     return `<div class="chat ${this.to === null ? '' : 'whisper'}">
       ${names.length > 2 ? `<button data-act="chatTo">${this.to === null ? t('chat.toAll') : t('chat.to', { name: names[this.to]! })}</button>` : ''}
       <div class="chat-row"><input data-id="chat" maxlength="${CHAT_LENGTH}" autocomplete="off" enterkeyhint="send" aria-label="${hint}" placeholder="${hint}" value="${esc(this.draft)}">
       <button data-act="say">${t('chat.send')}</button></div>
-      ${seen ? `<small>${t(`chat.seen.${this.chat.carrier}`, { name: names[0]! })}</small>` : ''}</div>`;
+      ${seen ? `<small>${t('chat.seen', { name: names[0]! })}</small>` : ''}</div>`;
   }
 }

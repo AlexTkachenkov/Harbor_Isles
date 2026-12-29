@@ -94,7 +94,14 @@ test('names and colours change in the lobby, for everyone, under the rules as th
   assert.deepEqual(refused, [], 'the rules allowed every write');
 });
 
-test('messages and whispers reach only their readers, under the rules as they are', async () => {
+/** Be the beta (edition.ts) while this runs. */
+async function inBeta<T>(run: () => Promise<T>): Promise<T> {
+  const page = globalThis as { HARBOR_EDITION?: string };
+  page.HARBOR_EDITION = 'beta_chat';
+  try { return await run(); } finally { delete page.HARBOR_EDITION; }
+}
+
+test('in the beta, messages and whispers reach only their readers, under the rules as they are', () => inBeta(async () => {
   const tabs = { ann: await tab('ann2'), ben: await tab('ben2'), cal: await tab('cal2') };
   people.next = 'ann2';
   const host = await tabs.ann.backend.create('Ann', tabs.ann.events);
@@ -145,4 +152,42 @@ test('messages and whispers reach only their readers, under the rules as they ar
     assert.equal(fresh, 0, 'nothing old is announced as new');
   }
   assert.deepEqual(refused, [], 'the rules allowed every write');
+}));
+
+test('the regular game has no chat, and passes none on', async () => {
+  const [ann, ben] = [await tab('ann3'), await tab('ben3')];
+  people.next = 'ann3';
+  const host = await ann.backend.create('Ann', ann.events);
+  await settle();
+  people.next = 'ben3';
+  await ben.backend.join(ann.seen.lobby!.code, 'Ben', ben.events);
+  await settle();
+  await host.start();
+  await settle();
+  for (const t of [ann, ben]) assert.equal(t.seen.session!.chat, undefined);
+  assert.match(String(await ben.seen.session!.send({ type: 'chat', text: 'hi', to: null } as never)), /unknownAction|notYourTurn/);
+});
+
+test('the beta and the regular game never meet in a room', async () => {
+  const regular = { ann: await tab('ann4'), ben: await tab('ben4') };
+  people.next = 'ann4';
+  await regular.ann.backend.create('Ann', regular.ann.events);
+  await settle();
+  const { code } = regular.ann.seen.lobby!;
+  const betaCode = await inBeta(async () => {
+    const [cal, dee] = [await tab('cal4'), await tab('dee4')];
+    people.next = 'cal4';
+    await cal.backend.create('Cal', cal.events);
+    await settle();
+    people.next = 'dee4';
+    await assert.rejects(dee.backend.join(code, 'Dee', dee.events), /regularCode/);
+    const made = cal.seen.lobby!.code;
+    await dee.backend.join(made.toLowerCase().replace(/^o/, '0'), 'Dee', dee.events);
+    await settle();
+    assert.deepEqual(dee.seen.lobby!.names, ['Cal', 'Dee'], 'a zero for the letter O is understood');
+    return made;
+  });
+  people.next = 'ben4';
+  await assert.rejects(regular.ben.backend.join(betaCode, 'Ben', regular.ben.events), /betaCode/);
+  await assert.rejects(regular.ben.backend.join('ZZZZZZ', 'Ben', regular.ben.events), /noRoom/);
 });

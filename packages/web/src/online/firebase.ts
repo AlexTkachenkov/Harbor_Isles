@@ -8,8 +8,8 @@
  *   rooms/CODE/seats/0..3     { uid, name }
  *   rooms/CODE/views/UID      that player's view, as JSON text; before the start, everyone's colours (lobby.ts)
  *   rooms/CODE/actions/ID     moves waiting for the referee; before the start, changes of name or colour
- *   rooms/CODE/replies/UID    the referee's answer to a player's last move, and under it:
- *   .../UID/chat              what that player may read of the chat, and the answer to their last message, as JSON text
+ *   rooms/CODE/replies/UID    the referee's answer to a player's last move; in the beta also `chat`, as JSON text:
+ *                             what that player may read, and the answer to their last message
  *   secrets/CODE              the full game, readable by the host only
  */
 import { initializeApp } from 'firebase/app';
@@ -24,13 +24,14 @@ import {
 } from '../../../engine/src/index.ts';
 import { Chat } from '../session/chat.ts';
 import type { Session } from '../session/session.ts';
+import { beta, firebaseName, foreignCode, ownCode, readCode } from '../edition.ts';
 import { signInAsGuest } from './auth.ts';
 import { keepTicket, keptTicket, type Lobby, type OnlineBackend, type OnlineRoom, type Profile, type RoomEvents } from './backend.ts';
 import { firebaseConfig } from './config.ts';
 import { profileRequest, readColors, readProfileRequest, seatColors, writeColors, type Colors } from './lobby.ts';
 import { readSnapshot, type Snapshot } from './snapshot.ts';
 
-const app = initializeApp(firebaseConfig);
+const app = initializeApp(firebaseConfig, firebaseName());
 const auth = getAuth(app);
 const db = getDatabase(app);
 // Tests point the page at the local emulators.
@@ -40,6 +41,8 @@ if (emulator) {
   connectDatabaseEmulator(db, '127.0.0.1', 9000);
 }
 
+/** Only the beta has the chat (edition.ts). */
+const CHAT = beta();
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const REPLY_WAIT = 12_000;
 
@@ -50,7 +53,7 @@ interface Secret { seq: number; state: GameState; players: { uid: string; name: 
 interface ChatNews { messages: ChatMessage[]; id?: number; error?: string | null }
 
 const randoms = (n: number) => crypto.getRandomValues(new Uint32Array(n));
-const newCode = () => [...randoms(6)].map((n) => ALPHABET[n % ALPHABET.length]).join('');
+const newCode = () => ownCode([...randoms(6)].map((n) => ALPHABET[n % ALPHABET.length]).join(''));
 /** Fresh generator state for every move, so dice and cards cannot be worked out. */
 const freshRng = () => [...randoms(4)] as RngState;
 const room = (code: string, path = '') => ref(db, `rooms/${code}${path && `/${path}`}`);
@@ -93,9 +96,9 @@ class FirebaseSession implements Session {
   private submit: (action: Action) => Promise<string | null>;
 
   readonly code: string;
-  readonly chat: Chat;
+  readonly chat?: Chat;
 
-  constructor(code: string, first: Snapshot, submit: (action: Action) => Promise<string | null>, chat: Chat) {
+  constructor(code: string, first: Snapshot, submit: (action: Action) => Promise<string | null>, chat?: Chat) {
     this.chat = chat;
     this.code = code;
     this.latest = first;
@@ -125,6 +128,8 @@ class Host implements OnlineRoom {
   private colors: Colors = {};
   /** While the first deal is being written. */
   private starting: Promise<void> | null = null;
+  /** The chat as each guest was last sent it. */
+  private told: Record<string, string> = {};
   private secret: Secret | null = null;
   private session: FirebaseSession | null = null;
   private code: string;
@@ -231,7 +236,7 @@ class Host implements OnlineRoom {
   private begin(secret: Secret) {
     this.secret = secret;
     this.session = new FirebaseSession(this.code, this.snapshot(secret, 0, []), async (action) => this.play(0, action),
-      new Chat('host', heardBy(secret.chat ?? [], 0), async (text, to) => this.say(0, text, to)));
+      CHAT ? new Chat(heardBy(secret.chat ?? [], 0), async (text, to) => this.say(0, text, to)) : undefined);
     this.events.session(this.session);
   }
 
@@ -249,6 +254,12 @@ class Host implements OnlineRoom {
     return null;
   }
 
+  /** What a guest was last sent of the chat. After a reload of this page it is put together again. */
+  private chatOf(uid: string): string | undefined {
+    const { chat, players } = this.secret ?? {};
+    return chat && (this.told[uid] ??= JSON.stringify({ messages: heardBy(chat, players!.findIndex((p) => p.uid === uid)) } satisfies ChatNews));
+  }
+
   /** Pass on what a player said, to those who may read it. Returns an error code, or null. */
   private say(seat: number, text: unknown, to: unknown, id?: number, extra: Record<string, unknown> = {}): string | null {
     const secret = this.secret!;
@@ -264,10 +275,10 @@ class Host implements OnlineRoom {
       const mine = other === seat;
       if (other === 0 || !(mine || (result.ok && heardBy(chat.slice(-1), other).length))) return;
       const news: ChatNews = { messages: heardBy(chat, other), ...(mine && { id: id!, error }) };
-      changes[`rooms/${this.code}/replies/${p.uid}/chat`] = JSON.stringify(news);
+      changes[`rooms/${this.code}/replies/${p.uid}/chat`] = this.told[p.uid] = JSON.stringify(news);
     });
     void update(ref(db), changes).catch(() => {});
-    this.session!.chat.receive(heardBy(chat, 0));
+    this.session!.chat!.receive(heardBy(chat, 0));
     return error;
   }
 
@@ -286,7 +297,7 @@ class Host implements OnlineRoom {
     try {
       const parsed = JSON.parse(action) as Action;
       const words = parsed as unknown as { type: string; text: unknown; to: unknown } | null;
-      if (words?.type === 'chat') return void this.say(seat, words.text, words.to, id, done);
+      if (CHAT && words?.type === 'chat') return void this.say(seat, words.text, words.to, id, done);
       if (parsed && typeof parsed === 'object') error = this.play(seat, parsed, done);
     } catch { /* not JSON */ }
     this.answer(uid, id, error, done);
@@ -294,8 +305,8 @@ class Host implements OnlineRoom {
 
   /** Tell a player what became of their request. One that went through has already left the queue. */
   private answer(uid: string, id: number, error: string | null, done: Record<string, unknown>) {
-    const place = `rooms/${this.code}/replies/${uid}`;
-    const reply = { [`${place}/id`]: id, [`${place}/error`]: error };
+    const chat = this.chatOf(uid);
+    const reply = { [`rooms/${this.code}/replies/${uid}`]: { id, error, ...(chat && { chat }) } };
     void update(ref(db), error ? { ...reply, ...done } : reply);
   }
 
@@ -324,7 +335,7 @@ class Guest implements OnlineRoom {
   private colors: Colors = {};
   private moves = 0;
   private caughtUp = false;
-  private chat = new Chat('host', [], (text, to) => this.say(text, to));
+  private chat = CHAT ? new Chat([], (text, to) => this.say(text, to)) : undefined;
   /** Changes of name and colour go one at a time, because there is one place for the answer. */
   private changing: Promise<unknown> = Promise.resolve();
   private code: string;
@@ -363,12 +374,12 @@ class Guest implements OnlineRoom {
         this.session = new FirebaseSession(this.code, view, (action) => this.send(action), this.chat);
         this.events.session(this.session);
       }),
-      onValue(room(this.code, `replies/${this.uid}/chat`), (snapshot) => {
-        // The first answer is what was said before this page was opened.
-        this.chat.receive(readNews(snapshot).messages, !this.caughtUp);
-        this.caughtUp = true;
-      }),
     );
+    if (this.chat) this.stops.push(onValue(room(this.code, `replies/${this.uid}/chat`), (snapshot) => {
+      // The first answer is what was said before this page was opened.
+      this.chat!.receive(readNews(snapshot).messages, !this.caughtUp);
+      this.caughtUp = true;
+    }));
   }
 
   private lobby() {
@@ -456,7 +467,9 @@ async function create(rawName: string, events: RoomEvents): Promise<OnlineRoom> 
 
 async function join(rawCode: string, rawName: string, events: RoomEvents): Promise<OnlineRoom> {
   const name = cleanName(rawName);
-  const code = rawCode.toUpperCase();
+  const code = readCode(rawCode);
+  const foreign = foreignCode(code);
+  if (foreign) throw new Error(foreign);
   if (!/^[A-Z2-9]{6}$/.test(code)) throw new Error('noRoom');
   const uid = await signInAsGuest(auth).catch(fail);
   const meta = (await get(room(code, 'meta')).catch(fail)).val() as { host: string; started: boolean } | null;

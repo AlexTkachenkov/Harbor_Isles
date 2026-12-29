@@ -2,9 +2,11 @@
  * Which look the game has: 'simple' is the original one with emoji, 'illustrated' uses our own
  * artwork. New artwork should ask illustrated() when it is drawn and keep the simple version too.
  */
+import { key } from './edition.ts';
+
 export type Visuals = 'simple' | 'illustrated';
 
-const KEY = 'harbor-isles.visuals';
+const KEY = key('visuals');
 let current: Visuals = 'illustrated';
 try { if (localStorage.getItem(KEY) === 'simple') current = 'simple'; } catch { /* no storage: the default */ }
 

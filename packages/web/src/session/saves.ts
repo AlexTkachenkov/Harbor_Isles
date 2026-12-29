@@ -1,18 +1,18 @@
+import { key } from '../edition.ts';
 import { t } from '../i18n/index.ts';
 import type { GameState } from '../../../engine/src/index.ts';
 import type { Saved } from './local.ts';
 
 /**
- * The game saved in this browser. The regular and the stereo page are on the same site, so they share it:
- * a game started on one is resumed on the other.
+ * The game saved in this browser. Both displays play this one, and so does every tab.
  *
  * Only one tab plays the saved game at a time. Every save carries the mark of the tab that wrote it, and
  * starting or resuming a game puts a new mark on it. A tab that finds another mark has lost the game to that
  * tab: it saves nothing more and goes back to its menu, so a game never splits in two.
  */
-const KEY = 'harbor-isles.game.v1';
+const KEY = key('game.v1');
 /** Where the stereo page kept its own game until 2026-12-24. */
-const OLD_STEREO = 'harbor-isles.stereo.game.v1';
+const OLD_STEREO = key('stereo.game.v1');
 
 type Stored = Saved & { tab?: string };
 /** Keeps a game's latest state. False when another tab has taken the game over: nothing was saved. */

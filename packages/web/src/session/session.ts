@@ -12,7 +12,7 @@ export interface Session {
   readonly colors?: number[];
   /** The join code, for online games. */
   readonly code?: string;
-  /** What the players say to each other, for online games. */
+  /** What the players say to each other, for online games in the beta (edition.ts). */
   readonly chat?: Chat;
   /** The seat this screen is acting for right now. */
   seat(): PlayerId;

@@ -2,15 +2,12 @@
 import type { ChatMessage, PlayerId } from '../../../engine/src/index.ts';
 
 export class Chat {
-  /** Who else could read a whisper on its way: the host, whose browser passes it on, or whoever runs the server. */
-  readonly carrier: 'host' | 'server';
   /** Send a message to one player, or to everyone (null). Resolves to an error code, or null. */
   readonly say: (text: string, to: PlayerId | null) => Promise<string | null>;
   private messages: ChatMessage[];
   private listeners: ((news: ChatMessage[], old: boolean) => void)[] = [];
 
-  constructor(carrier: 'host' | 'server', first: ChatMessage[], say: Chat['say']) {
-    this.carrier = carrier;
+  constructor(first: ChatMessage[], say: Chat['say']) {
     this.messages = first;
     this.say = say;
   }
